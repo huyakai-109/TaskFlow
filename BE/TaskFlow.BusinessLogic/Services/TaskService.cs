@@ -41,7 +41,15 @@ namespace TaskFlow.BusinessLogic.Services
 
         Task<BoardResDto> GetBoard(long actorUserId, string[] callerPermissions, TaskSortOrder sort = TaskSortOrder.Priority);
 
-        Task<Pagination<TaskSummaryResDto>> GetList(TaskWorkflowStatus? status, bool? isOverdue, long? assigneeId, int start, int length, long actorUserId, string[] callerPermissions, TaskSortOrder sort = TaskSortOrder.Priority);
+        Task<Pagination<TaskSummaryResDto>> GetList(TaskWorkflowStatus? status, bool? isOverdue, long? assigneeId, bool? reviewQueue, long? reviewerId, int start, int length, long actorUserId, string[] callerPermissions, TaskSortOrder sort = TaskSortOrder.Priority);
+
+        // ADR 0009 / f11 R1: validation order NotFound -> Conflict ->
+        // NotInReview -> AlreadyTaken -> ActorIsAssignee.
+        Task<(string ErrorCode, TaskDetailResDto? Task)> TakeReview(long id, TaskTakeReviewReqDto requestDto, long actorUserId, string[] callerPermissions);
+
+        // ADR 0009 / f11 R3: validation order NotFound -> Conflict ->
+        // NotInReview -> NoReviewer -> NotPermitted -> ReasonRequired.
+        Task<(string ErrorCode, TaskDetailResDto? Task)> ReleaseReview(long id, TaskReleaseReviewReqDto requestDto, long actorUserId, string[] callerPermissions);
     }
 
     public class TaskService(
@@ -142,6 +150,20 @@ namespace TaskFlow.BusinessLogic.Services
                     ActorUserId = actorUserId,
                 };
                 await unitOfWork.GetRepository<TaskHistory>().Add(history);
+
+                // ADR 0009 / f11 R14: Assigned, same commit as the history row.
+                if (state.AssigneeId.HasValue && await ShouldNotify(state.AssigneeId.Value, actorUserId))
+                {
+                    var notification = new TaskNotification
+                    {
+                        RecipientUserId = state.AssigneeId.Value,
+                        TaskId = newTask.Id,
+                        Event = TaskNotificationEvent.Assigned,
+                        ActorUserId = actorUserId,
+                    };
+                    await unitOfWork.GetRepository<TaskNotification>().Add(notification);
+                }
+
                 await unitOfWork.SaveChanges();
 
                 await transaction.CommitAsync();
@@ -149,7 +171,7 @@ namespace TaskFlow.BusinessLogic.Services
                 return newTask;
             }, verifySucceeded: null, cancellationToken: default);
 
-            return (string.Empty, BuildDetail(task, assigneeUserName, actorUserId, callerPermissions));
+            return (string.Empty, BuildDetail(task, assigneeUserName, null, actorUserId, callerPermissions));
         }
 
         public async Task<(string ErrorCode, TaskDetailResDto? Task)> Get(long id, long actorUserId, string[] callerPermissions)
@@ -162,14 +184,10 @@ namespace TaskFlow.BusinessLogic.Services
                 return (TaskControllerMS.Get.NotFound, null);
             }
 
-            string? assigneeUserName = null;
-            if (task.AssigneeId.HasValue)
-            {
-                var assignee = await unitOfWork.GetRepository<User>().FindById(task.AssigneeId.Value);
-                assigneeUserName = assignee?.UserName;
-            }
+            var assigneeUserName = await ResolveUserName(task.AssigneeId);
+            var reviewerUserName = await ResolveUserName(task.ReviewerId);
 
-            var detail = BuildDetail(task, assigneeUserName, actorUserId, callerPermissions);
+            var detail = BuildDetail(task, assigneeUserName, reviewerUserName, actorUserId, callerPermissions);
             detail.LastTransition = await BuildLastTransition(task);
 
             return (string.Empty, detail);
@@ -207,6 +225,23 @@ namespace TaskFlow.BusinessLogic.Services
             if (edge.ActorMustNotBeAssignee && task.AssigneeId.HasValue && task.AssigneeId.Value == actorUserId)
             {
                 return (TaskControllerMS.Move.ActorIsAssignee, null, null);
+            }
+
+            // ADR 0009 / f11 R2: leaving Review (both edges) is owned by the
+            // task's reviewer - checked right after D5's ActorIsAssignee,
+            // before AssigneeRequired/capacity. No role override (unlike
+            // ActorMustBeAssignee's takeover path below).
+            if (edge.ActorMustBeReviewer)
+            {
+                if (!task.ReviewerId.HasValue)
+                {
+                    return (TaskControllerMS.Move.ReviewerRequired, null, null);
+                }
+
+                if (task.ReviewerId.Value != actorUserId)
+                {
+                    return (TaskControllerMS.Move.ActorNotReviewer, null, null);
+                }
             }
 
             // f01-workflow.md Revision R2, D11: holder-only progression -
@@ -282,6 +317,13 @@ namespace TaskFlow.BusinessLogic.Services
                 task.IsOverdue = TaskOverdueRule.IsOverdue(task.DueDate, TaskWorkflowStatus.Done, today);
             }
 
+            // ADR 0009 / f11 R4: Review->InProgress (send back) clears the
+            // reviewer; Review->Done keeps it (records the approver).
+            if (fromStatus == TaskWorkflowStatus.Review && task.Status == TaskWorkflowStatus.InProgress)
+            {
+                task.ReviewerId = null;
+            }
+
             task.Version = Guid.NewGuid();
 
             var history = new TaskHistory
@@ -349,7 +391,9 @@ namespace TaskFlow.BusinessLogic.Services
                 assigneeUserName = assignee?.UserName;
             }
 
-            return (string.Empty, BuildDetail(task, assigneeUserName, actorUserId, callerPermissions), null);
+            var reviewerUserName = await ResolveUserName(task.ReviewerId);
+
+            return (string.Empty, BuildDetail(task, assigneeUserName, reviewerUserName, actorUserId, callerPermissions), null);
         }
 
         // F02 D2/D3/D6/T3: one indexed query, Id != task.Id implements D3/AC9
@@ -395,6 +439,12 @@ namespace TaskFlow.BusinessLogic.Services
             task.Status = TaskWorkflowStatus.Review;
             task.CompletedAt = null;
             task.IsOverdue = TaskOverdueRule.IsOverdue(task.DueDate, task.Status, today);
+
+            // ADR 0009 / f11 R4: Done->Review (reopen) clears the reviewer -
+            // no history row for the clear itself, deterministic from this
+            // Reopened entry (R4).
+            task.ReviewerId = null;
+
             task.Version = Guid.NewGuid();
 
             var history = new TaskHistory
@@ -407,6 +457,21 @@ namespace TaskFlow.BusinessLogic.Services
                 Reason = requestDto.Reason,
             };
             await unitOfWork.GetRepository<TaskHistory>().Add(history);
+
+            // ADR 0009 / f11 R14: Reopened, to the holder, reason copied from
+            // this immutable history row.
+            if (task.AssigneeId.HasValue && await ShouldNotify(task.AssigneeId.Value, actorUserId))
+            {
+                var reopenedNotification = new TaskNotification
+                {
+                    RecipientUserId = task.AssigneeId.Value,
+                    TaskId = task.Id,
+                    Event = TaskNotificationEvent.Reopened,
+                    ActorUserId = actorUserId,
+                    Reason = requestDto.Reason,
+                };
+                await unitOfWork.GetRepository<TaskNotification>().Add(reopenedNotification);
+            }
 
             // AC23 + f01-workflow.md T7 assumption: reopening a task whose due
             // date has already passed writes a second entry, OverdueMarked,
@@ -443,14 +508,11 @@ namespace TaskFlow.BusinessLogic.Services
                 return (TaskControllerMS.Reopen.Conflict, null);
             }
 
-            string? assigneeUserName = null;
-            if (task.AssigneeId.HasValue)
-            {
-                var assignee = await unitOfWork.GetRepository<User>().FindById(task.AssigneeId.Value);
-                assigneeUserName = assignee?.UserName;
-            }
+            var assigneeUserName = await ResolveUserName(task.AssigneeId);
 
-            return (string.Empty, BuildDetail(task, assigneeUserName, actorUserId, callerPermissions));
+            // R4: Reopen always clears the reviewer (above), so this is
+            // always null here - no lookup needed.
+            return (string.Empty, BuildDetail(task, assigneeUserName, null, actorUserId, callerPermissions));
         }
 
         // Title/Description only - no history entry (f04-audit.md scope,
@@ -489,14 +551,10 @@ namespace TaskFlow.BusinessLogic.Services
                 return (TaskControllerMS.Update.Conflict, null);
             }
 
-            string? assigneeUserName = null;
-            if (task.AssigneeId.HasValue)
-            {
-                var assignee = await unitOfWork.GetRepository<User>().FindById(task.AssigneeId.Value);
-                assigneeUserName = assignee?.UserName;
-            }
+            var assigneeUserName = await ResolveUserName(task.AssigneeId);
+            var reviewerUserName = await ResolveUserName(task.ReviewerId);
 
-            return (string.Empty, BuildDetail(task, assigneeUserName, actorUserId, callerPermissions));
+            return (string.Empty, BuildDetail(task, assigneeUserName, reviewerUserName, actorUserId, callerPermissions));
         }
 
         // F04 AC4: writes a PriorityChanged entry recording both values as
@@ -545,14 +603,10 @@ namespace TaskFlow.BusinessLogic.Services
                 return (TaskControllerMS.UpdatePriority.Conflict, null);
             }
 
-            string? assigneeUserName = null;
-            if (task.AssigneeId.HasValue)
-            {
-                var assignee = await unitOfWork.GetRepository<User>().FindById(task.AssigneeId.Value);
-                assigneeUserName = assignee?.UserName;
-            }
+            var assigneeUserName = await ResolveUserName(task.AssigneeId);
+            var reviewerUserName = await ResolveUserName(task.ReviewerId);
 
-            return (string.Empty, BuildDetail(task, assigneeUserName, actorUserId, callerPermissions));
+            return (string.Empty, BuildDetail(task, assigneeUserName, reviewerUserName, actorUserId, callerPermissions));
         }
 
         // F04 AC5: writes a DueDateChanged entry with null represented
@@ -612,14 +666,10 @@ namespace TaskFlow.BusinessLogic.Services
                 return (TaskControllerMS.UpdateDueDate.Conflict, null);
             }
 
-            string? assigneeUserName = null;
-            if (task.AssigneeId.HasValue)
-            {
-                var assignee = await unitOfWork.GetRepository<User>().FindById(task.AssigneeId.Value);
-                assigneeUserName = assignee?.UserName;
-            }
+            var assigneeUserName = await ResolveUserName(task.AssigneeId);
+            var reviewerUserName = await ResolveUserName(task.ReviewerId);
 
-            return (string.Empty, BuildDetail(task, assigneeUserName, actorUserId, callerPermissions));
+            return (string.Empty, BuildDetail(task, assigneeUserName, reviewerUserName, actorUserId, callerPermissions));
         }
 
         // F04 AC3: writes an AssigneeChanged entry naming both the old and
@@ -732,6 +782,22 @@ namespace TaskFlow.BusinessLogic.Services
             };
             await unitOfWork.GetRepository<TaskHistory>().Add(history);
 
+            // ADR 0009 / f11 R14: Assigned, only on a real change of holder.
+            // Reuses targetAssignee (already tracked above for the capacity
+            // bump) rather than a second lookup.
+            if (requestDto.AssigneeId.HasValue && requestDto.AssigneeId.Value != fromAssigneeId
+                && await ShouldNotify(requestDto.AssigneeId.Value, actorUserId, targetAssignee))
+            {
+                var assignedNotification = new TaskNotification
+                {
+                    RecipientUserId = requestDto.AssigneeId.Value,
+                    TaskId = task.Id,
+                    Event = TaskNotificationEvent.Assigned,
+                    ActorUserId = actorUserId,
+                };
+                await unitOfWork.GetRepository<TaskNotification>().Add(assignedNotification);
+            }
+
             try
             {
                 await unitOfWork.SaveChanges();
@@ -750,7 +816,162 @@ namespace TaskFlow.BusinessLogic.Services
                 return (TaskControllerMS.Assign.Conflict, null, null);
             }
 
-            return (string.Empty, BuildDetail(task, targetAssignee?.UserName, actorUserId, callerPermissions), null);
+            // R5: assignment is locked while Review/Done, so ReviewerId is
+            // always null on a task Assign can reach - no lookup needed.
+            return (string.Empty, BuildDetail(task, targetAssignee?.UserName, null, actorUserId, callerPermissions), null);
+        }
+
+        // ADR 0009 / f11 R1: validation order NotFound -> Conflict ->
+        // NotInReview -> AlreadyTaken -> ActorIsAssignee (AC1-AC5, AC13.5-6).
+        public async Task<(string ErrorCode, TaskDetailResDto? Task)> TakeReview(long id, TaskTakeReviewReqDto requestDto, long actorUserId, string[] callerPermissions)
+        {
+            var query = await unitOfWork.GetRepository<TaskItem>().QueryCondition(i => i.Id == id, disableTracking: false);
+            var task = query.FirstOrDefault();
+
+            if (task == null)
+            {
+                return (TaskControllerMS.TakeReview.NotFound, null);
+            }
+
+            if (task.Version != requestDto.Version)
+            {
+                return (TaskControllerMS.TakeReview.Conflict, null);
+            }
+
+            if (task.Status != TaskWorkflowStatus.Review)
+            {
+                return (TaskControllerMS.TakeReview.NotInReview, null);
+            }
+
+            if (task.ReviewerId.HasValue)
+            {
+                return (TaskControllerMS.TakeReview.AlreadyTaken, null);
+            }
+
+            if (task.AssigneeId.HasValue && task.AssigneeId.Value == actorUserId)
+            {
+                return (TaskControllerMS.TakeReview.ActorIsAssignee, null);
+            }
+
+            task.ReviewerId = actorUserId;
+            task.Version = Guid.NewGuid();
+
+            var history = new TaskHistory
+            {
+                TaskId = task.Id,
+                Event = TaskHistoryEvent.ReviewTaken,
+                ActorUserId = actorUserId,
+                ToValue = actorUserId.ToString(),
+            };
+            await unitOfWork.GetRepository<TaskHistory>().Add(history);
+
+            // ADR 0009 / f11 R14: ReviewTaken, to the holder.
+            if (task.AssigneeId.HasValue && await ShouldNotify(task.AssigneeId.Value, actorUserId))
+            {
+                var notification = new TaskNotification
+                {
+                    RecipientUserId = task.AssigneeId.Value,
+                    TaskId = task.Id,
+                    Event = TaskNotificationEvent.ReviewTaken,
+                    ActorUserId = actorUserId,
+                };
+                await unitOfWork.GetRepository<TaskNotification>().Add(notification);
+            }
+
+            try
+            {
+                // One SaveChanges(): the Version concurrency token on Tasks
+                // also guards R1's "ReviewerId == null" read-then-write
+                // (AC5: two takers racing the same version, 10 rounds).
+                await unitOfWork.SaveChanges();
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                return (TaskControllerMS.TakeReview.Conflict, null);
+            }
+            catch (Exception ex) when (IsDeadlock(ex))
+            {
+                logger.LogWarning(ex, "Take review of task {Id} hit a MySQL deadlock (1213); treated as Task.TakeReview.Conflict", id);
+                return (TaskControllerMS.TakeReview.Conflict, null);
+            }
+
+            var assigneeUserName = await ResolveUserName(task.AssigneeId);
+            var reviewerUserName = await ResolveUserName(task.ReviewerId);
+
+            return (string.Empty, BuildDetail(task, assigneeUserName, reviewerUserName, actorUserId, callerPermissions));
+        }
+
+        // ADR 0009 / f11 R3: validation order NotFound -> Conflict ->
+        // NotInReview -> NoReviewer -> NotPermitted -> ReasonRequired (AC12, AC13.3-4).
+        public async Task<(string ErrorCode, TaskDetailResDto? Task)> ReleaseReview(long id, TaskReleaseReviewReqDto requestDto, long actorUserId, string[] callerPermissions)
+        {
+            var query = await unitOfWork.GetRepository<TaskItem>().QueryCondition(i => i.Id == id, disableTracking: false);
+            var task = query.FirstOrDefault();
+
+            if (task == null)
+            {
+                return (TaskControllerMS.ReleaseReview.NotFound, null);
+            }
+
+            if (task.Version != requestDto.Version)
+            {
+                return (TaskControllerMS.ReleaseReview.Conflict, null);
+            }
+
+            if (task.Status != TaskWorkflowStatus.Review)
+            {
+                return (TaskControllerMS.ReleaseReview.NotInReview, null);
+            }
+
+            if (!task.ReviewerId.HasValue)
+            {
+                return (TaskControllerMS.ReleaseReview.NoReviewer, null);
+            }
+
+            var releasingOwnReview = task.ReviewerId.Value == actorUserId;
+            if (!releasingOwnReview && !callerPermissions.Contains(Permissions.Tasks.AssignAnyone))
+            {
+                return (TaskControllerMS.ReleaseReview.NotPermitted, null);
+            }
+
+            if (!releasingOwnReview && string.IsNullOrWhiteSpace(requestDto.Reason))
+            {
+                return (TaskControllerMS.ReleaseReview.ReasonRequired, null);
+            }
+
+            var oldReviewerId = task.ReviewerId.Value;
+            task.ReviewerId = null;
+            task.Version = Guid.NewGuid();
+
+            var history = new TaskHistory
+            {
+                TaskId = task.Id,
+                Event = TaskHistoryEvent.ReviewReleased,
+                ActorUserId = actorUserId,
+                FromValue = oldReviewerId.ToString(),
+                Reason = requestDto.Reason,
+            };
+            await unitOfWork.GetRepository<TaskHistory>().Add(history);
+
+            // R3 "No stored notification (Q6)".
+            try
+            {
+                await unitOfWork.SaveChanges();
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                return (TaskControllerMS.ReleaseReview.Conflict, null);
+            }
+            catch (Exception ex) when (IsDeadlock(ex))
+            {
+                logger.LogWarning(ex, "Release review of task {Id} hit a MySQL deadlock (1213); treated as Task.ReleaseReview.Conflict", id);
+                return (TaskControllerMS.ReleaseReview.Conflict, null);
+            }
+
+            var assigneeUserName = await ResolveUserName(task.AssigneeId);
+
+            // R3: just released, always null here - no lookup needed.
+            return (string.Empty, BuildDetail(task, assigneeUserName, null, actorUserId, callerPermissions));
         }
 
         // F04 AC9/D6: soft delete + a Deleted entry in the same commit, trail
@@ -860,7 +1081,7 @@ namespace TaskFlow.BusinessLogic.Services
         // ApplyDoneColumnOrder window as the board and a fixed page size
         // (DoneColumnPageSize), never the caller-supplied length - there is
         // never more than 20 rows to page through.
-        public async Task<Pagination<TaskSummaryResDto>> GetList(TaskWorkflowStatus? status, bool? isOverdue, long? assigneeId, int start, int length, long actorUserId, string[] callerPermissions, TaskSortOrder sort = TaskSortOrder.Priority)
+        public async Task<Pagination<TaskSummaryResDto>> GetList(TaskWorkflowStatus? status, bool? isOverdue, long? assigneeId, bool? reviewQueue, long? reviewerId, int start, int length, long actorUserId, string[] callerPermissions, TaskSortOrder sort = TaskSortOrder.Priority)
         {
             var query = await unitOfWork.GetRepository<TaskItem>().QueryAll();
 
@@ -879,6 +1100,24 @@ namespace TaskFlow.BusinessLogic.Services
             if (assigneeId.HasValue)
             {
                 query = query.Where(i => i.AssigneeId == assigneeId.Value);
+            }
+
+            // ADR 0009 / f11 R15, AC20: the derived "waiting for review" queue.
+            // Denied (no ReviewTasks, or a status other than Review was also
+            // asked for) collapses to the same empty-page shape as a real
+            // empty result, rather than a special early return.
+            if (reviewQueue == true)
+            {
+                var denied = !callerPermissions.Contains(Permissions.Tasks.ReviewTasks) || (status.HasValue && status != TaskWorkflowStatus.Review);
+                query = denied
+                    ? query.Where(i => false)
+                    : query.Where(i => i.Status == TaskWorkflowStatus.Review && i.ReviewerId == null && (i.AssigneeId == null || i.AssigneeId != actorUserId));
+            }
+
+            // f11 AC21: "Your reviews".
+            if (reviewerId.HasValue)
+            {
+                query = query.Where(i => i.ReviewerId == reviewerId.Value);
             }
 
             Pagination<TaskItem> page;
@@ -963,6 +1202,16 @@ namespace TaskFlow.BusinessLogic.Services
                 userNames = await users.ToDictionaryAsync(u => u.Id, u => u.UserName);
             }
 
+            // ADR 0009 / f11 "Read DTOs": same batch-lookup shape as the
+            // assignee above - no N+1 for the reviewer name either.
+            var reviewerIds = tasks.Where(t => t.ReviewerId.HasValue).Select(t => t.ReviewerId!.Value).Distinct().ToList();
+            var reviewerNames = new Dictionary<long, string?>();
+            if (reviewerIds.Count > 0)
+            {
+                var reviewers = await unitOfWork.GetRepository<User>().QueryCondition(u => reviewerIds.Contains(u.Id));
+                reviewerNames = await reviewers.ToDictionaryAsync(u => u.Id, u => u.UserName);
+            }
+
             var lastTransitions = await BuildLastTransitionsBatch(tasks);
 
             return [.. tasks.Select(task => new TaskSummaryResDto
@@ -973,6 +1222,10 @@ namespace TaskFlow.BusinessLogic.Services
                 Priority = task.Priority,
                 AssigneeId = task.AssigneeId,
                 AssigneeUserName = task.AssigneeId.HasValue && userNames.TryGetValue(task.AssigneeId.Value, out var name) ? name : null,
+                ReviewerId = task.ReviewerId,
+                ReviewerUserName = task.ReviewerId.HasValue && reviewerNames.TryGetValue(task.ReviewerId.Value, out var reviewerName) ? reviewerName : null,
+                CanTakeReview = CanTakeReview(task, actorUserId, callerPermissions),
+                CanReleaseReview = CanReleaseReview(task, actorUserId, callerPermissions),
                 DueDate = task.DueDate,
                 IsOverdue = task.IsOverdue,
                 CompletedAt = task.CompletedAt,
@@ -1069,7 +1322,7 @@ namespace TaskFlow.BusinessLogic.Services
         private static List<AllowedTransitionResDto> BuildAllowedTransitions(TaskItem task, long actorUserId, string[] callerPermissions)
         {
             return [.. TaskTransitions
-                .AllowedFor(task.Status, task.AssigneeId, actorUserId, callerPermissions)
+                .AllowedFor(task.Status, task.AssigneeId, actorUserId, callerPermissions, task.ReviewerId)
                 .Select(result => new AllowedTransitionResDto
                 {
                     Status = result.Edge.To.ToString(),
@@ -1108,6 +1361,62 @@ namespace TaskFlow.BusinessLogic.Services
             return callerPermissions.Contains(Permissions.Tasks.AssignAnyone);
         }
 
+        // ADR 0009 / f11 "Shapes": Review, no reviewer yet, caller isn't the
+        // holder, caller holds ReviewTasks (AC14/AC20).
+        private static bool CanTakeReview(TaskItem task, long actorUserId, string[] callerPermissions)
+        {
+            if (task.Status != TaskWorkflowStatus.Review || task.ReviewerId.HasValue)
+            {
+                return false;
+            }
+
+            if (task.AssigneeId.HasValue && task.AssigneeId.Value == actorUserId)
+            {
+                return false;
+            }
+
+            return callerPermissions.Contains(Permissions.Tasks.ReviewTasks);
+        }
+
+        // f11 "Shapes": Review, reviewer set, caller is that reviewer or
+        // holds AssignAnyone (R3, AC12).
+        private static bool CanReleaseReview(TaskItem task, long actorUserId, string[] callerPermissions)
+        {
+            if (task.Status != TaskWorkflowStatus.Review || !task.ReviewerId.HasValue)
+            {
+                return false;
+            }
+
+            return task.ReviewerId.Value == actorUserId || callerPermissions.Contains(Permissions.Tasks.AssignAnyone);
+        }
+
+        // ADR 0009 / f11 R14: shared by every write path that raises a
+        // stored notification (Create/Assign/Reopen/TakeReview). Never the
+        // actor; never a soft-deleted (FindById already applies Users' own
+        // query filter, so it simply returns null) or deactivated recipient.
+        private async Task<bool> ShouldNotify(long recipientUserId, long actorUserId, User? alreadyLoadedRecipient = null)
+        {
+            if (recipientUserId == actorUserId)
+            {
+                return false;
+            }
+
+            var recipient = alreadyLoadedRecipient ?? await unitOfWork.GetRepository<User>().FindById(recipientUserId);
+
+            return recipient != null && !recipient.DeactivatedAt.HasValue;
+        }
+
+        private async Task<string?> ResolveUserName(long? userId)
+        {
+            if (!userId.HasValue)
+            {
+                return null;
+            }
+
+            var user = await unitOfWork.GetRepository<User>().FindById(userId.Value);
+            return user?.UserName;
+        }
+
         // f01-workflow.md T2, ROADMAP R13: retry the MySQL 1213 lock-upgrade
         // deadlock the same way on every write path below.
         private static bool IsDeadlock(Exception ex)
@@ -1136,7 +1445,7 @@ namespace TaskFlow.BusinessLogic.Services
             return string.IsNullOrWhiteSpace(user.DisplayName) ? user.UserName : user.DisplayName;
         }
 
-        private static TaskDetailResDto BuildDetail(TaskItem task, string? assigneeUserName, long actorUserId, string[] callerPermissions)
+        private static TaskDetailResDto BuildDetail(TaskItem task, string? assigneeUserName, string? reviewerUserName, long actorUserId, string[] callerPermissions)
         {
             return new TaskDetailResDto
             {
@@ -1147,6 +1456,10 @@ namespace TaskFlow.BusinessLogic.Services
                 Priority = task.Priority,
                 AssigneeId = task.AssigneeId,
                 AssigneeUserName = assigneeUserName,
+                ReviewerId = task.ReviewerId,
+                ReviewerUserName = reviewerUserName,
+                CanTakeReview = CanTakeReview(task, actorUserId, callerPermissions),
+                CanReleaseReview = CanReleaseReview(task, actorUserId, callerPermissions),
                 DueDate = task.DueDate,
                 IsOverdue = task.IsOverdue,
                 CompletedAt = task.CompletedAt,

@@ -369,6 +369,17 @@ namespace TaskFlow.DataAccess.Migrations
                         },
                         new
                         {
+                            Id = 18,
+                            ClaimType = "RolePolicy",
+                            ClaimValue = "ReviewTasks",
+                            CreatedAt = new DateTimeOffset(new DateTime(2024, 7, 12, 0, 0, 0, 0, DateTimeKind.Unspecified).AddTicks(8363), new TimeSpan(0, 0, 0, 0, 0)),
+                            CreatedBy = 1L,
+                            RoleId = 1L,
+                            UpdatedAt = new DateTimeOffset(new DateTime(2024, 7, 12, 0, 0, 0, 0, DateTimeKind.Unspecified).AddTicks(8363), new TimeSpan(0, 0, 0, 0, 0)),
+                            UpdatedBy = 1L
+                        },
+                        new
+                        {
                             Id = 1001,
                             ClaimType = "RolePolicy",
                             ClaimValue = "ViewMembers",
@@ -545,6 +556,17 @@ namespace TaskFlow.DataAccess.Migrations
                         },
                         new
                         {
+                            Id = 1017,
+                            ClaimType = "RolePolicy",
+                            ClaimValue = "ReviewTasks",
+                            CreatedAt = new DateTimeOffset(new DateTime(2024, 7, 12, 0, 0, 0, 0, DateTimeKind.Unspecified).AddTicks(8363), new TimeSpan(0, 0, 0, 0, 0)),
+                            CreatedBy = 1L,
+                            RoleId = 3L,
+                            UpdatedAt = new DateTimeOffset(new DateTime(2024, 7, 12, 0, 0, 0, 0, DateTimeKind.Unspecified).AddTicks(8363), new TimeSpan(0, 0, 0, 0, 0)),
+                            UpdatedBy = 1L
+                        },
+                        new
+                        {
                             Id = 2001,
                             ClaimType = "RolePolicy",
                             ClaimValue = "ViewTasks",
@@ -592,6 +614,17 @@ namespace TaskFlow.DataAccess.Migrations
                             Id = 2005,
                             ClaimType = "RolePolicy",
                             ClaimValue = "AssignTasks",
+                            CreatedAt = new DateTimeOffset(new DateTime(2024, 7, 12, 0, 0, 0, 0, DateTimeKind.Unspecified).AddTicks(8363), new TimeSpan(0, 0, 0, 0, 0)),
+                            CreatedBy = 1L,
+                            RoleId = 4L,
+                            UpdatedAt = new DateTimeOffset(new DateTime(2024, 7, 12, 0, 0, 0, 0, DateTimeKind.Unspecified).AddTicks(8363), new TimeSpan(0, 0, 0, 0, 0)),
+                            UpdatedBy = 1L
+                        },
+                        new
+                        {
+                            Id = 2006,
+                            ClaimType = "RolePolicy",
+                            ClaimValue = "ReviewTasks",
                             CreatedAt = new DateTimeOffset(new DateTime(2024, 7, 12, 0, 0, 0, 0, DateTimeKind.Unspecified).AddTicks(8363), new TimeSpan(0, 0, 0, 0, 0)),
                             CreatedBy = 1L,
                             RoleId = 4L,
@@ -691,6 +724,9 @@ namespace TaskFlow.DataAccess.Migrations
                     b.Property<int>("Priority")
                         .HasColumnType("int");
 
+                    b.Property<long?>("ReviewerId")
+                        .HasColumnType("bigint");
+
                     b.Property<int>("Status")
                         .HasColumnType("int");
 
@@ -712,6 +748,8 @@ namespace TaskFlow.DataAccess.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("AssigneeId");
+
+                    b.HasIndex("ReviewerId");
 
                     b.HasIndex("IsDeleted", "AssigneeId", "Status")
                         .HasDatabaseName("IX_Tasks_IsDeleted_AssigneeId_Status");
@@ -753,6 +791,10 @@ namespace TaskFlow.DataAccess.Migrations
 
                     b.Property<DateTimeOffset?>("ReadAt")
                         .HasColumnType("datetime(6)");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)");
 
                     b.Property<long>("RecipientUserId")
                         .HasColumnType("bigint");
@@ -1085,6 +1127,11 @@ namespace TaskFlow.DataAccess.Migrations
                     b.HasOne("TaskFlow.DataAccess.Entities.User", null)
                         .WithMany()
                         .HasForeignKey("AssigneeId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("TaskFlow.DataAccess.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("ReviewerId")
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 

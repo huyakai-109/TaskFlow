@@ -41,7 +41,39 @@ namespace TaskFlow.Common.Constants.Messages
             public const string ActorNotAssignee = "Task.Move.ActorNotAssignee";
             public const string AssigneeRequired = "Task.Move.AssigneeRequired";
             public const string CapacityReached = "Task.Move.CapacityReached";
+
+            // ADR 0009 / f11 R2: leaving Review (both edges) additionally
+            // requires a reviewer to be set, and the caller to be it - no
+            // role override. Checked after ActorIsAssignee (D5), before
+            // AssigneeRequired/capacity.
+            public const string ReviewerRequired = "Task.Move.ReviewerRequired";
+            public const string ActorNotReviewer = "Task.Move.ActorNotReviewer";
             public const string Exception = "Task.Move.Exception";
+        }
+
+        // ADR 0009 / f11 R1: validation order NotFound -> Conflict ->
+        // NotInReview -> AlreadyTaken -> ActorIsAssignee.
+        public struct TakeReview
+        {
+            public const string NotFound = "Task.TakeReview.NotFound";
+            public const string Conflict = "Task.TakeReview.Conflict";
+            public const string NotInReview = "Task.TakeReview.NotInReview";
+            public const string AlreadyTaken = "Task.TakeReview.AlreadyTaken";
+            public const string ActorIsAssignee = "Task.TakeReview.ActorIsAssignee";
+            public const string Exception = "Task.TakeReview.Exception";
+        }
+
+        // ADR 0009 / f11 R3: validation order NotFound -> Conflict ->
+        // NotInReview -> NoReviewer -> NotPermitted -> ReasonRequired.
+        public struct ReleaseReview
+        {
+            public const string NotFound = "Task.ReleaseReview.NotFound";
+            public const string Conflict = "Task.ReleaseReview.Conflict";
+            public const string NotInReview = "Task.ReleaseReview.NotInReview";
+            public const string NoReviewer = "Task.ReleaseReview.NoReviewer";
+            public const string NotPermitted = "Task.ReleaseReview.NotPermitted";
+            public const string ReasonRequired = "Task.ReleaseReview.ReasonRequired";
+            public const string Exception = "Task.ReleaseReview.Exception";
         }
 
         // f02-capacity.md Technical contract T4 [SIGN-OFF]: the envelope's

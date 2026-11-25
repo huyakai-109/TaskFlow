@@ -28,7 +28,11 @@ namespace TaskFlow.Common.Constants
         bool RequiresReason,
         // f01-workflow.md Revision R2, D11: holder-only progression. Only the
         // current assignee may advance along this edge; no role bypasses it.
-        bool ActorMustBeAssignee = false);
+        bool ActorMustBeAssignee = false,
+        // ADR 0009 / f11 R2: leaving Review (both edges) is owned by the
+        // task's reviewer; no role override, unlike ActorMustBeAssignee's
+        // takeover path.
+        bool ActorMustBeReviewer = false);
 
     public static class TaskTransitions
     {
@@ -44,9 +48,9 @@ namespace TaskFlow.Common.Constants
             new(TaskWorkflowStatus.InProgress, TaskWorkflowStatus.Review, Permissions.Tasks.MoveTasks, MoveOperation,
                 ActorMustNotBeAssignee: false, RequiresAssignee: false, ConsumesCapacity: false, RequiresReason: false, ActorMustBeAssignee: true),
             new(TaskWorkflowStatus.Review, TaskWorkflowStatus.Done, Permissions.Tasks.MoveTasks, MoveOperation,
-                ActorMustNotBeAssignee: true, RequiresAssignee: false, ConsumesCapacity: false, RequiresReason: false),
+                ActorMustNotBeAssignee: true, RequiresAssignee: false, ConsumesCapacity: false, RequiresReason: false, ActorMustBeReviewer: true),
             new(TaskWorkflowStatus.Review, TaskWorkflowStatus.InProgress, Permissions.Tasks.MoveTasks, MoveOperation,
-                ActorMustNotBeAssignee: true, RequiresAssignee: true, ConsumesCapacity: true, RequiresReason: false),
+                ActorMustNotBeAssignee: true, RequiresAssignee: true, ConsumesCapacity: true, RequiresReason: false, ActorMustBeReviewer: true),
         ];
 
         public static readonly TaskTransition[] Reopens =
@@ -78,7 +82,8 @@ namespace TaskFlow.Common.Constants
             TaskWorkflowStatus status,
             long? assigneeId,
             long actorUserId,
-            string[] permissions)
+            string[] permissions,
+            long? reviewerId = null)
         {
             foreach (var edge in Moves.Concat(Reopens))
             {
@@ -93,6 +98,14 @@ namespace TaskFlow.Common.Constants
                 }
 
                 if (edge.ActorMustNotBeAssignee && assigneeId.HasValue && assigneeId.Value == actorUserId)
+                {
+                    continue;
+                }
+
+                // ADR 0009 / f11 R2 + AC14: an ActorMustBeReviewer edge is
+                // offered only to the task's current reviewer - no takeover,
+                // no role override (unlike ActorMustBeAssignee below).
+                if (edge.ActorMustBeReviewer && reviewerId != actorUserId)
                 {
                     continue;
                 }

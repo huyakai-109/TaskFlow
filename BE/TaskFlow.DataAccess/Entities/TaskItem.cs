@@ -24,6 +24,11 @@ namespace TaskFlow.DataAccess.Entities
 
         public long? AssigneeId { get; set; }
 
+        // ADR 0009 / f11 R1, R5: set only by Take review; non-null only in
+        // Review/Done; never equal to AssigneeId while in Review (assignment
+        // is locked there - A3). No backfill (R7).
+        public long? ReviewerId { get; set; }
+
         public DateOnly? DueDate { get; set; }
 
         public DateTimeOffset? CompletedAt { get; set; }

@@ -10,5 +10,9 @@ namespace TaskFlow.Common.Enums
         Reopened = 6,
         OverdueMarked = 7,
         Deleted = 8,
+
+        // ADR 0009 / f11 "History event shapes". 11-13 (time log) are Gate 2.
+        ReviewTaken = 9,
+        ReviewReleased = 10,
     }
 }

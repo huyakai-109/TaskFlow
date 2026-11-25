@@ -18,6 +18,15 @@ namespace TaskFlow.DataAccess.Configurations
                 .HasForeignKey(i => i.AssigneeId)
                 .OnDelete(DeleteBehavior.Restrict);
 
+            // ADR 0009 / f11 M1a: no navigation property, matching the
+            // assignee FK above. EF's own FK index (IX_Tasks_ReviewerId)
+            // serves reviewerId= and "Your reviews" queries.
+            builder
+                .HasOne<Entities.User>()
+                .WithMany()
+                .HasForeignKey(i => i.ReviewerId)
+                .OnDelete(DeleteBehavior.Restrict);
+
             builder.HasQueryFilter(i => !i.IsDeleted);
 
             // IsDeleted leads every composite: MySQL has no filtered indexes,

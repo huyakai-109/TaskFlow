@@ -21,7 +21,12 @@ namespace TaskFlow.Common.Constants.Messages
             string? toValue,
             string? reason,
             string? fromAssigneeName = null,
-            string? toAssigneeName = null)
+            string? toAssigneeName = null,
+            // ADR 0009 / f11: ReviewReleased only. Whether the releasing
+            // actor is the reviewer named in fromValue - decided by the
+            // caller comparing ids (ActorUserId vs the parsed FromValue),
+            // never by comparing display names, which are not unique.
+            bool isSelfRelease = false)
         {
             var actor = actorName ?? "System";
 
@@ -37,8 +42,32 @@ namespace TaskFlow.Common.Constants.Messages
                     : $"{actor} reopened the task: {reason}",
                 TaskHistoryEvent.OverdueMarked => $"{actor} flagged the task as overdue",
                 TaskHistoryEvent.Deleted => $"{actor} deleted the task",
+
+                // ADR 0009 / f11 "History event shapes": ToValue/FromValue
+                // carry reviewer user ids as text (same convention as
+                // AssigneeChanged, T2); the caller (TaskHistoryService)
+                // resolves them to display names, same as
+                // fromAssigneeName/toAssigneeName above.
+                TaskHistoryEvent.ReviewTaken => $"{actor} took the review",
+                TaskHistoryEvent.ReviewReleased => BuildReviewReleased(actor, reason, fromAssigneeName, isSelfRelease),
                 _ => $"{actor} updated the task",
             };
+        }
+
+        // f11 "History event shapes": self-release has no reason to show;
+        // a release of someone else's review is mandatory-reason (R3) and
+        // names the reviewer that was released. fromAssigneeName carries
+        // that reviewer's resolved display name (FromValue is their id as
+        // text, T2 convention), resolved by the caller the same way
+        // AssigneeChanged's names are.
+        private static string BuildReviewReleased(string actor, string? reason, string? releasedReviewerName, bool isSelfRelease)
+        {
+            if (isSelfRelease)
+            {
+                return $"{actor} stepped off the review";
+            }
+
+            return $"{actor} released {DisplayAssignee(releasedReviewerName)}'s review: {reason}";
         }
 
         private static string DisplayStatus(string? status)

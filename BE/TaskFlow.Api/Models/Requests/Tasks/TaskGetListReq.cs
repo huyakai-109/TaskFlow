@@ -19,6 +19,15 @@ namespace TaskFlow.Api.Models.Requests.Tasks
         // isOverdue/sort; My tasks uses this instead of board-cache filtering.
         public long? AssigneeId { get; set; }
 
+        // ADR 0009 / f11 R15, AC20: the derived "waiting for review" queue -
+        // empty when the caller lacks ReviewTasks, or when a status other
+        // than Review is also given.
+        public bool? ReviewQueue { get; set; }
+
+        // f11 AC21: "Your reviews" - filters on the current reviewer.
+        [Range(1, long.MaxValue)]
+        public long? ReviewerId { get; set; }
+
         [EnumDataType(typeof(TaskSortOrder))]
         public TaskSortOrder Sort { get; set; } = TaskSortOrder.Priority;
 

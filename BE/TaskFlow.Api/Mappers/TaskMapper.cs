@@ -17,16 +17,24 @@ namespace TaskFlow.Api.Mappers
             CreateMap<TaskUpdatePriorityReq, TaskUpdatePriorityReqDto>();
             CreateMap<TaskUpdateDueDateReq, TaskUpdateDueDateReqDto>();
             CreateMap<TaskAssignReq, TaskAssignReqDto>();
+            CreateMap<TaskTakeReviewReq, TaskTakeReviewReqDto>();
+            CreateMap<TaskReleaseReviewReq, TaskReleaseReviewReqDto>();
             CreateMap<AllowedTransitionResDto, AllowedTransitionRes>();
             CreateMap<LastTransitionResDto, LastTransitionRes>();
             CreateMap<LastTransitionActorResDto, LastTransitionActorRes>();
             CreateMap<TaskDetailResDto, TaskDetailRes>()
                 .ForMember(dest => dest.Assignee, opt => opt.MapFrom(src => src.AssigneeId.HasValue
                     ? new AssigneeRes { Id = src.AssigneeId.Value, UserName = src.AssigneeUserName ?? string.Empty }
+                    : null))
+                .ForMember(dest => dest.Reviewer, opt => opt.MapFrom(src => src.ReviewerId.HasValue
+                    ? new AssigneeRes { Id = src.ReviewerId.Value, UserName = src.ReviewerUserName ?? string.Empty }
                     : null));
             CreateMap<TaskSummaryResDto, TaskSummaryRes>()
                 .ForMember(dest => dest.Assignee, opt => opt.MapFrom(src => src.AssigneeId.HasValue
                     ? new AssigneeRes { Id = src.AssigneeId.Value, UserName = src.AssigneeUserName ?? string.Empty }
+                    : null))
+                .ForMember(dest => dest.Reviewer, opt => opt.MapFrom(src => src.ReviewerId.HasValue
+                    ? new AssigneeRes { Id = src.ReviewerId.Value, UserName = src.ReviewerUserName ?? string.Empty }
                     : null));
             CreateMap<BoardColumnResDto, BoardColumnRes>()
                 .ForMember(dest => dest.Pagination, opt => opt.MapFrom(src =>

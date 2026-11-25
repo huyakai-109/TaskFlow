@@ -19,6 +19,10 @@ namespace TaskFlow.Api.Models.Responses.Notifications
         public NotificationTaskRes Task { get; set; } = null!;
 
         public NotificationActorRes? Actor { get; set; }
+
+        // ADR 0009 / f11: the reopen reason; null for every other event,
+        // including legacy ReturnedForRework rows (AC22).
+        public string? Reason { get; set; }
     }
 
     public class NotificationTaskRes
