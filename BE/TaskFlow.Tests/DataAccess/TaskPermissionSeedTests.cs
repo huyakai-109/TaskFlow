@@ -10,6 +10,10 @@ namespace TaskFlow.Tests.DataAccess
     // Manager get all 9 Tasks permissions (the original 7 plus
     // f01-workflow.md Revision R2's PlanTasks/AssignAnyone), Member gets 5
     // (no DeleteTasks, ReopenTasks, PlanTasks or AssignAnyone).
+    // ADR 0009 / f11 M2 (AddReviewTasksPermission): ReviewTasks is seeded to
+    // all three roles, unlike PlanTasks/AssignAnyone/DeleteTasks/ReopenTasks
+    // - so every count below grows by exactly one, and ReviewTasks is
+    // asserted present regardless of expectManagerOnly.
     [Collection(DatabaseCollection.Name)]
     public class TaskPermissionSeedTests
     {
@@ -23,15 +27,15 @@ namespace TaskFlow.Tests.DataAccess
         [Theory]
         [InlineData(RolePolicies.ClaimType, "Admin")]
         [InlineData(RolePolicies.ClaimType, "Manager")]
-        public async Task RoleClaims_SeedsAllNineTasksPermissions_ForAdminAndManager(string claimType, string roleName)
+        public async Task RoleClaims_SeedsAllTenTasksPermissions_ForAdminAndManager(string claimType, string roleName)
         {
-            await AssertTasksPermissions(claimType, roleName, expectedCount: 9, expectManagerOnly: true);
+            await AssertTasksPermissions(claimType, roleName, expectedCount: 10, expectManagerOnly: true);
         }
 
         [Fact]
-        public async Task RoleClaims_SeedsFiveTasksPermissions_ForMember_ExcludingManagerOnlyOnes()
+        public async Task RoleClaims_SeedsSixTasksPermissions_ForMember_ExcludingManagerOnlyOnes()
         {
-            await AssertTasksPermissions(RolePolicies.ClaimType, "Member", expectedCount: 5, expectManagerOnly: false);
+            await AssertTasksPermissions(RolePolicies.ClaimType, "Member", expectedCount: 6, expectManagerOnly: false);
         }
 
         // f09-reports.md AC20 / AddReportPermissions: ViewReports/
@@ -95,6 +99,9 @@ namespace TaskFlow.Tests.DataAccess
             Assert.Contains(Permissions.Tasks.UpdateTasks, seededClaims);
             Assert.Contains(Permissions.Tasks.MoveTasks, seededClaims);
             Assert.Contains(Permissions.Tasks.AssignTasks, seededClaims);
+
+            // ADR 0009 / f11 M2: seeded to every role, not just Manager/Admin.
+            Assert.Contains(Permissions.Tasks.ReviewTasks, seededClaims);
 
             if (expectManagerOnly)
             {

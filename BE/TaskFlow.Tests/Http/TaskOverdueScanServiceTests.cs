@@ -340,7 +340,11 @@ namespace TaskFlow.Tests.Http
                     await context.SaveChangesAsync();
                 }
 
-                var moveToDone = closer.Client.PutAsJsonAsync($"api/v1/tasks/{created.Id}/status", new { status = "Done", version = atReview.Version });
+                // ADR 0009 / f11 R2: closer must take the review before
+                // racing the approve-to-Done move.
+                var taken = await TakeReviewAsync(closer.Client, created.Id, atReview.Version);
+
+                var moveToDone = closer.Client.PutAsJsonAsync($"api/v1/tasks/{created.Id}/status", new { status = "Done", version = taken.Version });
                 var scan = RunScanAsync(FixedToday);
                 await Task.WhenAll(moveToDone, scan);
 
@@ -502,7 +506,10 @@ namespace TaskFlow.Tests.Http
             }
 
             var reloaded = await GetTaskAsync(created.Id);
-            var done = await MoveAsync(closer.Client, created.Id, TaskWorkflowStatus.Done, reloaded.Version);
+
+            // ADR 0009 / f11 R2: closer must take the review before approving.
+            var taken = await TakeReviewAsync(closer.Client, created.Id, reloaded.Version);
+            var done = await MoveAsync(closer.Client, created.Id, TaskWorkflowStatus.Done, taken.Version);
 
             Assert.False(done.IsOverdue);
         }
@@ -530,7 +537,10 @@ namespace TaskFlow.Tests.Http
             var atTodo = await MoveAsync(mover.Client, created.Id, TaskWorkflowStatus.Todo, created.Version);
             var atInProgress = await MoveAsync(assignee.Client, created.Id, TaskWorkflowStatus.InProgress, atTodo.Version);
             var atReview = await MoveAsync(assignee.Client, created.Id, TaskWorkflowStatus.Review, atInProgress.Version);
-            var done = await MoveAsync(closer.Client, created.Id, TaskWorkflowStatus.Done, atReview.Version);
+
+            // ADR 0009 / f11 R2: closer must take the review before approving.
+            var taken = await TakeReviewAsync(closer.Client, created.Id, atReview.Version);
+            var done = await MoveAsync(closer.Client, created.Id, TaskWorkflowStatus.Done, taken.Version);
 
             await using (var context = _dbFixture.CreateContext())
             {
@@ -689,6 +699,15 @@ namespace TaskFlow.Tests.Http
             var response = await client.PutAsJsonAsync($"api/v1/tasks/{id}/status", new { status = status.ToString(), version });
             var body = await response.Content.ReadFromJsonAsync<ResultRes<TaskDetailRes>>(JsonOptions);
             Assert.True(response.IsSuccessStatusCode && body!.Success, $"move to {status} failed: {body?.ErrorCode}");
+            return body!.Result!;
+        }
+
+        // ADR 0009 / f11 R2: leaving Review now needs the task's reviewer.
+        private async Task<TaskDetailRes> TakeReviewAsync(HttpClient client, long id, Guid version)
+        {
+            var response = await client.PutAsJsonAsync($"api/v1/tasks/{id}/take-review", new { version });
+            var body = await response.Content.ReadFromJsonAsync<ResultRes<TaskDetailRes>>(JsonOptions);
+            Assert.True(response.IsSuccessStatusCode && body!.Success, $"take review failed: {body?.ErrorCode}");
             return body!.Result!;
         }
 

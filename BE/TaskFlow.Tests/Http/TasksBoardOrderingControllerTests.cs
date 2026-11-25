@@ -472,8 +472,14 @@ namespace TaskFlow.Tests.Http
 
             // F01 D5: Review -> Done must be moved by someone other than the
             // assignee - closer (a Manager) is not the assignee.
+            // ADR 0009 / f11 R2: closer must also take the review first.
+            var takeReviewResponse = await closer.Client.PutAsJsonAsync(
+                $"api/v1/tasks/{reopened.Id}/take-review", new { version = reopenBody.Result!.Version });
+            var takeReviewBody = await takeReviewResponse.Content.ReadFromJsonAsync<ResultRes<TaskDetailRes>>(JsonOptions);
+            Assert.True(takeReviewResponse.IsSuccessStatusCode && takeReviewBody!.Success, takeReviewBody?.ErrorCode);
+
             var doneResponse = await closer.Client.PutAsJsonAsync(
-                $"api/v1/tasks/{reopened.Id}/status", new { status = "Done", version = reopenBody.Result!.Version });
+                $"api/v1/tasks/{reopened.Id}/status", new { status = "Done", version = takeReviewBody.Result!.Version });
             var doneBody = await doneResponse.Content.ReadFromJsonAsync<ResultRes<TaskDetailRes>>(JsonOptions);
             Assert.True(doneResponse.IsSuccessStatusCode && doneBody!.Success, doneBody?.ErrorCode);
 

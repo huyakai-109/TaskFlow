@@ -287,9 +287,21 @@ namespace TaskFlow.Tests.Http
             // only be done by the assignee.
             current = await MoveAsync(assignee.Client, current.Id, TaskWorkflowStatus.InProgress, current.Version);
             current = await MoveAsync(assignee.Client, current.Id, TaskWorkflowStatus.Review, current.Version);
-            current = await MoveAsync(closer.Client, current.Id, TaskWorkflowStatus.Done, current.Version);
+
+            // ADR 0009 / f11 R2: closer must take the review before
+            // approving into Done.
+            var taken = await TakeReviewAsync(closer.Client, current.Id, current.Version);
+            current = await MoveAsync(closer.Client, current.Id, TaskWorkflowStatus.Done, taken.Version);
 
             return (current, assignee.UserId, assignee.Client);
+        }
+
+        private async Task<TaskDetailRes> TakeReviewAsync(HttpClient client, long id, Guid version)
+        {
+            var response = await client.PutAsJsonAsync($"api/v1/tasks/{id}/take-review", new { version });
+            var body = await response.Content.ReadFromJsonAsync<ResultRes<TaskDetailRes>>(JsonOptions);
+            Assert.True(response.IsSuccessStatusCode && body!.Success, $"take review failed: {body?.ErrorCode}");
+            return body!.Result!;
         }
 
         private async Task<(HttpClient Client, long UserId)> CreateAuthenticatedClientAsync(string? role)

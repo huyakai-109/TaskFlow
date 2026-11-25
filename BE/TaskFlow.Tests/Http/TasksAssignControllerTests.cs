@@ -225,7 +225,8 @@ namespace TaskFlow.Tests.Http
             var a = await CreateAuthenticatedClientAsync("Member");
             var task = await CreateInProgressTaskAsync(mover.Client, a);
             var atReview = await MoveAsync(a.Client, task.Id, TaskWorkflowStatus.Review, task.Version);
-            var atDone = await MoveAsync(closer.Client, atReview.Id, TaskWorkflowStatus.Done, atReview.Version);
+            var takenForDone = await TakeReviewAsync(closer.Client, atReview.Id, atReview.Version);
+            var atDone = await MoveAsync(closer.Client, atReview.Id, TaskWorkflowStatus.Done, takenForDone.Version);
 
             await AssertClearRefusedWithNoSideEffectsAsync(mover.Client, atDone.Id, atDone.Version, TaskControllerMS.Assign.Locked);
         }
@@ -623,6 +624,17 @@ namespace TaskFlow.Tests.Http
         {
             await using var context = _dbFixture.CreateContext();
             return await context.Set<TaskItem>().CountAsync(t => t.AssigneeId == assigneeId && t.Status == TaskWorkflowStatus.InProgress);
+        }
+
+        // ADR 0009 / f11 R2: leaving Review (Review->Done or Review->
+        // InProgress) now needs the task's reviewer - closer takes the
+        // review before approving, in every test here that reaches Done.
+        private async Task<TaskDetailRes> TakeReviewAsync(HttpClient client, long id, Guid version)
+        {
+            var response = await client.PutAsJsonAsync($"api/v1/tasks/{id}/take-review", new { version });
+            var body = await response.Content.ReadFromJsonAsync<ResultRes<TaskDetailRes>>(JsonOptions);
+            Assert.True(response.IsSuccessStatusCode && body!.Success, $"take review failed: {body?.ErrorCode}");
+            return body!.Result!;
         }
 
         private async Task AssertClearRefusedWithNoSideEffectsAsync(HttpClient client, long taskId, Guid version, string expectedErrorCode)

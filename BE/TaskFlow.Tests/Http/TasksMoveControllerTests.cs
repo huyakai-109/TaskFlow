@@ -196,10 +196,13 @@ namespace TaskFlow.Tests.Http
         [Fact]
         public async Task Move_ReviewToDone_ByNonAssignee_SetsCompletedAtAndClearsOverdue()
         {
+            // ADR 0009 / f11 R2: leaving Review now needs the task's
+            // reviewer - the approver must take the review first.
             var (task, _, _, _) = await AdvanceToStatusAsync(TaskWorkflowStatus.Review);
             var nonAssigneeMover = await CreateAuthenticatedClientAsync("Manager");
+            var taken = await TakeReviewAsync(nonAssigneeMover.Client, task.Id, task.Version);
 
-            var moved = await MoveAsync(nonAssigneeMover.Client, task.Id, TaskWorkflowStatus.Done, task.Version);
+            var moved = await MoveAsync(nonAssigneeMover.Client, task.Id, TaskWorkflowStatus.Done, taken.Version);
 
             Assert.Equal(TaskWorkflowStatus.Done, moved.Status);
             Assert.NotNull(moved.CompletedAt);
@@ -209,15 +212,19 @@ namespace TaskFlow.Tests.Http
         [Fact]
         public async Task Move_ReviewToInProgress_ByNonAssignee_NotifiesTheAssignee()
         {
+            // ADR 0009 / f11 R2: the sender-back must take the review first.
             var (task, _, assigneeId, _) = await AdvanceToStatusAsync(TaskWorkflowStatus.Review);
             var nonAssigneeMover = await CreateAuthenticatedClientAsync("Manager");
+            var taken = await TakeReviewAsync(nonAssigneeMover.Client, task.Id, task.Version);
 
-            var moved = await MoveAsync(nonAssigneeMover.Client, task.Id, TaskWorkflowStatus.InProgress, task.Version);
+            var moved = await MoveAsync(nonAssigneeMover.Client, task.Id, TaskWorkflowStatus.InProgress, taken.Version);
 
             Assert.Equal(TaskWorkflowStatus.InProgress, moved.Status);
 
+            // f11 R14 also wrote a ReviewTaken notification for the take-review
+            // step above (same recipient) - filter by event, not Single().
             await using var context = _dbFixture.CreateContext();
-            var notification = await context.Set<TaskNotification>().SingleAsync(n => n.TaskId == task.Id);
+            var notification = await context.Set<TaskNotification>().SingleAsync(n => n.TaskId == task.Id && n.Event == TaskNotificationEvent.ReturnedForRework);
             Assert.Equal(assigneeId, notification.RecipientUserId);
             Assert.Equal(TaskNotificationEvent.ReturnedForRework, notification.Event);
             Assert.False(notification.IsRead);
@@ -516,9 +523,12 @@ namespace TaskFlow.Tests.Http
                 .CountAsync(h => h.TaskId == created.Id && h.Event == TaskHistoryEvent.StatusChanged && h.ToValue == nameof(TaskWorkflowStatus.InProgress));
             Assert.Equal(1, statusChangedCount);
 
-            // This move is Todo -> InProgress, not Review -> InProgress, so no
-            // notification is expected from either racer.
-            Assert.Equal(0, await assertContext.Set<TaskNotification>().CountAsync(n => n.TaskId == created.Id));
+            // This move is Todo -> InProgress, not Review -> InProgress, so
+            // neither racer raises one. ADR 0009 / f11 R14: Create already
+            // wrote one Assigned notification (mover != assignee) before
+            // either race started - that pre-existing row is the only one.
+            Assert.Equal(1, await assertContext.Set<TaskNotification>().CountAsync(n => n.TaskId == created.Id && n.Event == TaskNotificationEvent.Assigned));
+            Assert.Equal(0, await assertContext.Set<TaskNotification>().CountAsync(n => n.TaskId == created.Id && n.Event != TaskNotificationEvent.Assigned));
         }
 
         [Fact]
@@ -743,7 +753,8 @@ namespace TaskFlow.Tests.Http
             }
 
             var atReview = await MoveAsync(assignee.Client, inProgressTasks[0].Id, TaskWorkflowStatus.Review, inProgressTasks[0].Version);
-            await MoveAsync(closer.Client, atReview.Id, TaskWorkflowStatus.Done, atReview.Version);
+            var takenForDone = await TakeReviewAsync(closer.Client, atReview.Id, atReview.Version);
+            await MoveAsync(closer.Client, atReview.Id, TaskWorkflowStatus.Done, takenForDone.Version);
 
             var fourth = await CreateTaskAsync(mover.Client, assignee.UserId);
             var atTodo = await MoveAsync(mover.Client, fourth.Id, TaskWorkflowStatus.Todo, fourth.Version);
@@ -1186,9 +1197,20 @@ namespace TaskFlow.Tests.Http
                 return (current, mover.Client, assignee.UserId, assignee.Client);
             }
 
+            // ADR 0009 / f11 R2: closer must take the review before
+            // approving into Done - D5 (not the assignee) still holds.
             var closer = await CreateAuthenticatedClientAsync("Manager");
-            current = await MoveAsync(closer.Client, current.Id, TaskWorkflowStatus.Done, current.Version);
+            var taken = await TakeReviewAsync(closer.Client, current.Id, current.Version);
+            current = await MoveAsync(closer.Client, current.Id, TaskWorkflowStatus.Done, taken.Version);
             return (current, mover.Client, assignee.UserId, assignee.Client);
+        }
+
+        private async Task<TaskDetailRes> TakeReviewAsync(HttpClient client, long id, Guid version)
+        {
+            var response = await client.PutAsJsonAsync($"api/v1/tasks/{id}/take-review", new { version });
+            var body = await response.Content.ReadFromJsonAsync<ResultRes<TaskDetailRes>>(JsonOptions);
+            Assert.True(response.IsSuccessStatusCode && body!.Success, $"take review failed: {body?.ErrorCode}");
+            return body!.Result!;
         }
 
         private async Task<(HttpClient Client, long UserId)> CreateAuthenticatedClientAsync(string? role)
