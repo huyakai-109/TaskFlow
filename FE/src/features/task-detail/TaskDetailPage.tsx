@@ -13,14 +13,19 @@ import { useAssignTaskMutation } from '../../shared/hooks/useAssignTaskMutation'
 import { useAuthSession } from '../../shared/hooks/useAuthSession'
 import { useBoardQuery } from '../../shared/hooks/useBoardQuery'
 import { useMoveTaskMutation } from '../../shared/hooks/useMoveTaskMutation'
+import { useReleaseReviewMutation } from '../../shared/hooks/useReleaseReviewMutation'
+import { useTakeReviewMutation } from '../../shared/hooks/useTakeReviewMutation'
+import { useUsersQuery } from '../../shared/hooks/useUsersQuery'
 import { isTypingTarget } from '../../shared/lib/isTypingTarget'
 import { STATUS_LABELS } from '../../shared/lib/statusLabels'
 import { getTaskActionView } from '../../shared/lib/taskActions'
+import { userLabel } from '../../shared/lib/userLabel'
 
 import { AssigneePickerDialog } from './components/AssigneePickerDialog'
 import { EditTaskDialog } from './components/EditTaskDialog'
 import { HistoryTimeline } from './components/HistoryTimeline'
 import { PropertiesPanel } from './components/PropertiesPanel'
+import { ReleaseReviewDialog } from './components/ReleaseReviewDialog'
 import { ReopenDialog } from './components/ReopenDialog'
 import { WorkflowStrip } from './components/WorkflowStrip'
 import { useReopenTaskMutation } from './hooks/useReopenTaskMutation'
@@ -52,6 +57,7 @@ export function TaskDetailPage() {
   const taskId = Number(id)
   const taskQuery = useTaskQuery(taskId)
   const historyQuery = useTaskHistoryQuery(taskId)
+  const usersQuery = useUsersQuery()
   const { userId } = useAuthSession()
   // `J`/`K` previous/next task, `⌘↵` primary action (`docs/design/SPEC.md`
   // §5.3/§6 point 7, built 2026-11-11). Board data, already cached by
@@ -65,6 +71,8 @@ export function TaskDetailPage() {
   )
   const [toastMessage, setToastMessage] = useState<string | null>(null)
   const [reopenOpen, setReopenOpen] = useState(false)
+  const [releaseReviewOpen, setReleaseReviewOpen] = useState(false)
+  const [releaseReviewErrorMessage, setReleaseReviewErrorMessage] = useState<string | null>(null)
   const [editOpen, setEditOpen] = useState(false)
   const [assigneePickerOpen, setAssigneePickerOpen] = useState(false)
   const [priorityError, setPriorityError] = useState<string | null>(null)
@@ -108,6 +116,22 @@ export function TaskDetailPage() {
 
   const reopenMutation = useReopenTaskMutation({
     onRefused: (code) => setToastMessage(describeErrorCode(code)),
+  })
+
+  const takeReviewMutation = useTakeReviewMutation({
+    onRefused: (code) => setToastMessage(describeErrorCode(code)),
+  })
+
+  const releaseReviewMutation = useReleaseReviewMutation({
+    onRefused: (code, message) => {
+      if (code === 'Task.ReleaseReview.ReasonRequired') {
+        setReleaseReviewErrorMessage(describeErrorCode(code))
+        return
+      }
+
+      setReleaseReviewOpen(false)
+      setToastMessage(describeErrorCode(code, message))
+    },
   })
 
   const priorityMutation = useUpdatePriorityMutation({
@@ -168,6 +192,15 @@ export function TaskDetailPage() {
         if (firstMove !== undefined) {
           event.preventDefault()
           moveMutation.mutate({ taskId: task.id, toStatus: firstMove.status, version: task.version, taskTitle: task.title })
+          return
+        }
+
+        // f11 R1 — `⌘↵` binds to Take review when it's the screen's primary
+        // action (no `Move` entry to bind to instead: a non-reviewer sees no
+        // moves out of Review at all, AC14).
+        if (task.canTakeReview) {
+          event.preventDefault()
+          takeReviewMutation.mutate({ taskId: task.id, version: task.version })
         }
 
         return
@@ -195,7 +228,7 @@ export function TaskDetailPage() {
 
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [taskQuery.data, boardQuery.data, moveMutation, navigate])
+  }, [taskQuery.data, boardQuery.data, moveMutation, takeReviewMutation, navigate])
 
   if (taskQuery.isPending) {
     return (
@@ -216,6 +249,9 @@ export function TaskDetailPage() {
 
   const task = taskQuery.data
   const { moves, reopen, showTakeOver } = getTaskActionView(task)
+  const reviewerRoster = task.reviewer === null ? null : (usersQuery.data?.find((user) => user.id === task.reviewer!.id) ?? null)
+  const reviewerName = task.reviewer === null ? null : userLabel(reviewerRoster ?? task.reviewer)
+  const isCallerReviewer = task.reviewer !== null && task.reviewer.id === userId
 
   function handlePriorityChange(priority: TaskPriority) {
     setPriorityError(null)
@@ -278,6 +314,18 @@ export function TaskDetailPage() {
                 assignMutation.mutate({ taskId: task.id, assigneeId: userId, version: task.version })
               }
             }}
+            canTakeReview={task.canTakeReview}
+            isTakeReviewPending={takeReviewMutation.isPending}
+            onTakeReview={() => takeReviewMutation.mutate({ taskId: task.id, version: task.version })}
+            canReleaseReview={task.canReleaseReview}
+            isCallerReviewer={isCallerReviewer}
+            isReleaseReviewPending={releaseReviewMutation.isPending}
+            onReleaseReview={() => releaseReviewMutation.mutate({ taskId: task.id, version: task.version })}
+            onReleaseReviewRequested={() => {
+              setReleaseReviewErrorMessage(null)
+              setReleaseReviewOpen(true)
+            }}
+            reviewerName={reviewerName}
           />
 
           <section aria-labelledby="activity-heading" className="flex flex-col gap-[var(--space-4)]">
@@ -325,6 +373,21 @@ export function TaskDetailPage() {
             reopenMutation.mutate(
               { taskId: task.id, reason, version: task.version },
               { onSuccess: () => setReopenOpen(false) },
+            )
+          }}
+        />
+      )}
+
+      {releaseReviewOpen && task.reviewer !== null && (
+        <ReleaseReviewDialog
+          reviewerName={reviewerName ?? task.reviewer.userName}
+          isPending={releaseReviewMutation.isPending}
+          errorMessage={releaseReviewErrorMessage}
+          onCancel={() => setReleaseReviewOpen(false)}
+          onSubmit={(reason) => {
+            releaseReviewMutation.mutate(
+              { taskId: task.id, version: task.version, reason },
+              { onSuccess: () => setReleaseReviewOpen(false) },
             )
           }}
         />

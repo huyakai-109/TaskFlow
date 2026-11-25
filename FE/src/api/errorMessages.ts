@@ -68,6 +68,31 @@ const ERROR_MESSAGES: Record<string, string> = {
   // ever missing.
   'Task.Move.CapacityReached': 'That person is already at the in-progress limit.',
   'Task.Assign.CapacityReached': 'That person is already at the in-progress limit.',
+  // ADR 0009 / f11 R2 (docs/design/SPEC.md §12.1 "Review codes").
+  'Task.Move.ReviewerRequired': 'Take the review first.',
+  'Task.Move.ActorNotReviewer': 'Only {reviewer} can approve or send this back.',
+  // f11 R1 (docs/design/SPEC.md §12.1 "Review codes"). `NotFound` has no
+  // review-specific copy in the spec, so it reuses `Task.Move.NotFound`'s.
+  'Task.TakeReview.NotFound': 'This task no longer exists. The board has been refreshed.',
+  'Task.TakeReview.Conflict': 'This task changed — refreshed.',
+  'Task.TakeReview.NotInReview': 'This task changed — refreshed.',
+  // shortcut: no name for `AlreadyTaken` — the server's error string does not
+  // carry the new reviewer's name (unlike `*.CapacityReached`), and the
+  // caller has no fresher data at the moment of refusal than what showed
+  // "no reviewer yet" in the first place; revisit if the contract adds one.
+  'Task.TakeReview.AlreadyTaken': '{name} is already reviewing this.',
+  'Task.TakeReview.ActorIsAssignee': "You can't review your own task.",
+  'Task.TakeReview.Exception': 'Take review could not be completed. Try again in a moment.',
+  // f11 R3 (docs/design/SPEC.md §12.1 "Review codes"). `NotFound`/`NoReviewer`
+  // have no review-specific copy in the spec; both reuse the conflict-like
+  // "refreshed" wording, same reasoning as `TakeReview` above.
+  'Task.ReleaseReview.NotFound': 'This task no longer exists. The board has been refreshed.',
+  'Task.ReleaseReview.Conflict': 'This task changed — refreshed.',
+  'Task.ReleaseReview.NotInReview': 'This task changed — refreshed.',
+  'Task.ReleaseReview.NoReviewer': 'This task changed — refreshed.',
+  'Task.ReleaseReview.NotPermitted': 'Only the reviewer or a manager can release this review.',
+  'Task.ReleaseReview.ReasonRequired': 'Give a reason.',
+  'Task.ReleaseReview.Exception': 'The review could not be released. Try again in a moment.',
   'Request.Validation.Failed': 'Check the highlighted fields.',
   'TaskHistory.GetList.TaskNotFound': 'This task no longer exists.',
   'TaskHistory.GetList.Exception': 'The history could not be loaded. Try again in a moment.',
@@ -158,18 +183,33 @@ const GENERIC_FALLBACK = 'Something went wrong. Try again.'
 const CAPACITY_REACHED_CODES = new Set(['Task.Move.CapacityReached', 'Task.Assign.CapacityReached'])
 
 /**
+ * f11's `{reviewer}`/`{name}` placeholders (SPEC §12.1 "Review codes") are
+ * filled at the call site, which usually has the person's name already
+ * loaded (the task it's showing); a sensible generic noun covers the one
+ * case it does not (`Task.TakeReview.AlreadyTaken`'s own comment above) so a
+ * literal `{name}`/`{reviewer}` token never reaches the screen. No existing
+ * code uses this — the first templated message besides the server-filled
+ * `*.CapacityReached` string above, so this is a new, narrow convention
+ * rather than a precedent being followed.
+ */
+const DEFAULT_TEMPLATE_VARS: Record<string, string> = { reviewer: 'the reviewer', name: 'Someone' }
+
+/**
  * For a bare error code already pulled off an `ApiError` (a mutation's
  * `onError`, typically). `rawMessage` is the server's own `error` string;
  * it is shown as-is for a capacity refusal and otherwise ignored, so every
- * other code keeps going through the fixed copy above.
+ * other code keeps going through the fixed copy above. `vars` fills a
+ * `{token}` placeholder in that copy (f11 only, see `DEFAULT_TEMPLATE_VARS`);
+ * a token with neither a supplied nor a default value is left as-is.
  */
-export function describeErrorCode(code: string | null, rawMessage?: string | null): string {
+export function describeErrorCode(code: string | null, rawMessage?: string | null, vars?: Record<string, string>): string {
   if (code !== null && CAPACITY_REACHED_CODES.has(code) && rawMessage != null && rawMessage.length > 0) {
     return rawMessage
   }
 
   if (code !== null && code in ERROR_MESSAGES) {
-    return ERROR_MESSAGES[code]
+    const merged = { ...DEFAULT_TEMPLATE_VARS, ...vars }
+    return ERROR_MESSAGES[code].replace(/\{(\w+)\}/g, (token, key: string) => merged[key] ?? token)
   }
 
   return GENERIC_FALLBACK

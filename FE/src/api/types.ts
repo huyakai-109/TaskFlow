@@ -164,6 +164,15 @@ export interface TaskSummary {
   canTakeOver: boolean
   /** Caller holds `AssignAnyone` and status is not `Review`/`Done`. */
   canAssignOthers: boolean
+  /**
+   * f11 ADR 0009 (+3 fields, additive). `reviewer` is `AssigneeRes`-shaped,
+   * same as `assignee` — display name resolved from `GET /users` the same
+   * way. `canTakeReview`/`canReleaseReview` are server flags, never
+   * re-derived client-side (f11 "Shapes").
+   */
+  reviewer: Assignee | null
+  canTakeReview: boolean
+  canReleaseReview: boolean
 }
 
 /** `BoardColumnRes` — always present for all five statuses, even when empty. */
@@ -217,10 +226,17 @@ export interface TaskHistoryEntry {
   message: string
 }
 
-/** `TaskNotificationEvent` enum — `ReturnedForRework` is the only MVP value (F01 D7). */
-export type TaskNotificationEvent = 'ReturnedForRework'
+/**
+ * `TaskNotificationEvent` enum — `ReturnedForRework` was the only MVP value
+ * (F01 D7); f11 R14 adds three stored events (`Assigned`, `Reopened`,
+ * `ReviewTaken`). A value this union does not yet know about is still valid
+ * wire data (a future event added server-side before the client catches up)
+ * — callers must fall back to generic copy for anything outside this list,
+ * never assume exhaustiveness.
+ */
+export type TaskNotificationEvent = 'ReturnedForRework' | 'Assigned' | 'Reopened' | 'ReviewTaken'
 
-/** `NotificationRes` — R2-2 (f06-notification-history.md) adds `task`/`actor`, additive. */
+/** `NotificationRes` — R2-2 (f06-notification-history.md) adds `task`/`actor`, additive; f11 adds `reason` (additive). */
 export interface TaskNotification {
   id: number
   taskId: number
@@ -229,8 +245,10 @@ export interface TaskNotification {
   readAt: string | null
   createdAt: string
   task: { id: number; title: string }
-  /** The user who sent the task back; `null` for a legacy row (no backfill, F06 AC8). */
+  /** The user who sent the task back/assigned/reopened/took the review; `null` for a legacy row (no backfill, F06 AC8). */
   actor: { id: number; userName: string } | null
+  /** f11 R14 — set only for `Reopened`, `null` otherwise, including every legacy row (AC22). */
+  reason: string | null
 }
 
 /**

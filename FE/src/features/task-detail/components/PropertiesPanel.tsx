@@ -14,6 +14,17 @@ function formatInstant(value: string): string {
   return dateTimeFormatter.format(new Date(value))
 }
 
+/** Text + icon, never colour alone (`frontend.md` §8) — the "Needs a reviewer" chip. */
+function WarningIcon() {
+  return (
+    <svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M8 1.5 1 14h14L8 1.5Z" />
+      <path d="M8 6.5v3.2" />
+      <circle cx="8" cy="12" r="0.2" fill="currentColor" stroke="none" />
+    </svg>
+  )
+}
+
 const labelClass = 'text-[length:var(--font-size-sm)] text-text-muted'
 const selectOrDateInputClass =
   'min-h-9 rounded-sm border border-border bg-surface px-[var(--space-2)] text-[length:var(--font-size-sm)] text-text [font:inherit] disabled:opacity-60'
@@ -60,9 +71,8 @@ interface PropertiesPanelProps {
 }
 
 /**
- * The properties panel. No "Reviewer" field: F01 D5 has no reviewer role —
- * `docs/design/SPEC.md`'s "Wireframe vs. decided specs" table says to drop it and let
- * the history timeline show who submitted the task for review instead.
+ * The properties panel. A "Reviewer" row sits directly under Assignee
+ * (f11 ADR 0009 — supersedes §10.1/F01 D5's "no reviewer role"; SPEC §12.1).
  *
  * Priority and due date are edited inline (`PUT …/priority`, `PUT …/due-date`);
  * assignee opens `AssigneePickerDialog` instead of an inline control, because
@@ -88,6 +98,10 @@ export function PropertiesPanel({
   const assigneeId = task.assignee?.id
   const assigneeRoster = assigneeId === undefined ? null : (usersQuery.data?.find((user) => user.id === assigneeId) ?? null)
   const assigneeDisplayName = task.assignee === null ? null : userLabel(assigneeRoster ?? task.assignee)
+  const reviewerId = task.reviewer?.id
+  const reviewerRoster = reviewerId === undefined ? null : (usersQuery.data?.find((user) => user.id === reviewerId) ?? null)
+  const reviewerDisplayName = task.reviewer === null ? null : userLabel(reviewerRoster ?? task.reviewer)
+  const reviewerDeactivated = reviewerRoster?.isActive === false
   const canPlan = useHasPermission('PlanTasks')
   // Revision R2 (D12, A3): the assignee is locked while Review/Done for
   // every role — the picker is never opened for those statuses rather than
@@ -151,6 +165,25 @@ export function PropertiesPanel({
           <span role="status" className={pendingClass}>
             Saving…
           </span>
+        )}
+      </PropertyRow>
+
+      <PropertyRow label="Reviewer">
+        {task.reviewer !== null && (
+          <Avatar userId={task.reviewer.id} name={reviewerDisplayName ?? task.reviewer.userName} avatarUrl={reviewerRoster?.avatarUrl ?? null} size={20} />
+        )}
+        {task.reviewer !== null ? (
+          <span>
+            {reviewerDisplayName}
+            {reviewerDeactivated && <span className={pendingClass}> (deactivated)</span>}
+          </span>
+        ) : task.status === 'Review' ? (
+          <span className="inline-flex items-center gap-[var(--space-1)] rounded-sm border border-transparent bg-warning-surface px-[var(--space-2)] py-[2px] text-[length:var(--font-size-xs)] font-medium text-warning">
+            <WarningIcon />
+            Needs a reviewer
+          </span>
+        ) : (
+          <span className={pendingClass}>—</span>
         )}
       </PropertyRow>
 

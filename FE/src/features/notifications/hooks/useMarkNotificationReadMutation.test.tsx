@@ -26,6 +26,7 @@ function notification(id: number, isRead = false): TaskNotification {
     createdAt: '2026-11-01T00:00:00Z',
     task: { id: 1000 + id, title: `Task ${id}` },
     actor: null,
+    reason: null,
   }
 }
 

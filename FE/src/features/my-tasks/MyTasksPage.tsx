@@ -14,9 +14,14 @@ import { useAuthSession } from '../../shared/hooks/useAuthSession'
 import { useBoardQuery } from '../../shared/hooks/useBoardQuery'
 import { useComingSoon } from '../../shared/hooks/useComingSoon'
 import { useMoveTaskMutation } from '../../shared/hooks/useMoveTaskMutation'
+import { useReleaseReviewMutation } from '../../shared/hooks/useReleaseReviewMutation'
+import { useReviewQueueListQuery } from '../../shared/hooks/useReviewQueueQuery'
+import { useTakeReviewMutation } from '../../shared/hooks/useTakeReviewMutation'
 import { useUsersQuery } from '../../shared/hooks/useUsersQuery'
 import { moveButtonLabel } from '../../shared/lib/moveButtonLabel'
 import { userLabel } from '../../shared/lib/userLabel'
+
+import { useMyReviewsQuery } from './hooks/useMyReviewsQuery'
 
 /** "Good morning"/"afternoon"/"evening" by the viewer's local clock — decorative copy only, not a server fact. */
 function greetingWord(): string {
@@ -34,10 +39,14 @@ interface TaskRowProps {
   assigneeLine?: string
   /** Replaces the action slot with a plain status chip instead of a button — "Your work in review" (§5.8/§10): nobody but the assignee can act on it, so there is nothing to click. */
   statusChip?: string
+  /** f11 "Ready for you to review" — every row in that queue has `canTakeReview: true`, so it's always this one plain button, never `CardMoveAction`'s menu. */
+  takeReviewAction?: { pending: boolean; onClick: () => void }
+  /** f11 "Your reviews" — the reviewer's own release, alongside whatever `moves` offers (Approve/Send back). Always self-release here (reason optional, no dialog, f11 R3). */
+  releaseReviewAction?: { pending: boolean; onClick: () => void }
   onMove: (taskId: number, toStatus: TaskStatus, version: string, taskTitle: string) => void
 }
 
-function TaskRow({ task, disabledReason, assigneeLine, statusChip, onMove }: TaskRowProps) {
+function TaskRow({ task, disabledReason, assigneeLine, statusChip, takeReviewAction, releaseReviewAction, onMove }: TaskRowProps) {
   // F01 D10: never re-derive the transition table — only read `allowedTransitions`.
   // One legal move keeps the existing wide secondary button — every row
   // action sharing a label renders identically, never emphasised by row
@@ -77,29 +86,42 @@ function TaskRow({ task, disabledReason, assigneeLine, statusChip, onMove }: Tas
       </div>
       {statusChip !== undefined ? (
         <span className={`${chipBase} border-transparent bg-warning-surface font-medium text-warning`}>{statusChip}</span>
-      ) : moves.length > 1 ? (
-        <CardMoveAction
-          taskId={task.id}
-          taskTitle={task.title}
-          taskStatus={task.status}
-          moves={moves}
-          onMove={(status) => onMove(task.id, status, task.version, task.title)}
-        />
-      ) : moves.length === 1 ? (
-        <div className="flex flex-col items-end gap-[2px]">
-          <Button
-            type="button"
-            disabled={disabled}
-            title={disabledReason}
-            onClick={() => onMove(task.id, moves[0].status, task.version, task.title)}
-          >
-            {moveButtonLabel(task.status, moves[0])}
-          </Button>
-          {disabledReason !== undefined && (
-            <span className="max-w-[200px] text-right text-[length:var(--font-size-2xs)] text-text-muted">{disabledReason}</span>
+      ) : takeReviewAction !== undefined ? (
+        <Button type="button" variant="secondary" loading={takeReviewAction.pending} onClick={takeReviewAction.onClick}>
+          {takeReviewAction.pending ? 'Taking review…' : 'Take review'}
+        </Button>
+      ) : (
+        <div className="flex items-center gap-[var(--space-2)]">
+          {moves.length > 1 ? (
+            <CardMoveAction
+              taskId={task.id}
+              taskTitle={task.title}
+              taskStatus={task.status}
+              moves={moves}
+              onMove={(status) => onMove(task.id, status, task.version, task.title)}
+            />
+          ) : moves.length === 1 ? (
+            <div className="flex flex-col items-end gap-[2px]">
+              <Button
+                type="button"
+                disabled={disabled}
+                title={disabledReason}
+                onClick={() => onMove(task.id, moves[0].status, task.version, task.title)}
+              >
+                {moveButtonLabel(task.status, moves[0])}
+              </Button>
+              {disabledReason !== undefined && (
+                <span className="max-w-[200px] text-right text-[length:var(--font-size-2xs)] text-text-muted">{disabledReason}</span>
+              )}
+            </div>
+          ) : null}
+          {releaseReviewAction !== undefined && (
+            <Button type="button" variant="ghost" size="sm" loading={releaseReviewAction.pending} onClick={releaseReviewAction.onClick}>
+              {releaseReviewAction.pending ? 'Releasing…' : 'Release review'}
+            </Button>
           )}
         </div>
-      ) : null}
+      )}
     </div>
   )
 }
@@ -131,6 +153,17 @@ export function MyTasksPage() {
   const moveMutation = useMoveTaskMutation({
     onRefused: (code, _variables, message) => setToastMessage(describeErrorCode(code, message)),
   })
+
+  const takeReviewMutation = useTakeReviewMutation({
+    onRefused: (code) => setToastMessage(describeErrorCode(code)),
+  })
+
+  const releaseReviewMutation = useReleaseReviewMutation({
+    onRefused: (code, message) => setToastMessage(describeErrorCode(code, message)),
+  })
+
+  const reviewQueueListQuery = useReviewQueueListQuery()
+  const myReviewsQuery = useMyReviewsQuery(userId)
 
   const me = usersQuery.data?.find((user) => user.id === userId) ?? null
 
@@ -166,24 +199,20 @@ export function MyTasksPage() {
 
   const inProgress = mine(columnItems('InProgress'))
   const upNext = mine(columnItems('Todo'))
-  // F01 D5: there is no reviewer role — anyone other than the current
-  // assignee may move a task out of Review. Split on that one fact, not a
-  // designated-reviewer concept (SPEC.md §10): "Ready for you to review" is
-  // never the viewer's own task; "Your work in review" always is. The
-  // server's own per-column order (priority, then due date; F03) is kept,
-  // just filtered client-side like every other My tasks list.
-  const reviewAll = columnItems('Review')
-  const reviewForYou = reviewAll.filter((item) => item.assignee?.id !== userId)
-  const reviewYourWork = reviewAll.filter((item) => item.assignee?.id === userId)
-  const REVIEW_FOR_YOU_DISPLAY_CAP = 5
-  const reviewForYouVisible = reviewForYou.slice(0, REVIEW_FOR_YOU_DISPLAY_CAP)
-  const reviewForYouTruncatedLocally = reviewForYou.length > reviewForYouVisible.length
+  // f11 SPEC §12.3: "Your work in review" is still read off the board cache
+  // (the viewer's own Review tasks) — only "Ready for you to review" moved
+  // to the server-paged review queue (`useReviewQueueListQuery`) and "Your
+  // reviews" is a new, separate read (`useMyReviewsQuery`).
+  const reviewYourWork = columnItems('Review').filter((item) => item.assignee?.id === userId)
+  const reviewForYouItems = reviewQueueListQuery.data?.result ?? []
+  const reviewForYouTotal = reviewQueueListQuery.data?.pagination?.totalItems ?? reviewForYouItems.length
+  const reviewForYouTruncated = reviewForYouTotal > reviewForYouItems.length
+  const myReviews = myReviewsQuery.data?.result ?? []
   // The board's own column page (BoardColumnPageSize = 50) may not hold every
   // active task team-wide — this page never auto-fetches more of it (SPEC.md
   // §10 point 9), so say so rather than silently showing a possibly-partial
   // list as if it were complete.
   const todoMayBeIncomplete = columnHasMore('Todo')
-  const reviewMayBeIncomplete = columnHasMore('Review')
 
   function handleMove(taskId: number, toStatus: TaskStatus, version: string, taskTitle: string) {
     moveMutation.mutate({ taskId, toStatus, version, taskTitle })
@@ -268,34 +297,29 @@ export function MyTasksPage() {
       </div>
 
       <div className="flex flex-col gap-[var(--space-5)]">
-        {/*
-         * "Ready for you to review" — F01 D5: anyone except the current
-         * assignee may move a task out of Review. No designated-reviewer
-         * role, so the copy stays "you" plural, not "the reviewer".
-         */}
+        {/* "Ready for you to review" — f11 SPEC §12.3: the unclaimed review queue (`useReviewQueueListQuery`, server-paged), not a board-cache filter any more. */}
         <div className="flex flex-col gap-[var(--space-3)]">
           <div>
             <h2 className="m-0 text-[length:var(--font-size-sm)] font-semibold text-text-muted">
-              Ready for you to review <span className="font-normal">{reviewForYou.length}</span>
+              Ready for you to review <span className="font-normal">{reviewForYouTotal}</span>
             </h2>
-            <p className="m-0 mt-[2px] text-[length:var(--font-size-xs)] text-text-muted">Anyone except the assignee can review.</p>
+            <p className="m-0 mt-[2px] text-[length:var(--font-size-xs)] text-text-muted">Unclaimed reviews — take one and it&rsquo;s yours.</p>
           </div>
-          {reviewMayBeIncomplete && (
-            <p className="m-0 text-[length:var(--font-size-xs)] text-text-muted">
-              This list may not be complete —{' '}
-              <Link to="/board" className="text-accent-ink underline">
-                see the full Review column on the Board
-              </Link>
-              .
+          {reviewQueueListQuery.isPending ? (
+            <p className="m-0 text-[length:var(--font-size-sm)] text-text-muted" role="status">
+              Loading…
             </p>
-          )}
-          {reviewForYou.length === 0 ? (
+          ) : reviewQueueListQuery.isError ? (
+            <p className="m-0 text-[length:var(--font-size-sm)] text-danger" role="alert">
+              {describeError(reviewQueueListQuery.error)}
+            </p>
+          ) : reviewForYouItems.length === 0 ? (
             <p className="m-0 rounded-card-lg border border-dashed border-dashed-border p-[var(--space-4)] text-[length:var(--font-size-sm)] text-text-muted">
               Nothing to review right now.
             </p>
           ) : (
             <>
-              {reviewForYouVisible.map((task) => (
+              {reviewForYouItems.map((task) => (
                 <TaskRow
                   key={task.id}
                   task={task}
@@ -304,12 +328,16 @@ export function MyTasksPage() {
                       ? `Assigned to ${userLabel(usersQuery.data?.find((user) => user.id === task.assignee!.id) ?? task.assignee)}`
                       : 'Unassigned'
                   }
+                  takeReviewAction={{
+                    pending: takeReviewMutation.isPending && takeReviewMutation.variables?.taskId === task.id,
+                    onClick: () => takeReviewMutation.mutate({ taskId: task.id, version: task.version }),
+                  }}
                   onMove={handleMove}
                 />
               ))}
-              {!reviewMayBeIncomplete && reviewForYouTruncatedLocally && (
+              {reviewForYouTruncated && (
                 <p className="m-0 text-[length:var(--font-size-xs)] text-text-muted">
-                  Showing the first {REVIEW_FOR_YOU_DISPLAY_CAP} —{' '}
+                  Showing the first {reviewForYouItems.length} of {reviewForYouTotal} —{' '}
                   <Link to="/board" className="text-accent-ink underline">
                     see all on Board
                   </Link>
@@ -320,10 +348,51 @@ export function MyTasksPage() {
           )}
         </div>
 
+        {/* "Your reviews" — f11 SPEC §12.3, new: the tasks the viewer themselves is reviewing (`useMyReviewsQuery`). */}
+        <div className="flex flex-col gap-[var(--space-3)]">
+          <h2 className="m-0 text-[length:var(--font-size-sm)] font-semibold text-text-muted">
+            Your reviews <span className="font-normal">{myReviews.length}</span>
+          </h2>
+          {myReviewsQuery.isPending ? (
+            <p className="m-0 text-[length:var(--font-size-sm)] text-text-muted" role="status">
+              Loading…
+            </p>
+          ) : myReviewsQuery.isError ? (
+            <p className="m-0 text-[length:var(--font-size-sm)] text-danger" role="alert">
+              {describeError(myReviewsQuery.error)}
+            </p>
+          ) : myReviews.length === 0 ? (
+            <p className="m-0 rounded-card-lg border border-dashed border-dashed-border p-[var(--space-4)] text-[length:var(--font-size-sm)] text-text-muted">
+              You&rsquo;re not reviewing anything.
+            </p>
+          ) : (
+            myReviews.map((task) => (
+              <TaskRow
+                key={task.id}
+                task={task}
+                assigneeLine={
+                  task.assignee !== null
+                    ? `Assigned to ${userLabel(usersQuery.data?.find((user) => user.id === task.assignee!.id) ?? task.assignee)}`
+                    : 'Unassigned'
+                }
+                releaseReviewAction={
+                  task.canReleaseReview
+                    ? {
+                        pending: releaseReviewMutation.isPending && releaseReviewMutation.variables?.taskId === task.id,
+                        onClick: () => releaseReviewMutation.mutate({ taskId: task.id, version: task.version }),
+                      }
+                    : undefined
+                }
+                onMove={handleMove}
+              />
+            ))
+          )}
+        </div>
+
         {/*
-         * "Your work in review" — the viewer's own tasks, waiting on someone
-         * else per F01 D5. No action button here: the viewer is the one
-         * person who cannot move this task out of Review.
+         * "Your work in review" — the viewer's own tasks, waiting on a
+         * reviewer (f11 ADR 0009). No action button here: the viewer cannot
+         * act on their own task in Review.
          */}
         <div className="flex flex-col gap-[var(--space-3)]">
           <h2 className="m-0 text-[length:var(--font-size-sm)] font-semibold text-text-muted">
@@ -334,7 +403,18 @@ export function MyTasksPage() {
               None of your work is waiting on a reviewer.
             </p>
           ) : (
-            reviewYourWork.map((task) => <TaskRow key={task.id} task={task} statusChip="Waiting for a reviewer" onMove={handleMove} />)
+            reviewYourWork.map((task) => (
+              <TaskRow
+                key={task.id}
+                task={task}
+                statusChip={
+                  task.reviewer === null
+                    ? 'Waiting for a reviewer'
+                    : `In review by ${userLabel(usersQuery.data?.find((user) => user.id === task.reviewer!.id) ?? task.reviewer)}`
+                }
+                onMove={handleMove}
+              />
+            ))
           )}
         </div>
       </div>

@@ -34,11 +34,33 @@ function GripIcon() {
   )
 }
 
+/** The reviewer avatar's own small badge (f11 SPEC §12.2) — distinguishes it from the assignee avatar at a glance. */
+function EyeIcon() {
+  return (
+    <svg aria-hidden="true" width="8" height="8" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M1 8s2.8-5 7-5 7 5 7 5-2.8 5-7 5-7-5-7-5Z" />
+      <circle cx="8" cy="8" r="1.6" />
+    </svg>
+  )
+}
+
+/** "Needs reviewer" chip's icon — text + icon, never colour alone (`frontend.md` §8). */
+function EyeOffIcon() {
+  return (
+    <svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M1 8s2.8-5 7-5c1.3 0 2.5.4 3.5 1M15 8s-2.8 5-7 5c-1.3 0-2.5-.4-3.5-1" />
+      <path d="M2 2l12 12" />
+    </svg>
+  )
+}
+
 interface TaskCardProps {
   task: TaskSummary
   onMove: (taskId: number, toStatus: TaskStatus, version: string) => void
   /** Revision R2 "Take over" — rendered strictly from `task.canTakeOver` (`CardMoveAction`'s `takeOver` prop). */
   onTakeOver: (taskId: number, version: string) => void
+  /** f11 R1 "Take review" — rendered strictly from `task.canTakeReview` (`CardMoveAction`'s `takeReview` prop). */
+  onTakeReview: (taskId: number, version: string) => void
 }
 
 /**
@@ -49,11 +71,13 @@ interface TaskCardProps {
  * shortcut, not a second way to reach the same action for keyboard users, who
  * use the buttons instead.
  */
-export function TaskCard({ task, onMove, onTakeOver }: TaskCardProps) {
+export function TaskCard({ task, onMove, onTakeOver, onTakeReview }: TaskCardProps) {
   const moves = task.allowedTransitions.filter((t) => t.operation === 'Move')
   const usersQuery = useUsersQuery()
   const assigneeId = task.assignee?.id
   const assigneeRoster = assigneeId === undefined ? null : (usersQuery.data?.find((user) => user.id === assigneeId) ?? null)
+  const reviewerId = task.reviewer?.id
+  const reviewerRoster = reviewerId === undefined ? null : (usersQuery.data?.find((user) => user.id === reviewerId) ?? null)
   const { setNodeRef, setActivatorNodeRef, listeners, attributes, transform, isDragging } = useDraggable({
     id: `task-${task.id}`,
     data: { task },
@@ -115,6 +139,7 @@ export function TaskCard({ task, onMove, onTakeOver }: TaskCardProps) {
           moves={moves}
           onMove={(status) => onMove(task.id, status, task.version)}
           takeOver={task.canTakeOver ? { onSelect: () => onTakeOver(task.id, task.version) } : undefined}
+          takeReview={task.canTakeReview ? { onSelect: () => onTakeReview(task.id, task.version) } : undefined}
         />
         {task.assignee !== null && (
           // shortcut: fixed 18px instead of the old 16/20px container-query
@@ -131,6 +156,29 @@ export function TaskCard({ task, onMove, onTakeOver }: TaskCardProps) {
             />
           </span>
         )}
+        {/* f11 SPEC §12.2 — Review column only: reviewer avatar with an eye badge, or a "Needs reviewer" chip (icon-only below 170px, same container-query tier as the priority chip's label). */}
+        {task.status === 'Review' &&
+          (task.reviewer !== null ? (
+            <span className="relative inline-flex shrink-0" aria-label={`Reviewer ${userLabel(reviewerRoster ?? task.reviewer)}`}>
+              <Avatar
+                userId={task.reviewer.id}
+                name={userLabel(reviewerRoster ?? task.reviewer)}
+                avatarUrl={reviewerRoster?.avatarUrl ?? null}
+                size={18}
+              />
+              <span
+                aria-hidden="true"
+                className="absolute -right-[3px] -bottom-[3px] flex size-[11px] items-center justify-center rounded-pill bg-surface text-text-muted ring-1 ring-border"
+              >
+                <EyeIcon />
+              </span>
+            </span>
+          ) : (
+            <span className={clsx(chipBase, 'shrink-0 border-dashed border-dashed-border')} aria-label="Needs reviewer">
+              <EyeOffIcon />
+              <span className="hidden @min-[170px]:inline">Needs reviewer</span>
+            </span>
+          ))}
       </div>
       {/*
        * Container-query tiers against the column's own rendered width

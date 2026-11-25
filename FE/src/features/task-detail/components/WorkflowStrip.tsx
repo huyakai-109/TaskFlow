@@ -35,6 +35,18 @@ interface WorkflowStripProps {
   showTakeOver: boolean
   isTakeOverPending: boolean
   onTakeOver: () => void
+  /** f11 R1 — `task.canTakeReview`, server-side only, never re-derived. */
+  canTakeReview: boolean
+  isTakeReviewPending: boolean
+  onTakeReview: () => void
+  /** f11 R3 — `task.canReleaseReview`; `isCallerReviewer` picks the ghost (self, no dialog) over the dialog-opening secondary button. */
+  canReleaseReview: boolean
+  isCallerReviewer: boolean
+  isReleaseReviewPending: boolean
+  onReleaseReview: () => void
+  onReleaseReviewRequested: () => void
+  /** The reviewer's display name, for the holder's "Waiting for …" line — `null` when there is no reviewer yet. */
+  reviewerName: string | null
 }
 
 /**
@@ -54,6 +66,15 @@ export function WorkflowStrip({
   showTakeOver,
   isTakeOverPending,
   onTakeOver,
+  canTakeReview,
+  isTakeReviewPending,
+  onTakeReview,
+  canReleaseReview,
+  isCallerReviewer,
+  isReleaseReviewPending,
+  onReleaseReview,
+  onReleaseReviewRequested,
+  reviewerName,
 }: WorkflowStripProps) {
   const currentIndex = BOARD_COLUMNS.indexOf(status)
 
@@ -120,17 +141,55 @@ export function WorkflowStrip({
           </Button>
         )}
 
-        {moves.length === 0 && reopen === undefined && !showTakeOver && (
+        {/* f11 R1 — the screen's main action while in Review when nobody has taken it yet; `⌘↵` binds to it (`TaskDetailPage`'s keydown handler) exactly when there is no `Move` entry to bind to instead. */}
+        {canTakeReview && (
+          <Button type="button" variant="primary" size="lg" loading={isTakeReviewPending} onClick={onTakeReview}>
+            {isTakeReviewPending ? 'Taking review…' : 'Take review'}
+            {moves.length === 0 && (
+              <kbd
+                aria-hidden="true"
+                className="rounded-[5px] bg-[rgba(255,255,255,0.18)] px-[6px] py-[1px] font-mono text-[length:var(--font-size-2xs)] font-normal"
+              >
+                ⌘↵
+              </kbd>
+            )}
+          </Button>
+        )}
+
+        {/* f11 R3 — the reviewer's own release needs no reason and no dialog; a Manager/Admin releasing someone else's always confirms with a required reason (`ReleaseReviewDialog`). */}
+        {canReleaseReview && isCallerReviewer && (
+          <Button type="button" variant="ghost" size="lg" loading={isReleaseReviewPending} onClick={onReleaseReview}>
+            {isReleaseReviewPending ? 'Releasing…' : 'Release review'}
+          </Button>
+        )}
+
+        {canReleaseReview && !isCallerReviewer && (
+          <Button type="button" variant="secondary" size="lg" onClick={onReleaseReviewRequested}>
+            Release review…
+          </Button>
+        )}
+
+        {moves.length === 0 && reopen === undefined && !showTakeOver && !canTakeReview && !canReleaseReview && (
           <span className="flex items-center gap-[var(--space-2)] text-[length:var(--font-size-sm)] text-text-muted">
             {status === 'Done' && <LockIcon />}
             {status === 'Done'
               ? "This one's finished. If it needs more work, a manager can reopen it."
               : status === 'Review'
-                ? 'Only someone other than the assignee can move this out of Review.'
+                ? // f11 — the holder (and anyone else with no action here) sees who
+                  // it's waiting on, replacing the old reviewer-less wording.
+                  reviewerName !== null
+                  ? `Waiting for ${reviewerName}`
+                  : 'Waiting for someone to take the review'
                 : 'No action available for you right now.'}
           </span>
         )}
       </div>
+
+      {canTakeReview && (
+        <p className="m-0 text-[length:var(--font-size-xs)] text-text-muted">
+          You&rsquo;ll be the only one who can approve or send it back.
+        </p>
+      )}
 
       {moves.length === 1 && (
         <p className="m-0 text-[length:var(--font-size-xs)] text-text-muted">

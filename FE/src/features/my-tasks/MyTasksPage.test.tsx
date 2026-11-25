@@ -6,17 +6,34 @@ import type { Board, TaskSummary } from '../../api/types'
 
 import { MyTasksPage } from './MyTasksPage'
 
-const { useBoardQuery, useUsersQuery, useAuthSession, useMoveTaskMutation } = vi.hoisted(() => ({
+const {
+  useBoardQuery,
+  useUsersQuery,
+  useAuthSession,
+  useMoveTaskMutation,
+  useReviewQueueListQuery,
+  useMyReviewsQuery,
+  useTakeReviewMutation,
+  useReleaseReviewMutation,
+} = vi.hoisted(() => ({
   useBoardQuery: vi.fn(),
   useUsersQuery: vi.fn(),
   useAuthSession: vi.fn(),
   useMoveTaskMutation: vi.fn(),
+  useReviewQueueListQuery: vi.fn(),
+  useMyReviewsQuery: vi.fn(),
+  useTakeReviewMutation: vi.fn(),
+  useReleaseReviewMutation: vi.fn(),
 }))
 
 vi.mock('../../shared/hooks/useBoardQuery', () => ({ useBoardQuery }))
 vi.mock('../../shared/hooks/useUsersQuery', () => ({ useUsersQuery }))
 vi.mock('../../shared/hooks/useAuthSession', () => ({ useAuthSession }))
 vi.mock('../../shared/hooks/useMoveTaskMutation', () => ({ useMoveTaskMutation }))
+vi.mock('../../shared/hooks/useReviewQueueQuery', () => ({ useReviewQueueListQuery }))
+vi.mock('./hooks/useMyReviewsQuery', () => ({ useMyReviewsQuery }))
+vi.mock('../../shared/hooks/useTakeReviewMutation', () => ({ useTakeReviewMutation }))
+vi.mock('../../shared/hooks/useReleaseReviewMutation', () => ({ useReleaseReviewMutation }))
 
 function inProgressTask(id: number): TaskSummary {
   return {
@@ -32,6 +49,33 @@ function inProgressTask(id: number): TaskSummary {
     allowedTransitions: [{ status: 'Review', operation: 'Move', requiresReason: false, requiresTakeover: false }],
     canTakeOver: false,
     canAssignOthers: false,
+    reviewer: null,
+    canTakeReview: false,
+    canReleaseReview: false,
+  }
+}
+
+function reviewTask(id: number, overrides: Partial<TaskSummary> = {}): TaskSummary {
+  return {
+    id,
+    title: `Review ${id}`,
+    status: 'Review',
+    priority: 'Normal',
+    assignee: { id: 2, userName: 'member2' },
+    dueDate: null,
+    isOverdue: false,
+    completedAt: null,
+    version: 'v1',
+    allowedTransitions: [
+      { status: 'Done', operation: 'Move', requiresReason: false, requiresTakeover: false },
+      { status: 'InProgress', operation: 'Move', requiresReason: false, requiresTakeover: false },
+    ],
+    canTakeOver: false,
+    canAssignOthers: false,
+    reviewer: null,
+    canTakeReview: true,
+    canReleaseReview: false,
+    ...overrides,
   }
 }
 
@@ -63,6 +107,10 @@ describe('MyTasksPage — row actions sharing a label render identically (no fir
     useAuthSession.mockReturnValue({ userId: 1 })
     useUsersQuery.mockReturnValue({ data: [{ id: 1, userName: 'member1', displayName: 'Member One', role: 'Member', avatarUrl: null, isActive: true }] })
     useMoveTaskMutation.mockReturnValue({ mutate: vi.fn() })
+    useTakeReviewMutation.mockReturnValue({ mutate: vi.fn(), isPending: false, variables: undefined })
+    useReleaseReviewMutation.mockReturnValue({ mutate: vi.fn(), isPending: false, variables: undefined })
+    useReviewQueueListQuery.mockReturnValue({ isPending: false, isError: false, data: { result: [], pagination: null } })
+    useMyReviewsQuery.mockReturnValue({ isPending: false, isError: false, data: { result: [], pagination: null } })
     useBoardQuery.mockReturnValue({
       isPending: false,
       isError: false,
@@ -86,5 +134,84 @@ describe('MyTasksPage — row actions sharing a label render identically (no fir
       expect(className).not.toContain('bg-accent ')
       expect(className).toContain('border-border')
     }
+  })
+})
+
+/** f11 SPEC §12.3 — "Ready for you to review" and "Your reviews" are fed by the new server-paged queries, not a board-cache filter. */
+describe('MyTasksPage — review sections fed from the new f11 queries', () => {
+  function setUpBaseMocks() {
+    useAuthSession.mockReturnValue({ userId: 1 })
+    useUsersQuery.mockReturnValue({
+      data: [{ id: 1, userName: 'member1', displayName: 'Member One', role: 'Member', avatarUrl: null, isActive: true }],
+    })
+    useMoveTaskMutation.mockReturnValue({ mutate: vi.fn() })
+    useBoardQuery.mockReturnValue({ isPending: false, isError: false, isSuccess: true, data: emptyBoard([]) })
+  }
+
+  it('renders the review queue’s total and a Take review button per row, wired to useTakeReviewMutation', () => {
+    setUpBaseMocks()
+    const mutate = vi.fn()
+    useTakeReviewMutation.mockReturnValue({ mutate, isPending: false, variables: undefined })
+    useReleaseReviewMutation.mockReturnValue({ mutate: vi.fn(), isPending: false, variables: undefined })
+    useReviewQueueListQuery.mockReturnValue({
+      isPending: false,
+      isError: false,
+      data: { result: [reviewTask(10)], pagination: { totalItems: 7, pageNumber: 1, pageSize: 5, totalPages: 2, currentCount: 1 } },
+    })
+    useMyReviewsQuery.mockReturnValue({ isPending: false, isError: false, data: { result: [], pagination: null } })
+
+    render(
+      <MemoryRouter>
+        <MyTasksPage />
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByText('Ready for you to review')).not.toBeNull()
+    // The section header shows the server's real total (7), not just the 1 loaded row.
+    expect(screen.getByText('7')).not.toBeNull()
+
+    const button = screen.getByRole('button', { name: 'Take review' })
+    button.click()
+    expect(mutate).toHaveBeenCalledWith({ taskId: 10, version: 'v1' })
+  })
+
+  it('shows "Nothing to review right now." / "You’re not reviewing anything." when both review lists are empty', () => {
+    setUpBaseMocks()
+    useTakeReviewMutation.mockReturnValue({ mutate: vi.fn(), isPending: false, variables: undefined })
+    useReleaseReviewMutation.mockReturnValue({ mutate: vi.fn(), isPending: false, variables: undefined })
+    useReviewQueueListQuery.mockReturnValue({ isPending: false, isError: false, data: { result: [], pagination: { totalItems: 0, pageNumber: 1, pageSize: 5, totalPages: 0, currentCount: 0 } } })
+    useMyReviewsQuery.mockReturnValue({ isPending: false, isError: false, data: { result: [], pagination: null } })
+
+    render(
+      <MemoryRouter>
+        <MyTasksPage />
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByText('Nothing to review right now.')).not.toBeNull()
+    expect(screen.getByText('You’re not reviewing anything.')).not.toBeNull()
+  })
+
+  it('"Your reviews" offers Release review from useReleaseReviewMutation when canReleaseReview is true', () => {
+    setUpBaseMocks()
+    useTakeReviewMutation.mockReturnValue({ mutate: vi.fn(), isPending: false, variables: undefined })
+    const releaseMutate = vi.fn()
+    useReleaseReviewMutation.mockReturnValue({ mutate: releaseMutate, isPending: false, variables: undefined })
+    useReviewQueueListQuery.mockReturnValue({ isPending: false, isError: false, data: { result: [], pagination: null } })
+    useMyReviewsQuery.mockReturnValue({
+      isPending: false,
+      isError: false,
+      data: { result: [reviewTask(20, { reviewer: { id: 1, userName: 'member1' }, canTakeReview: false, canReleaseReview: true })], pagination: null },
+    })
+
+    render(
+      <MemoryRouter>
+        <MyTasksPage />
+      </MemoryRouter>,
+    )
+
+    const button = screen.getByRole('button', { name: 'Release review' })
+    button.click()
+    expect(releaseMutate).toHaveBeenCalledWith({ taskId: 20, version: 'v1' })
   })
 })

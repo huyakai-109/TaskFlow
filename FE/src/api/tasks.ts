@@ -43,23 +43,48 @@ export async function getBoard(sort: BoardSort = 'priority', signal?: AbortSigna
 }
 
 /**
- * `GET /tasks?status=&start=&length=&sort=` (T5 #4) — page 2+ of one board
- * column. `length` must equal the board's `pagination.pageSize` for that
- * column so the page continues exactly where the board's page 1 ended (F03
- * AC15); `sort` must be the same value the board's own page 1 was fetched
- * with, or the two pages would not agree on order (f10 §1).
+ * `GET /tasks?status=&start=&length=&sort=&reviewQueue=&reviewerId=` (T5 #4,
+ * `reviewQueue`/`reviewerId` additive per f11 "Endpoints" #4). `length` must
+ * equal the board's `pagination.pageSize` for that column so the page
+ * continues exactly where the board's page 1 ended (F03 AC15); `sort` must
+ * be the same value the board's own page 1 was fetched with, or the two
+ * pages would not agree on order (f10 §1). `status` is optional so the
+ * review queue (`reviewQueue: true`, f11 R15) can be read without one — a
+ * `status` other than `Review` sent alongside `reviewQueue: true` comes back
+ * empty, server-side (f11 AC20).
  */
+export interface GetTaskPageOptions {
+  status?: TaskStatus
+  start: number
+  length: number
+  sort?: BoardSort
+  reviewQueue?: boolean
+  reviewerId?: number
+}
+
 export async function getTaskPage(
-  status: TaskStatus,
-  start: number,
-  length: number,
-  sort: BoardSort = 'priority',
+  options: GetTaskPageOptions,
   signal?: AbortSignal,
 ): Promise<PaginationResultRes<TaskSummary[]>> {
-  return request<PaginationResultRes<TaskSummary[]>>(
-    `/tasks?status=${status}&start=${start}&length=${length}&sort=${sort}`,
-    { signal },
-  )
+  const params = new URLSearchParams({
+    start: String(options.start),
+    length: String(options.length),
+    sort: options.sort ?? 'priority',
+  })
+
+  if (options.status !== undefined) {
+    params.set('status', options.status)
+  }
+
+  if (options.reviewQueue !== undefined) {
+    params.set('reviewQueue', String(options.reviewQueue))
+  }
+
+  if (options.reviewerId !== undefined) {
+    params.set('reviewerId', String(options.reviewerId))
+  }
+
+  return request<PaginationResultRes<TaskSummary[]>>(`/tasks?${params.toString()}`, { signal })
 }
 
 /**
@@ -202,6 +227,41 @@ export async function assignTask(id: number, assigneeId: number | null, version:
 
   if (envelope.result == null) {
     throw new Error(`Assign of task ${id} returned no task`)
+  }
+
+  return envelope.result
+}
+
+/**
+ * `PUT /tasks/{id}/take-review` (f11 "Endpoints" #1, R1) — the caller becomes
+ * the task's reviewer; `ReviewTasks` policy, 403 for anyone without it.
+ */
+export async function takeReview(id: number, version: string): Promise<TaskDetail> {
+  const envelope = await request<ResultRes<TaskDetail>>(`/tasks/${id}/take-review`, {
+    method: 'PUT',
+    body: { version },
+  })
+
+  if (envelope.result == null) {
+    throw new Error(`Take review of task ${id} returned no task`)
+  }
+
+  return envelope.result
+}
+
+/**
+ * `PUT /tasks/{id}/release-review` (f11 "Endpoints" #2, R3) — `reason` is
+ * optional for the current reviewer releasing their own review, required
+ * (checked server-side) for a Manager/Admin releasing someone else's.
+ */
+export async function releaseReview(id: number, version: string, reason?: string): Promise<TaskDetail> {
+  const envelope = await request<ResultRes<TaskDetail>>(`/tasks/${id}/release-review`, {
+    method: 'PUT',
+    body: { version, reason: reason ?? null },
+  })
+
+  if (envelope.result == null) {
+    throw new Error(`Release review of task ${id} returned no task`)
   }
 
   return envelope.result

@@ -3,8 +3,11 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 import { describeError } from '../../../api/errorMessages'
+import type { TaskNotification } from '../../../api/types'
 import { Avatar } from '../../../shared/components/Avatar'
 import { MoveToast } from '../../../shared/components/MoveToast'
+import { useHasPermission } from '../../../shared/hooks/useHasPermission'
+import { useReviewQueueQuery } from '../../../shared/hooks/useReviewQueueQuery'
 import { useUsersQuery } from '../../../shared/hooks/useUsersQuery'
 import { userLabel } from '../../../shared/lib/userLabel'
 import { useMarkAllNotificationsReadMutation } from '../hooks/useMarkAllNotificationsReadMutation'
@@ -48,19 +51,57 @@ function BellIcon() {
   )
 }
 
+/** The pinned review-queue row's icon (f11 SPEC §12.4) — the same "eye" shape as the board card's reviewer badge. */
+function EyeIcon() {
+  return (
+    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M1 8s2.8-5 7-5 7 5 7 5-2.8 5-7 5-7-5-7-5Z" />
+      <circle cx="8" cy="8" r="1.6" />
+    </svg>
+  )
+}
+
 /**
- * The in-app inbox for F01 D7's one notification event (rework). No wireframe
- * draws this (`docs/design/SPEC.md` "Not designed yet" lists "notification inbox"), so
- * this is a minimal bell + unread badge + dropdown list, following the app's
- * existing popover visual language (raised surface, `--radius-xl`,
- * `--shadow-raised`) rather than inventing a new one.
+ * One row's text (f11 SPEC §12.4) — a `switch` on `event`, not the fixed
+ * "sent back for rework" string every row used to get regardless of its own
+ * event (contradiction 4, f11): the client used to mis-render every new
+ * event type until this shipped alongside the backend that produces them.
+ * `actorName` is `null` for a legacy/system row (F06 AC8/f11 AC22).
+ */
+export function notificationText(notification: TaskNotification, actorName: string | null): string {
+  const title = notification.task.title
+
+  switch (notification.event) {
+    case 'ReturnedForRework':
+      return `"${title}" was sent back for rework${actorName !== null ? ` by ${actorName}` : ''}`
+    case 'Assigned':
+      return `${actorName ?? 'Someone'} assigned you "${title}"`
+    case 'Reopened':
+      return `${actorName ?? 'Someone'} reopened "${title}"`
+    case 'ReviewTaken':
+      return `${actorName ?? 'Someone'} is reviewing "${title}"`
+    default:
+      return `"${title}" was updated`
+  }
+}
+
+/**
+ * The in-app inbox for F06/f11's notification events (`ReturnedForRework`,
+ * `Assigned`, `Reopened`, `ReviewTaken`) plus the derived review-queue pinned
+ * row (f11 R15). No wireframe draws this (`docs/design/SPEC.md` "Not designed
+ * yet" lists "notification inbox"), so this is a minimal bell + unread badge
+ * + dropdown list, following the app's existing popover visual language
+ * (raised surface, `--radius-xl`, `--shadow-raised`) rather than inventing a
+ * new one.
  *
  * Shows both read and unread rows (`useNotificationsQuery`, fixed earlier
  * — a read notification used to disappear from the list entirely, a
  * client-side filter bug, not an API limitation; see that hook's own doc
  * comment). The list pages itself as the user scrolls (`IntersectionObserver`
  * below); the unread badge is `useUnreadNotificationCountQuery`'s own real
- * total, never derived from however many pages are loaded.
+ * total, never derived from however many pages are loaded or by the pinned
+ * review-queue row above the list, which is not a notification (R15) and is
+ * never counted in it.
  */
 export function NotificationBell() {
   const [open, setOpen] = useState(false)
@@ -68,6 +109,9 @@ export function NotificationBell() {
   const notificationsQuery = useNotificationsQuery()
   const unreadCountQuery = useUnreadNotificationCountQuery()
   const usersQuery = useUsersQuery()
+  const canReview = useHasPermission('ReviewTasks')
+  const reviewQueueQuery = useReviewQueueQuery()
+  const reviewQueueCount = reviewQueueQuery.data?.pagination?.totalItems ?? 0
   const markReadMutation = useMarkNotificationReadMutation({
     onRefused: (error) => setToastMessage(describeError(error)),
   })
@@ -213,8 +257,27 @@ export function NotificationBell() {
               {describeError(notificationsQuery.error)}
             </p>
           )}
+          {/*
+           * f11 SPEC §12.4 — not a notification row: no unread dot, never
+           * marked read, never counted in the badge above (R15). Shown only
+           * for a caller who holds `ReviewTasks` and only while the queue is
+           * non-empty; links to My tasks, not the board, since that's where
+           * "Ready for you to review" and the Take review action live.
+           */}
+          {canReview && reviewQueueCount > 0 && (
+            <Link
+              to="/my-tasks"
+              className="flex items-center gap-[var(--space-2)] rounded-md px-[var(--space-3)] py-[var(--space-2)] text-[length:var(--font-size-sm)] font-medium text-accent-ink no-underline hover:bg-column hover:underline"
+              onClick={() => setOpen(false)}
+            >
+              <EyeIcon />
+              {reviewQueueCount} task{reviewQueueCount === 1 ? '' : 's'} waiting for review
+            </Link>
+          )}
           {!notificationsQuery.isPending && !notificationsQuery.isError && items.length === 0 && (
-            <p className="p-[var(--space-3)] text-[length:var(--font-size-sm)] text-text-muted">You&rsquo;re all caught up.</p>
+            <p className="p-[var(--space-3)] text-[length:var(--font-size-sm)] text-text-muted">
+              {canReview && reviewQueueCount > 0 ? 'No other notifications.' : 'You’re all caught up.'}
+            </p>
           )}
           {items.length > 0 && (
             // `max-h-[320px]` ≈ 5 rows of this list's own markup (measured:
@@ -294,10 +357,16 @@ export function NotificationBell() {
                         setOpen(false)
                       }}
                     >
-                      &ldquo;{notification.task.title}&rdquo; was sent back for rework
-                      {notification.actor !== null &&
-                        ` by ${userLabel(usersQuery.data?.find((user) => user.id === notification.actor!.id) ?? notification.actor)}`}
+                      {notificationText(
+                        notification,
+                        notification.actor !== null
+                          ? userLabel(usersQuery.data?.find((user) => user.id === notification.actor!.id) ?? notification.actor)
+                          : null,
+                      )}
                     </Link>
+                    {notification.event === 'Reopened' && notification.reason !== null && (
+                      <p className="m-0 line-clamp-2 text-[length:var(--font-size-2xs)] text-text-muted">Reason: {notification.reason}</p>
+                    )}
                     <time dateTime={notification.createdAt} className="text-[length:var(--font-size-2xs)] text-text-muted">
                       {formatRelativeTime(notification.createdAt)}
                     </time>
