@@ -323,3 +323,63 @@ Visible only with `ExportReports`. Fetched with the bearer token (`fetchAuthenti
 
 ### 11.9 Removed with Activity
 `FE/src/features/activity/` (page, filter bar, row, hook and its test), `FE/src/api/activity.ts`, the `ActivityEntry`/cursor types in `FE/src/api/types.ts`, the three `Activity.GetList.*` entries in `FE/src/api/errorMessages.ts`, the Activity nav item, icon and breadcrumb. The Task detail "Activity" timeline (per-task F04 history) is **not** this feature and stays.
+
+
+## 12. Review ownership, time log, bell events (F11, added 2026-11-23)
+
+Contract: [docs/features/f11-review-and-time-log.md](../features/f11-review-and-time-log.md); [ADR 0009](../adr/0009-review-ownership-and-time-logging.md). **Supersedes §10.1** (a Reviewer field is now shown) and the §5.8/§10.12 subtitle "Anyone except the assignee can review." Where this section and f11 differ, f11 wins on data, this section on presentation. Tokens only (teal accent §10.18), light and dark through `var()`; every button is the shared `Button` (`FE/src/shared/components/Button.tsx`) — `primary` only for the one main action of a surface, `secondary` for row actions, `ghost` for tertiary, `danger` for delete confirmations.
+
+### 12.1 Task detail
+- **Properties panel — Reviewer row** directly under Assignee: avatar 20 + `userLabel` name; "(deactivated)" muted suffix when `isActive:false`; `—` when null. In Review with no reviewer: chip "Needs a reviewer" (`warning-surface`/`warning`, text + icon, never colour alone).
+- **Workflow card actions** (server flags only, never re-derived):
+  - `canTakeReview` → **Take review** (`primary`, the screen's main action while in Review; `⌘↵` binds to it). Helper: "You'll be the only one who can approve or send it back."
+  - Caller is the reviewer → **Approve** / **Send back** from `allowedTransitions` (unchanged components) + **Release review** (`ghost`).
+  - `canReleaseReview` and caller ≠ reviewer (Manager/Admin) → **Release review…** (`secondary`) opening a dialog (§4 Dialog spec): title "Release {name}'s review?", required textarea "Reason" (≤ 500, live counter, server `validates` shown under the field), buttons **Release review** (`primary`) / Cancel `Esc`.
+  - Holder in Review: no action; line "Waiting for {reviewer}" or "Waiting for someone to take the review".
+- **Time log panel** (below Workflow, above Activity), card radius 14:
+  - Header "Time log" + totals line "Work 2h · Review 45m · Total 2h 45m" (zero → `0m`, never blank); expandable "By person" list (avatar 20, name, `Work 2h · Review 0m`, "(deactivated)" suffix).
+  - **Log time** (`secondary`, shown iff `canLogWork || canLogReview`) opens a dialog (§4 Dialog spec, title "Log time"):
+    - Kind segmented control (Work / Review). Only the allowed kinds are enabled; a disabled option shows a visible reason, "Only people who held this task can log work" or "Only someone who reviewed this task can log review time".
+    - **Time spent**: one text input with a visible label "Time spent", `placeholder="e.g. 1.5, 1h30, 90m"`, `inputMode="text"`, `autoComplete="off"`, `maxLength={16}`, and helper text "Hours (1.5), hours and minutes (1h30) or minutes (90m)." Parsing follows f11 **R8a**. When the text parses, a muted line under the input reads "Logs {formatDuration(minutes)}" (e.g. "Logs 1h 30m"), in an `aria-live="polite"` region, so `1.5` is visibly confirmed as 1h 30m. Validation errors show under the field (`aria-invalid`, `aria-describedby`) on blur and on submit, never while typing:
+      - `Client.TimeEntry.Duration.Required` — "Enter the time spent."
+      - `Client.TimeEntry.Duration.Unparseable` — "Enter time like 1.5, 1h30 or 90m."
+      - `Client.TimeEntry.Duration.OutOfRange` — "Enter between {min}m and {formatDuration(max)}." (from `limits`, today "Enter between 1m and 16h.")
+      - `Client.TimeEntry.Duration.BareHoursTooLarge` — "{n} hours is over the {formatDuration(max)} limit. For minutes, type {n}m."
+      These are client-side checks only. A server `Request.Validation.Failed` on `minutes` (which should not happen after a client pass) shows its `validates` message under the same field.
+    - Date input (`max = today`, `min = max(today − maxBackdateDays, created date)`).
+    - Note textarea (≤ 500, counter).
+    - Submit **Log time** (`primary`): blocked while the duration does not parse, disabled with a spinner while in flight, and input kept on failure. The request body carries only the integer `minutes` produced by the parser. Server codes are mapped to the copy below.
+  - **Edit entry** (overflow → Edit) opens the same dialog titled "Edit time entry". Kind is shown read-only as its chip (immutable, f11 R11). Time spent is pre-filled with `formatDuration(entry.minutes)` (`1h 30m`, `2h`, `45m`), and date and note with their stored values. Submit **Save** (`primary`) sends `minutes`, `workedOn`, `note`, `version`.
+  - Entry list (paged 20, "Show more" `secondary`): row = avatar, name, kind chip (Work = `accent-soft`/`accent-ink` text "Work"; Review = `column` bg/`text` "Review"), duration, date `20 Nov`, note (2-line clamp, expandable), and for `canEdit`/`canDelete` an overflow menu (Edit / Delete). Delete confirms with a `danger` dialog "Delete this entry? It stays in the activity log." Empty: dashed card "No time logged yet."
+  - Error copy: `FutureDate` "You can't log time for a future date." · `TooOld` "You can only log time for the last 30 days." · `BeforeTaskCreated` "That date is before this task was created." · `DailyLimitExceeded` "That would take you over 16 hours on {date}." · `NotHolder` "Only people who have held this task can log work on it." · `NotReviewer` "Only someone who reviewed this task can log review time." · `StatusNotAllowed` "Work can't be logged while the task is in Backlog." · `EditWindowClosed` "Entries can only be changed for 7 days." · `NotOwner` "You can only change your own entries." · `Conflict` "Someone changed this meanwhile — refreshed, try again."
+  - Review codes: `Task.TakeReview.AlreadyTaken` "{name} is already reviewing this." · `.ActorIsAssignee` "You can't review your own task." · `.Conflict`/`NotInReview` "This task changed — refreshed." · `Task.Move.ReviewerRequired` "Take the review first." · `Task.Move.ActorNotReviewer` "Only {reviewer} can approve or send this back." · `Task.ReleaseReview.ReasonRequired` "Give a reason." · `.NotPermitted` "Only the reviewer or a manager can release this review."
+
+### 12.2 Board card
+- Review column: reviewer avatar 20 at the card's right, after the assignee, with a small "eye" badge and `aria-label="Reviewer {name}"`; no reviewer → chip "Needs reviewer" (text). Container tiers (§3): below 170 px the chip collapses to its icon with the same `aria-label`. The card action button (§10.11) offers **Take review** when `canTakeReview`.
+- Done column: unchanged (`Locked · date`). Showing "Approved by {reviewer}" is out of scope (COMING-SOON B6 stays).
+
+### 12.3 My tasks
+- **Ready for you to review** reads `GET /tasks?reviewQueue=true` (server-paged, first 5 + total; "see all" → Board), no longer the board cache filter — the "may not be complete" note is dropped for this section only. Each row: holder line, **Take review** `secondary` button. Subtitle: "Unclaimed reviews — take one and it's yours."
+- **Your reviews** (new, between "Ready…" and "Your work in review"): `GET /tasks?status=Review&reviewerId={me}`; rows use `allowedTransitions` (Approve / Send back via `CardMoveAction` when two) + overflow "Release review". Empty: "You're not reviewing anything."
+- **Your work in review**: chip text "Waiting for a reviewer" when `reviewer` null, otherwise "In review by {name}".
+
+### 12.4 Bell
+- Row text (actor = `userLabel`, title in quotes, bold if unread):
+  - ReturnedForRework — "“{title}” was sent back for rework by {actor}" (unchanged)
+  - Assigned — "{actor} assigned you “{title}”"
+  - Reopened — "{actor} reopened “{title}”" + second line, muted, 2-line clamp: "Reason: {reason}"
+  - ReviewTaken — "{actor} is reviewing “{title}”"
+  - unknown future value — "“{title}” was updated"
+- **Pinned review-queue row** at the top of the panel when the caller holds `ReviewTasks` and the queue count > 0: icon + "{n} task(s) waiting for review" → link `/my-tasks`. Not a notification row: no unread dot, not marked read, **not in the badge**. Count from `useReviewQueueQuery` (`['board','review-queue']`, `length=1`, `refetchInterval 30_000`).
+- Empty states: no rows and no queue → "You're all caught up." · no rows but queue > 0 → only the pinned row + "No other notifications."
+- Badge: unread stored notifications only (unchanged F06 D4).
+
+### 12.5 Accessibility
+Every action is a real `<button>` with a visible label; icon-only reviewer badge/chip carry `aria-label`. Dialogs use `useDialogA11y` (focus in, Esc, focus return). Success/failure announced through the existing `MoveToast` live region. Kind and status chips always carry text. Touch targets ≥ 44 px at 390. Numbers in totals right-aligned in the by-person list.
+
+### 12.6 Widths
+- **390:** properties panel stacks under content; Time log rows wrap (name + duration on line 1, date + note on line 2); dialog full-width minus 16 px; board shows one column (tab bar, §3) and the card's Take review is in its action menu.
+- **768:** two-column task detail collapses to one; My tasks sections stacked.
+- **1440:** layout as §10.10; My tasks shows four sections in the existing 3-column grid (Review sections stacked in column 3).
+
+Verify light and dark at each width.
