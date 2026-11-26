@@ -2,9 +2,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import type { TaskNotification } from '../../../api/types'
-
-import { NotificationBell, notificationText } from './NotificationBell'
+import { NotificationBell } from './NotificationBell'
 
 const {
   useNotificationsQuery,
@@ -32,55 +30,14 @@ vi.mock('../../../shared/hooks/useReviewQueueQuery', () => ({ useReviewQueueQuer
 vi.mock('../hooks/useMarkNotificationReadMutation', () => ({ useMarkNotificationReadMutation }))
 vi.mock('../hooks/useMarkAllNotificationsReadMutation', () => ({ useMarkAllNotificationsReadMutation }))
 
-function notification(overrides: Partial<TaskNotification> = {}): TaskNotification {
-  return {
-    id: 1,
-    taskId: 10,
-    event: 'ReturnedForRework',
-    isRead: false,
-    readAt: null,
-    createdAt: new Date().toISOString(),
-    task: { id: 10, title: 'Fix the widget' },
-    actor: { id: 2, userName: 'member2' },
-    reason: null,
-    ...overrides,
-  }
-}
-
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
 })
 
-describe('notificationText (f11 SPEC §12.4)', () => {
-  it('renders ReturnedForRework with the actor', () => {
-    expect(notificationText(notification({ event: 'ReturnedForRework' }), 'Lan')).toBe(
-      '"Fix the widget" was sent back for rework by Lan',
-    )
-  })
-
-  it('renders Assigned', () => {
-    expect(notificationText(notification({ event: 'Assigned' }), 'Lan')).toBe('Lan assigned you "Fix the widget"')
-  })
-
-  it('renders Reopened', () => {
-    expect(notificationText(notification({ event: 'Reopened' }), 'Lan')).toBe('Lan reopened "Fix the widget"')
-  })
-
-  it('renders ReviewTaken', () => {
-    expect(notificationText(notification({ event: 'ReviewTaken' }), 'Lan')).toBe('Lan is reviewing "Fix the widget"')
-  })
-
-  it('falls back to generic copy for an event this client does not recognise yet', () => {
-    expect(notificationText(notification({ event: 'SomethingNew' as TaskNotification['event'] }), 'Lan')).toBe(
-      '"Fix the widget" was updated',
-    )
-  })
-
-  it('falls back to "Someone" for a legacy/system row with no actor (F06 AC8 / f11 AC22)', () => {
-    expect(notificationText(notification({ event: 'Assigned' }), null)).toBe('Someone assigned you "Fix the widget"')
-  })
-})
+// `notificationText` itself is tested in `../utils/notificationText.test.tsx`
+// (A1 — moved out of this component file so a component file exports
+// components only).
 
 function renderBell() {
   render(

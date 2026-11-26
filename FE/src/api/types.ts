@@ -165,14 +165,22 @@ export interface TaskSummary {
   /** Caller holds `AssignAnyone` and status is not `Review`/`Done`. */
   canAssignOthers: boolean
   /**
-   * f11 ADR 0009 (+3 fields, additive). `reviewer` is `AssigneeRes`-shaped,
-   * same as `assignee` — display name resolved from `GET /users` the same
-   * way. `canTakeReview`/`canReleaseReview` are server flags, never
-   * re-derived client-side (f11 "Shapes").
+   * f11 ADR 0009 (+3 fields, additive); A1 (ADR 0010) adds `reviewCompletedAt`
+   * and `canFinishReview`, and renames `canReleaseReview` to
+   * `canStepOffReview`. `reviewer` is `AssigneeRes`-shaped, same as
+   * `assignee` — display name resolved from `GET /users` the same way.
+   * `canTakeReview`/`canFinishReview`/`canStepOffReview` are server flags,
+   * never re-derived client-side (f11 "Shapes"). "Mark Done" has no
+   * dedicated flag — it is offered iff `allowedTransitions` contains `Done`.
    */
   reviewer: Assignee | null
+  /** A1 — set only once the reviewer has finished (`FinishReview`); implies `reviewer` is set. */
+  reviewCompletedAt: string | null
   canTakeReview: boolean
-  canReleaseReview: boolean
+  /** A1 — Review, caller = reviewer, not yet finished, `ReviewTasks`. */
+  canFinishReview: boolean
+  /** A1, renamed from `canReleaseReview`. */
+  canStepOffReview: boolean
 }
 
 /** `BoardColumnRes` — always present for all five statuses, even when empty. */
@@ -195,7 +203,12 @@ export interface TaskDetail extends TaskSummary {
   updatedAt: string
 }
 
-/** `TaskHistoryEvent` enum, wire names (`f01-workflow.md` T1). */
+/**
+ * `TaskHistoryEvent` enum, wire names (`f01-workflow.md` T1). f11 adds
+ * `ReviewTaken`/`ReviewSteppedOff` (Gate 1); A1 renames `ReviewReleased` to
+ * `ReviewSteppedOff` (int 10 unchanged, unreleased so no client break) and
+ * adds `ReviewCompleted` (14).
+ */
 export type TaskHistoryEvent =
   | 'Created'
   | 'StatusChanged'
@@ -205,6 +218,9 @@ export type TaskHistoryEvent =
   | 'Reopened'
   | 'OverdueMarked'
   | 'Deleted'
+  | 'ReviewTaken'
+  | 'ReviewSteppedOff'
+  | 'ReviewCompleted'
 
 /**
  * `TaskHistoryRes` — one append-only entry (F04). `message` is already a
@@ -228,13 +244,13 @@ export interface TaskHistoryEntry {
 
 /**
  * `TaskNotificationEvent` enum — `ReturnedForRework` was the only MVP value
- * (F01 D7); f11 R14 adds three stored events (`Assigned`, `Reopened`,
- * `ReviewTaken`). A value this union does not yet know about is still valid
- * wire data (a future event added server-side before the client catches up)
- * — callers must fall back to generic copy for anything outside this list,
- * never assume exhaustiveness.
+ * (F01 D7); f11 R14 adds `Assigned`/`Reopened`/`ReviewTaken` (Gate 1), A1
+ * adds `ReviewCompleted`. A value this union does not yet know about is
+ * still valid wire data (a future event added server-side before the client
+ * catches up) — callers must fall back to generic copy for anything outside
+ * this list, never assume exhaustiveness.
  */
-export type TaskNotificationEvent = 'ReturnedForRework' | 'Assigned' | 'Reopened' | 'ReviewTaken'
+export type TaskNotificationEvent = 'ReturnedForRework' | 'Assigned' | 'Reopened' | 'ReviewTaken' | 'ReviewCompleted'
 
 /** `NotificationRes` — R2-2 (f06-notification-history.md) adds `task`/`actor`, additive; f11 adds `reason` (additive). */
 export interface TaskNotification {

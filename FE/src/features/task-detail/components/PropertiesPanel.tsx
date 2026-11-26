@@ -14,13 +14,32 @@ function formatInstant(value: string): string {
   return dateTimeFormatter.format(new Date(value))
 }
 
-/** Text + icon, never colour alone (`frontend.md` §8) — the "Needs a reviewer" chip. */
+/** Text + icon, never colour alone (`frontend.md` §8) — the "Needs reviewer" chip. */
 function WarningIcon() {
   return (
     <svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
       <path d="M8 1.5 1 14h14L8 1.5Z" />
       <path d="M8 6.5v3.2" />
       <circle cx="8" cy="12" r="0.2" fill="currentColor" stroke="none" />
+    </svg>
+  )
+}
+
+/** "In review by {name}" chip's icon (A1) — same eye shape as the board card's reviewer badge. */
+function EyeIcon() {
+  return (
+    <svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M1 8s2.8-5 7-5 7 5 7 5-2.8 5-7 5-7-5-7-5Z" />
+      <circle cx="8" cy="8" r="1.6" />
+    </svg>
+  )
+}
+
+/** "Reviewed by {name}" chip's icon (A1) — `--color-success-surface`/`--color-success`, never colour alone. */
+function CheckIcon() {
+  return (
+    <svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16">
+      <path d="m3.5 8.2 3 3 6-6.2" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   )
 }
@@ -172,15 +191,31 @@ export function PropertiesPanel({
         {task.reviewer !== null && (
           <Avatar userId={task.reviewer.id} name={reviewerDisplayName ?? task.reviewer.userName} avatarUrl={reviewerRoster?.avatarUrl ?? null} size={20} />
         )}
+        {/*
+         * Three states (A1, `docs/design/SPEC.md` §12.1 "Properties panel —
+         * Reviewer row"): no reviewer → "Needs reviewer" (warning); a
+         * reviewer who hasn't finished → "In review by {name}" (column);
+         * `reviewCompletedAt` set → "Reviewed by {name}" (success). Text +
+         * icon always, never colour alone (`frontend.md` §8).
+         */}
         {task.reviewer !== null ? (
-          <span>
-            {reviewerDisplayName}
-            {reviewerDeactivated && <span className={pendingClass}> (deactivated)</span>}
-          </span>
+          task.reviewCompletedAt !== null ? (
+            <span className="inline-flex items-center gap-[var(--space-1)] rounded-sm border border-success bg-success-surface px-[var(--space-2)] py-[2px] text-[length:var(--font-size-xs)] font-medium text-success">
+              <CheckIcon />
+              Reviewed by {reviewerDisplayName}
+              {reviewerDeactivated && <span> (deactivated)</span>}
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-[var(--space-1)] rounded-sm border border-transparent bg-column px-[var(--space-2)] py-[2px] text-[length:var(--font-size-xs)] font-medium text-text">
+              <EyeIcon />
+              In review by {reviewerDisplayName}
+              {reviewerDeactivated && <span className={pendingClass}> (deactivated)</span>}
+            </span>
+          )
         ) : task.status === 'Review' ? (
           <span className="inline-flex items-center gap-[var(--space-1)] rounded-sm border border-transparent bg-warning-surface px-[var(--space-2)] py-[2px] text-[length:var(--font-size-xs)] font-medium text-warning">
             <WarningIcon />
-            Needs a reviewer
+            Needs reviewer
           </span>
         ) : (
           <span className={pendingClass}>—</span>

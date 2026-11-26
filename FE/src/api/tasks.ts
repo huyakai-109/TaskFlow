@@ -250,18 +250,38 @@ export async function takeReview(id: number, version: string): Promise<TaskDetai
 }
 
 /**
- * `PUT /tasks/{id}/release-review` (f11 "Endpoints" #2, R3) — `reason` is
- * optional for the current reviewer releasing their own review, required
- * (checked server-side) for a Manager/Admin releasing someone else's.
+ * `PUT /tasks/{id}/step-off-review` (f11 "Endpoints" #2, R3; A1 renames the
+ * route from `release-review`) — `reason` is optional for the current
+ * reviewer stepping off their own review (only before they finish it;
+ * `AlreadyFinished` otherwise), required (checked server-side) for a
+ * Manager/Admin stepping someone else's off, finished or not.
  */
-export async function releaseReview(id: number, version: string, reason?: string): Promise<TaskDetail> {
-  const envelope = await request<ResultRes<TaskDetail>>(`/tasks/${id}/release-review`, {
+export async function stepOffReview(id: number, version: string, reason?: string): Promise<TaskDetail> {
+  const envelope = await request<ResultRes<TaskDetail>>(`/tasks/${id}/step-off-review`, {
     method: 'PUT',
     body: { version, reason: reason ?? null },
   })
 
   if (envelope.result == null) {
-    throw new Error(`Release review of task ${id} returned no task`)
+    throw new Error(`Step off review of task ${id} returned no task`)
+  }
+
+  return envelope.result
+}
+
+/**
+ * `PUT /tasks/{id}/finish-review` (f11 "Endpoints" #2a, R1a, A1) — the
+ * current reviewer records their review as complete; the task stays in
+ * Review and the holder is notified they can mark it Done.
+ */
+export async function finishReview(id: number, version: string): Promise<TaskDetail> {
+  const envelope = await request<ResultRes<TaskDetail>>(`/tasks/${id}/finish-review`, {
+    method: 'PUT',
+    body: { version },
+  })
+
+  if (envelope.result == null) {
+    throw new Error(`Finish review of task ${id} returned no task`)
   }
 
   return envelope.result

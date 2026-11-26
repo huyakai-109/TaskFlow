@@ -44,6 +44,8 @@
   --color-warning: #c85a14;
   --color-warning-surface: #fff6ec;
   --color-success: #1f7a4d;
+  /* A1 (ADR 0010, Q6 approved 2026-11-26) — the "Reviewed by {name}" chip. */
+  --color-success-surface: #e8f5ee;
 
   /* Priority — F03 ranks Urgent above High above Normal */
   --color-priority-urgent: #d92f37;
@@ -158,6 +160,7 @@
     --color-warning: #ff9f5a;
     --color-warning-surface: #3a2a1a;
     --color-success: #5fd39a;
+    --color-success-surface: #16301f;
 
     --color-priority-urgent: #ff6b6b;
     --color-priority-high: #ff9f5a;
@@ -218,6 +221,7 @@
   --color-warning: #ff9f5a;
   --color-warning-surface: #3a2a1a;
   --color-success: #5fd39a;
+  --color-success-surface: #16301f;
 
   --color-priority-urgent: #ff6b6b;
   --color-priority-high: #ff9f5a;

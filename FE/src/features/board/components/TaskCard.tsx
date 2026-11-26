@@ -54,6 +54,15 @@ function EyeOffIcon() {
   )
 }
 
+/** "Reviewed by {name}" chip's icon (A1, SPEC §12.2) — `--color-success-surface`/`--color-success`, never colour alone. */
+function CheckIcon() {
+  return (
+    <svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16">
+      <path d="m3.5 8.2 3 3 6-6.2" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
 interface TaskCardProps {
   task: TaskSummary
   onMove: (taskId: number, toStatus: TaskStatus, version: string) => void
@@ -156,10 +165,47 @@ export function TaskCard({ task, onMove, onTakeOver, onTakeReview }: TaskCardPro
             />
           </span>
         )}
-        {/* f11 SPEC §12.2 — Review column only: reviewer avatar with an eye badge, or a "Needs reviewer" chip (icon-only below 170px, same container-query tier as the priority chip's label). */}
+        {/*
+         * f11 SPEC §12.2 — Review column only, three states (A1): no
+         * reviewer → dashed "Needs reviewer" chip; a reviewer who hasn't
+         * finished → avatar with an eye badge + "In review by {name}";
+         * finished → avatar with a check badge + success-style "Reviewed by
+         * {name}". Icon-only below 170px (name/label hidden, `aria-label`
+         * carries the full text), same container-query tier as the priority
+         * chip's label.
+         */}
         {task.status === 'Review' &&
-          (task.reviewer !== null ? (
-            <span className="relative inline-flex shrink-0" aria-label={`Reviewer ${userLabel(reviewerRoster ?? task.reviewer)}`}>
+          (task.reviewer === null ? (
+            <span className={clsx(chipBase, 'shrink-0 border-dashed border-dashed-border')} aria-label="Needs reviewer">
+              <EyeOffIcon />
+              <span className="hidden @min-[170px]:inline">Needs reviewer</span>
+            </span>
+          ) : task.reviewCompletedAt !== null ? (
+            <span
+              className="relative inline-flex shrink-0 items-center gap-[var(--space-1)]"
+              aria-label={`Reviewed by ${userLabel(reviewerRoster ?? task.reviewer)}`}
+            >
+              <Avatar
+                userId={task.reviewer.id}
+                name={userLabel(reviewerRoster ?? task.reviewer)}
+                avatarUrl={reviewerRoster?.avatarUrl ?? null}
+                size={18}
+              />
+              <span
+                aria-hidden="true"
+                className="absolute -right-[3px] -bottom-[3px] flex size-[11px] items-center justify-center rounded-pill bg-success-surface text-success ring-1 ring-border"
+              >
+                <CheckIcon />
+              </span>
+              <span className="hidden whitespace-nowrap text-success @min-[170px]:inline">
+                Reviewed by {userLabel(reviewerRoster ?? task.reviewer)}
+              </span>
+            </span>
+          ) : (
+            <span
+              className="relative inline-flex shrink-0 items-center gap-[var(--space-1)]"
+              aria-label={`In review by ${userLabel(reviewerRoster ?? task.reviewer)}`}
+            >
               <Avatar
                 userId={task.reviewer.id}
                 name={userLabel(reviewerRoster ?? task.reviewer)}
@@ -172,11 +218,9 @@ export function TaskCard({ task, onMove, onTakeOver, onTakeReview }: TaskCardPro
               >
                 <EyeIcon />
               </span>
-            </span>
-          ) : (
-            <span className={clsx(chipBase, 'shrink-0 border-dashed border-dashed-border')} aria-label="Needs reviewer">
-              <EyeOffIcon />
-              <span className="hidden @min-[170px]:inline">Needs reviewer</span>
+              <span className="hidden whitespace-nowrap @min-[170px]:inline">
+                In review by {userLabel(reviewerRoster ?? task.reviewer)}
+              </span>
             </span>
           ))}
       </div>

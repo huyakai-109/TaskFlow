@@ -68,9 +68,14 @@ const ERROR_MESSAGES: Record<string, string> = {
   // ever missing.
   'Task.Move.CapacityReached': 'That person is already at the in-progress limit.',
   'Task.Assign.CapacityReached': 'That person is already at the in-progress limit.',
-  // ADR 0009 / f11 R2 (docs/design/SPEC.md §12.1 "Review codes").
+  // ADR 0009 / f11 R2 (docs/design/SPEC.md §12.1 "Review codes"); A1 (ADR 0010)
+  // updates `ActorNotReviewer`'s copy and adds `ReviewNotFinished`. The
+  // Review→Done `Task.Move.ActorNotAssignee` refusal gets its own copy
+  // chosen at the call site (`TaskDetailPage`), not here — every other move's
+  // `ActorNotAssignee` keeps the generic text above.
   'Task.Move.ReviewerRequired': 'Take the review first.',
-  'Task.Move.ActorNotReviewer': 'Only {reviewer} can approve or send this back.',
+  'Task.Move.ActorNotReviewer': 'Only {reviewer} can send this back.',
+  'Task.Move.ReviewNotFinished': "The review isn't finished yet.",
   // f11 R1 (docs/design/SPEC.md §12.1 "Review codes"). `NotFound` has no
   // review-specific copy in the spec, so it reuses `Task.Move.NotFound`'s.
   'Task.TakeReview.NotFound': 'This task no longer exists. The board has been refreshed.',
@@ -83,16 +88,26 @@ const ERROR_MESSAGES: Record<string, string> = {
   'Task.TakeReview.AlreadyTaken': '{name} is already reviewing this.',
   'Task.TakeReview.ActorIsAssignee': "You can't review your own task.",
   'Task.TakeReview.Exception': 'Take review could not be completed. Try again in a moment.',
-  // f11 R3 (docs/design/SPEC.md §12.1 "Review codes"). `NotFound`/`NoReviewer`
+  // f11 R1a, A1 (docs/design/SPEC.md §12.1 "Review codes").
+  'Task.FinishReview.NotFound': 'This task no longer exists. The board has been refreshed.',
+  'Task.FinishReview.Conflict': 'This task changed — refreshed.',
+  'Task.FinishReview.NotInReview': 'This task changed — refreshed.',
+  'Task.FinishReview.NoReviewer': 'Take the review first.',
+  'Task.FinishReview.NotReviewer': 'Only {reviewer} can finish this review.',
+  'Task.FinishReview.AlreadyFinished': 'This review is already finished.',
+  'Task.FinishReview.Exception': 'Finish review could not be completed. Try again in a moment.',
+  // f11 R3, A1 (renamed from `Task.ReleaseReview.*`, unreleased so no client
+  // break; docs/design/SPEC.md §12.1 "Review codes"). `NotFound`/`NoReviewer`
   // have no review-specific copy in the spec; both reuse the conflict-like
-  // "refreshed" wording, same reasoning as `TakeReview` above.
-  'Task.ReleaseReview.NotFound': 'This task no longer exists. The board has been refreshed.',
-  'Task.ReleaseReview.Conflict': 'This task changed — refreshed.',
-  'Task.ReleaseReview.NotInReview': 'This task changed — refreshed.',
-  'Task.ReleaseReview.NoReviewer': 'This task changed — refreshed.',
-  'Task.ReleaseReview.NotPermitted': 'Only the reviewer or a manager can release this review.',
-  'Task.ReleaseReview.ReasonRequired': 'Give a reason.',
-  'Task.ReleaseReview.Exception': 'The review could not be released. Try again in a moment.',
+  // "refreshed" wording, same reasoning as `TakeReview`/`FinishReview` above.
+  'Task.StepOffReview.NotFound': 'This task no longer exists. The board has been refreshed.',
+  'Task.StepOffReview.Conflict': 'This task changed — refreshed.',
+  'Task.StepOffReview.NotInReview': 'This task changed — refreshed.',
+  'Task.StepOffReview.NoReviewer': 'This task changed — refreshed.',
+  'Task.StepOffReview.NotPermitted': 'Only the reviewer or a manager can step someone off this review.',
+  'Task.StepOffReview.AlreadyFinished': "You've already finished this review. To change your verdict, send it back for rework.",
+  'Task.StepOffReview.ReasonRequired': 'Give a reason.',
+  'Task.StepOffReview.Exception': 'The review could not be stepped off. Try again in a moment.',
   'Request.Validation.Failed': 'Check the highlighted fields.',
   'TaskHistory.GetList.TaskNotFound': 'This task no longer exists.',
   'TaskHistory.GetList.Exception': 'The history could not be loaded. Try again in a moment.',
@@ -202,6 +217,17 @@ const DEFAULT_TEMPLATE_VARS: Record<string, string> = { reviewer: 'the reviewer'
  * `{token}` placeholder in that copy (f11 only, see `DEFAULT_TEMPLATE_VARS`);
  * a token with neither a supplied nor a default value is left as-is.
  */
+/**
+ * `Task.Move.ActorNotAssignee` on a Review→Done attempt (A1) gets its own
+ * copy, chosen at the call site rather than the generic map entry above —
+ * the holder's name is the one piece of context the generic entry cannot
+ * carry (`docs/design/SPEC.md` §12.1 "Review codes"). Every other move's
+ * `ActorNotAssignee` keeps `describeErrorCode`'s generic text.
+ */
+export function describeMarkDoneRefusal(holderName: string | null): string {
+  return `Only ${holderName ?? 'the assignee'} can mark this Done.`
+}
+
 export function describeErrorCode(code: string | null, rawMessage?: string | null, vars?: Record<string, string>): string {
   if (code !== null && CAPACITY_REACHED_CODES.has(code) && rawMessage != null && rawMessage.length > 0) {
     return rawMessage

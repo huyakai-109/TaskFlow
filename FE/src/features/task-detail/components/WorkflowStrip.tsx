@@ -23,6 +23,8 @@ function LockIcon() {
   )
 }
 
+const kbdClass = 'rounded-[5px] bg-[rgba(255,255,255,0.18)] px-[6px] py-[1px] font-mono text-[length:var(--font-size-2xs)] font-normal'
+
 interface WorkflowStripProps {
   status: TaskStatus
   /** `allowedTransitions` already filtered to `operation === 'Move'` — every legal next step, not just one. */
@@ -39,23 +41,39 @@ interface WorkflowStripProps {
   canTakeReview: boolean
   isTakeReviewPending: boolean
   onTakeReview: () => void
-  /** f11 R3 — `task.canReleaseReview`; `isCallerReviewer` picks the ghost (self, no dialog) over the dialog-opening secondary button. */
-  canReleaseReview: boolean
+  /** f11 R1a, A1 — `task.canFinishReview`: Review, caller = reviewer, not yet finished. */
+  canFinishReview: boolean
+  isFinishReviewPending: boolean
+  onFinishReview: () => void
+  /** f11 R3, A1 — `task.canStepOffReview` (renamed from `canReleaseReview`); `isCallerReviewer` picks the ghost (self, no dialog) over the dialog-opening secondary button. */
+  canStepOffReview: boolean
   isCallerReviewer: boolean
-  isReleaseReviewPending: boolean
-  onReleaseReview: () => void
-  onReleaseReviewRequested: () => void
-  /** The reviewer's display name, for the holder's "Waiting for …" line — `null` when there is no reviewer yet. */
+  /** Whether the caller is the current assignee — drives the "Reviewed by … you can mark it Done" line, shown only to the holder (A1). */
+  isCallerHolder: boolean
+  /** `task.reviewCompletedAt !== null` (A1). */
+  isReviewFinished: boolean
+  isStepOffReviewPending: boolean
+  onStepOffReview: () => void
+  onStepOffReviewRequested: () => void
+  /** The reviewer's display name — `null` when there is no reviewer yet. */
   reviewerName: string | null
+  /** The holder's (current assignee's) display name, for the reviewer's "{holder} will be told…"/"…{holder} can mark it Done." lines (A1) — `null` when unassigned. */
+  holderName: string | null
 }
 
 /**
  * The workflow stages plus the caller's legal actions. `docs/design/SPEC.md`'s
  * `TaskDetail.dc.html` draws exactly one next-step button because its sample
- * task is `InProgress`; `Review` legally offers two to a non-assignee
- * (`Done` and back to `InProgress`), so every `Move` entry in
- * `allowedTransitions` gets its own button — D10's "show only legal moves",
- * not a narrower reading of the wireframe's single sample.
+ * task is `InProgress`; `Review` legally offers at most one `Move` entry per
+ * caller post-A1 (reviewer: send back; holder, once finished: Mark Done) —
+ * every entry in `allowedTransitions` still gets its own button, D10's "show
+ * only legal moves", not a narrower reading of the wireframe's single sample.
+ *
+ * One primary per surface (A1, `docs/design/SPEC.md` §12 "Amendment A1"):
+ * Take review > Finish review > Mark Done > the forward move; every other
+ * move is `secondary`; Step off is always `ghost`. "Mark Done" is itself the
+ * forward move out of Review (not a separate case) — the only *backward*
+ * move is Review→InProgress (send back), which never gets `primary`.
  */
 export function WorkflowStrip({
   status,
@@ -69,14 +87,31 @@ export function WorkflowStrip({
   canTakeReview,
   isTakeReviewPending,
   onTakeReview,
-  canReleaseReview,
+  canFinishReview,
+  isFinishReviewPending,
+  onFinishReview,
+  canStepOffReview,
   isCallerReviewer,
-  isReleaseReviewPending,
-  onReleaseReview,
-  onReleaseReviewRequested,
+  isCallerHolder,
+  isReviewFinished,
+  isStepOffReviewPending,
+  onStepOffReview,
+  onStepOffReviewRequested,
   reviewerName,
+  holderName,
 }: WorkflowStripProps) {
   const currentIndex = BOARD_COLUMNS.indexOf(status)
+
+  // A1 one-primary rule: Review→InProgress (send back) is the only backward
+  // move and never gets `primary`; every other move is a "forward" move and
+  // is the single `primary` button when nothing above it (Take/Finish
+  // review) already claims that slot — this is how "Mark Done" ends up
+  // `primary` without a dedicated flag: it's simply the forward move here.
+  const isBackwardMove = (move: AllowedTransition) => status === 'Review' && move.status === 'InProgress'
+  const primaryMoveIndex = canTakeReview || canFinishReview ? -1 : moves.findIndex((move) => !isBackwardMove(move))
+
+  const noActionAvailable =
+    moves.length === 0 && reopen === undefined && !showTakeOver && !canTakeReview && !canFinishReview && !canStepOffReview
 
   return (
     <section
@@ -114,17 +149,16 @@ export function WorkflowStrip({
 
       <div className="flex flex-wrap items-center gap-[var(--space-3)]">
         {moves.map((move, index) => (
-          <Button key={move.status} type="button" variant="primary" size="lg" onClick={() => onMove(move.status)}>
+          <Button
+            key={move.status}
+            type="button"
+            variant={index === primaryMoveIndex ? 'primary' : 'secondary'}
+            size="lg"
+            onClick={() => onMove(move.status)}
+          >
             {moveButtonLabel(status, move)}
-            {/* `⌘↵` acts on the first allowed move (`docs/design/SPEC.md` §5.3/§6 point 7, built 2026-11-11). */}
-            {index === 0 && (
-              <kbd
-                aria-hidden="true"
-                className="rounded-[5px] bg-[rgba(255,255,255,0.18)] px-[6px] py-[1px] font-mono text-[length:var(--font-size-2xs)] font-normal"
-              >
-                ⌘↵
-              </kbd>
-            )}
+            {/* `⌘↵` acts on this surface's one primary move (`docs/design/SPEC.md` §5.3/§6 point 7; §12 A1). */}
+            {index === primaryMoveIndex && <kbd aria-hidden="true" className={kbdClass}>⌘↵</kbd>}
           </Button>
         ))}
 
@@ -141,45 +175,52 @@ export function WorkflowStrip({
           </Button>
         )}
 
-        {/* f11 R1 — the screen's main action while in Review when nobody has taken it yet; `⌘↵` binds to it (`TaskDetailPage`'s keydown handler) exactly when there is no `Move` entry to bind to instead. */}
+        {/* f11 R1 — the screen's main action while in Review when nobody has taken it yet; `⌘↵` binds to it (`TaskDetailPage`'s keydown handler) exactly when it is this surface's one primary. */}
         {canTakeReview && (
           <Button type="button" variant="primary" size="lg" loading={isTakeReviewPending} onClick={onTakeReview}>
             {isTakeReviewPending ? 'Taking review…' : 'Take review'}
-            {moves.length === 0 && (
-              <kbd
-                aria-hidden="true"
-                className="rounded-[5px] bg-[rgba(255,255,255,0.18)] px-[6px] py-[1px] font-mono text-[length:var(--font-size-2xs)] font-normal"
-              >
-                ⌘↵
-              </kbd>
-            )}
+            <kbd aria-hidden="true" className={kbdClass}>⌘↵</kbd>
           </Button>
         )}
 
-        {/* f11 R3 — the reviewer's own release needs no reason and no dialog; a Manager/Admin releasing someone else's always confirms with a required reason (`ReleaseReviewDialog`). */}
-        {canReleaseReview && isCallerReviewer && (
-          <Button type="button" variant="ghost" size="lg" loading={isReleaseReviewPending} onClick={onReleaseReview}>
-            {isReleaseReviewPending ? 'Releasing…' : 'Release review'}
+        {/* f11 R1a, A1 — the reviewer's main action once they hold the review and haven't finished yet. */}
+        {canFinishReview && (
+          <Button type="button" variant="primary" size="lg" loading={isFinishReviewPending} onClick={onFinishReview}>
+            {isFinishReviewPending ? 'Finishing…' : 'Finish review'}
+            <kbd aria-hidden="true" className={kbdClass}>⌘↵</kbd>
           </Button>
         )}
 
-        {canReleaseReview && !isCallerReviewer && (
-          <Button type="button" variant="secondary" size="lg" onClick={onReleaseReviewRequested}>
-            Release review…
+        {/* f11 R3, A1 — the reviewer's own step-off needs no reason and no dialog, before or after they finish (self step-off after finishing is `AlreadyFinished`, handled as a refusal elsewhere — use Send back instead); a Manager/Admin stepping someone else off always confirms with a required reason (`StepOffReviewDialog`). */}
+        {canStepOffReview && isCallerReviewer && (
+          <Button type="button" variant="ghost" size="lg" loading={isStepOffReviewPending} onClick={onStepOffReview}>
+            {isStepOffReviewPending ? 'Stepping off…' : 'Step off review'}
           </Button>
         )}
 
-        {moves.length === 0 && reopen === undefined && !showTakeOver && !canTakeReview && !canReleaseReview && (
+        {canStepOffReview && !isCallerReviewer && (
+          <Button type="button" variant="secondary" size="lg" onClick={onStepOffReviewRequested}>
+            Step off review…
+          </Button>
+        )}
+
+        {noActionAvailable && (
           <span className="flex items-center gap-[var(--space-2)] text-[length:var(--font-size-sm)] text-text-muted">
             {status === 'Done' && <LockIcon />}
             {status === 'Done'
               ? "This one's finished. If it needs more work, a manager can reopen it."
               : status === 'Review'
-                ? // f11 — the holder (and anyone else with no action here) sees who
-                  // it's waiting on, replacing the old reviewer-less wording.
-                  reviewerName !== null
-                  ? `Waiting for ${reviewerName}`
-                  : 'Waiting for someone to take the review'
+                ? // f11, A1 — anyone with no action of their own on this task sees
+                  // who it's waiting on: the reviewer (while unfinished) or, once
+                  // finished, the fact that it's been reviewed (the holder's own
+                  // "you can mark it Done" line is shown separately below).
+                  isReviewFinished
+                  ? reviewerName !== null
+                    ? `Reviewed by ${reviewerName}`
+                    : 'This review is finished.'
+                  : reviewerName !== null
+                    ? `In review by ${reviewerName}`
+                    : 'Waiting for someone to take the review'
                 : 'No action available for you right now.'}
           </span>
         )}
@@ -187,11 +228,29 @@ export function WorkflowStrip({
 
       {canTakeReview && (
         <p className="m-0 text-[length:var(--font-size-xs)] text-text-muted">
-          You&rsquo;ll be the only one who can approve or send it back.
+          You&rsquo;ll be the only one who can finish or send it back.
         </p>
       )}
 
-      {moves.length === 1 && (
+      {canFinishReview && (
+        <p className="m-0 text-[length:var(--font-size-xs)] text-text-muted">
+          {holderName ?? 'The holder'} will be told they can mark it Done.
+        </p>
+      )}
+
+      {isCallerReviewer && isReviewFinished && status === 'Review' && (
+        <p className="m-0 text-[length:var(--font-size-xs)] text-text-muted">
+          You finished this review — {holderName ?? 'the holder'} can mark it Done.
+        </p>
+      )}
+
+      {isCallerHolder && isReviewFinished && status === 'Review' && (
+        <p className="m-0 text-[length:var(--font-size-xs)] text-text-muted">
+          Reviewed by {reviewerName ?? 'someone'} — you can mark it Done
+        </p>
+      )}
+
+      {status !== 'Review' && moves.length === 1 && (
         <p className="m-0 text-[length:var(--font-size-xs)] text-text-muted">
           The only next step from {STATUS_LABELS[status]}.
           {status === 'InProgress' && ' Anyone other than you can send it back here for rework.'}

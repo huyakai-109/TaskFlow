@@ -13,9 +13,10 @@ import { PriorityIcon } from '../../shared/components/PriorityIcon'
 import { useAuthSession } from '../../shared/hooks/useAuthSession'
 import { useBoardQuery } from '../../shared/hooks/useBoardQuery'
 import { useComingSoon } from '../../shared/hooks/useComingSoon'
+import { useFinishReviewMutation } from '../../shared/hooks/useFinishReviewMutation'
 import { useMoveTaskMutation } from '../../shared/hooks/useMoveTaskMutation'
-import { useReleaseReviewMutation } from '../../shared/hooks/useReleaseReviewMutation'
 import { useReviewQueueListQuery } from '../../shared/hooks/useReviewQueueQuery'
+import { useStepOffReviewMutation } from '../../shared/hooks/useStepOffReviewMutation'
 import { useTakeReviewMutation } from '../../shared/hooks/useTakeReviewMutation'
 import { useUsersQuery } from '../../shared/hooks/useUsersQuery'
 import { moveButtonLabel } from '../../shared/lib/moveButtonLabel'
@@ -35,18 +36,25 @@ interface TaskRowProps {
   task: TaskSummary
   /** Set only for a Todo→InProgress "Start" row while the viewer is already at 3 in progress — disables the button and shows why (SPEC §5.8's "Frees up when one of your 3 moves to Review."), a client-side hint only; the server stays the real enforcer. */
   disabledReason?: string
-  /** "Assigned to <name>" line, shown under the due chip — only the two Review sections need it; the other groups already carry an avatar bubble and are always the viewer's own task. */
+  /** "Assigned to <name>" line, shown under the due chip — only the Review sections need it; the other groups already carry an avatar bubble and are always the viewer's own task. */
   assigneeLine?: string
-  /** Replaces the action slot with a plain status chip instead of a button — "Your work in review" (§5.8/§10): nobody but the assignee can act on it, so there is nothing to click. */
+  /**
+   * A status chip (A1 — "Your reviews"/"Your work in review", SPEC §12.3)
+   * shown alongside whatever action the row also offers, not in place of it:
+   * a finished row's chip and its "Send back"/"Mark Done" button render
+   * together.
+   */
   statusChip?: string
   /** f11 "Ready for you to review" — every row in that queue has `canTakeReview: true`, so it's always this one plain button, never `CardMoveAction`'s menu. */
   takeReviewAction?: { pending: boolean; onClick: () => void }
-  /** f11 "Your reviews" — the reviewer's own release, alongside whatever `moves` offers (Approve/Send back). Always self-release here (reason optional, no dialog, f11 R3). */
-  releaseReviewAction?: { pending: boolean; onClick: () => void }
+  /** f11 "Your reviews", A1 — the reviewer's own finish, alongside whatever `moves` offers (Send back). Secondary, a row action (SPEC §12.3). */
+  finishReviewAction?: { pending: boolean; onClick: () => void }
+  /** f11 "Your reviews", A1 — the reviewer's own step-off, reason optional, no dialog, plain ghost button, no overflow menu (carried from Gate 1). Only ever rendered while `canStepOffReview` (i.e. before Finish — self step-off after finishing is `AlreadyFinished`). */
+  stepOffReviewAction?: { pending: boolean; onClick: () => void }
   onMove: (taskId: number, toStatus: TaskStatus, version: string, taskTitle: string) => void
 }
 
-function TaskRow({ task, disabledReason, assigneeLine, statusChip, takeReviewAction, releaseReviewAction, onMove }: TaskRowProps) {
+function TaskRow({ task, disabledReason, assigneeLine, statusChip, takeReviewAction, finishReviewAction, stepOffReviewAction, onMove }: TaskRowProps) {
   // F01 D10: never re-derive the transition table — only read `allowedTransitions`.
   // One legal move keeps the existing wide secondary button — every row
   // action sharing a label renders identically, never emphasised by row
@@ -54,7 +62,9 @@ function TaskRow({ task, disabledReason, assigneeLine, statusChip, takeReviewAct
   // render `primary`/filled while the identical-label rows below it stayed
   // secondary); more than one legal move reuses the Board card's own menu
   // (`CardMoveAction`, moved to `shared/components/` for this second use)
-  // instead of a second popover.
+  // instead of a second popover. Post-A1, "Mark Done" (holder, finished) and
+  // "Send back for rework" (reviewer) are themselves just the one legal move
+  // for that caller — `moveButtonLabel` already picks their copy.
   const moves = task.allowedTransitions.filter((t) => t.operation === 'Move')
   const disabled = disabledReason !== undefined
   const usersQuery = useUsersQuery()
@@ -84,44 +94,49 @@ function TaskRow({ task, disabledReason, assigneeLine, statusChip, takeReviewAct
           <span className="mt-[2px] text-[length:var(--font-size-xs)] text-text-muted">{assigneeLine}</span>
         )}
       </div>
-      {statusChip !== undefined ? (
-        <span className={`${chipBase} border-transparent bg-warning-surface font-medium text-warning`}>{statusChip}</span>
-      ) : takeReviewAction !== undefined ? (
-        <Button type="button" variant="secondary" loading={takeReviewAction.pending} onClick={takeReviewAction.onClick}>
-          {takeReviewAction.pending ? 'Taking review…' : 'Take review'}
-        </Button>
-      ) : (
-        <div className="flex items-center gap-[var(--space-2)]">
-          {moves.length > 1 ? (
-            <CardMoveAction
-              taskId={task.id}
-              taskTitle={task.title}
-              taskStatus={task.status}
-              moves={moves}
-              onMove={(status) => onMove(task.id, status, task.version, task.title)}
-            />
-          ) : moves.length === 1 ? (
-            <div className="flex flex-col items-end gap-[2px]">
-              <Button
-                type="button"
-                disabled={disabled}
-                title={disabledReason}
-                onClick={() => onMove(task.id, moves[0].status, task.version, task.title)}
-              >
-                {moveButtonLabel(task.status, moves[0])}
-              </Button>
-              {disabledReason !== undefined && (
-                <span className="max-w-[200px] text-right text-[length:var(--font-size-2xs)] text-text-muted">{disabledReason}</span>
-              )}
-            </div>
-          ) : null}
-          {releaseReviewAction !== undefined && (
-            <Button type="button" variant="ghost" size="sm" loading={releaseReviewAction.pending} onClick={releaseReviewAction.onClick}>
-              {releaseReviewAction.pending ? 'Releasing…' : 'Release review'}
+      <div className="flex items-center gap-[var(--space-2)]">
+        {statusChip !== undefined && (
+          <span className={`${chipBase} border-transparent bg-warning-surface font-medium text-warning`}>{statusChip}</span>
+        )}
+        {takeReviewAction !== undefined && (
+          <Button type="button" variant="secondary" loading={takeReviewAction.pending} onClick={takeReviewAction.onClick}>
+            {takeReviewAction.pending ? 'Taking review…' : 'Take review'}
+          </Button>
+        )}
+        {finishReviewAction !== undefined && (
+          <Button type="button" variant="secondary" loading={finishReviewAction.pending} onClick={finishReviewAction.onClick}>
+            {finishReviewAction.pending ? 'Finishing…' : 'Finish review'}
+          </Button>
+        )}
+        {moves.length > 1 ? (
+          <CardMoveAction
+            taskId={task.id}
+            taskTitle={task.title}
+            taskStatus={task.status}
+            moves={moves}
+            onMove={(status) => onMove(task.id, status, task.version, task.title)}
+          />
+        ) : moves.length === 1 ? (
+          <div className="flex flex-col items-end gap-[2px]">
+            <Button
+              type="button"
+              disabled={disabled}
+              title={disabledReason}
+              onClick={() => onMove(task.id, moves[0].status, task.version, task.title)}
+            >
+              {moveButtonLabel(task.status, moves[0])}
             </Button>
-          )}
-        </div>
-      )}
+            {disabledReason !== undefined && (
+              <span className="max-w-[200px] text-right text-[length:var(--font-size-2xs)] text-text-muted">{disabledReason}</span>
+            )}
+          </div>
+        ) : null}
+        {stepOffReviewAction !== undefined && (
+          <Button type="button" variant="ghost" size="sm" loading={stepOffReviewAction.pending} onClick={stepOffReviewAction.onClick}>
+            {stepOffReviewAction.pending ? 'Stepping off…' : 'Step off review'}
+          </Button>
+        )}
+      </div>
     </div>
   )
 }
@@ -158,7 +173,11 @@ export function MyTasksPage() {
     onRefused: (code) => setToastMessage(describeErrorCode(code)),
   })
 
-  const releaseReviewMutation = useReleaseReviewMutation({
+  const finishReviewMutation = useFinishReviewMutation({
+    onRefused: (code) => setToastMessage(describeErrorCode(code)),
+  })
+
+  const stepOffReviewMutation = useStepOffReviewMutation({
     onRefused: (code, message) => setToastMessage(describeErrorCode(code, message)),
   })
 
@@ -366,26 +385,42 @@ export function MyTasksPage() {
               You&rsquo;re not reviewing anything.
             </p>
           ) : (
-            myReviews.map((task) => (
-              <TaskRow
-                key={task.id}
-                task={task}
-                assigneeLine={
-                  task.assignee !== null
-                    ? `Assigned to ${userLabel(usersQuery.data?.find((user) => user.id === task.assignee!.id) ?? task.assignee)}`
-                    : 'Unassigned'
-                }
-                releaseReviewAction={
-                  task.canReleaseReview
-                    ? {
-                        pending: releaseReviewMutation.isPending && releaseReviewMutation.variables?.taskId === task.id,
-                        onClick: () => releaseReviewMutation.mutate({ taskId: task.id, version: task.version }),
-                      }
-                    : undefined
-                }
-                onMove={handleMove}
-              />
-            ))
+            myReviews.map((task) => {
+              const holderLabel =
+                task.assignee !== null
+                  ? userLabel(usersQuery.data?.find((user) => user.id === task.assignee!.id) ?? task.assignee)
+                  : 'the holder'
+
+              return (
+                <TaskRow
+                  key={task.id}
+                  task={task}
+                  assigneeLine={task.assignee !== null ? `Assigned to ${holderLabel}` : 'Unassigned'}
+                  // A1 (SPEC §12.3) — a finished row shows its own waiting
+                  // chip and only Send back for rework (`moves`, already
+                  // [InProgress] for a finished reviewer); an unfinished row
+                  // gets Finish review + Step off review alongside it.
+                  statusChip={task.reviewCompletedAt !== null ? `You finished this — waiting for ${holderLabel}` : undefined}
+                  finishReviewAction={
+                    task.canFinishReview
+                      ? {
+                          pending: finishReviewMutation.isPending && finishReviewMutation.variables?.taskId === task.id,
+                          onClick: () => finishReviewMutation.mutate({ taskId: task.id, version: task.version }),
+                        }
+                      : undefined
+                  }
+                  stepOffReviewAction={
+                    task.canStepOffReview
+                      ? {
+                          pending: stepOffReviewMutation.isPending && stepOffReviewMutation.variables?.taskId === task.id,
+                          onClick: () => stepOffReviewMutation.mutate({ taskId: task.id, version: task.version }),
+                        }
+                      : undefined
+                  }
+                  onMove={handleMove}
+                />
+              )
+            })
           )}
         </div>
 
@@ -403,18 +438,29 @@ export function MyTasksPage() {
               None of your work is waiting on a reviewer.
             </p>
           ) : (
-            reviewYourWork.map((task) => (
-              <TaskRow
-                key={task.id}
-                task={task}
-                statusChip={
-                  task.reviewer === null
-                    ? 'Waiting for a reviewer'
-                    : `In review by ${userLabel(usersQuery.data?.find((user) => user.id === task.reviewer!.id) ?? task.reviewer)}`
-                }
-                onMove={handleMove}
-              />
-            ))
+            reviewYourWork.map((task) => {
+              const reviewerLabel =
+                task.reviewer !== null
+                  ? userLabel(usersQuery.data?.find((user) => user.id === task.reviewer!.id) ?? task.reviewer)
+                  : null
+
+              return (
+                <TaskRow
+                  key={task.id}
+                  task={task}
+                  // A1 (SPEC §12.3) — three states; a finished row also gets
+                  // Mark Done, the row's one legal move (`moves`, [Done]).
+                  statusChip={
+                    task.reviewer === null
+                      ? 'Waiting for a reviewer'
+                      : task.reviewCompletedAt !== null
+                        ? `Reviewed by ${reviewerLabel} — ready for Done`
+                        : `In review by ${reviewerLabel}`
+                  }
+                  onMove={handleMove}
+                />
+              )
+            })
           )}
         </div>
       </div>

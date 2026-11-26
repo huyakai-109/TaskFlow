@@ -42,6 +42,7 @@
   --color-warning: var(--color-warning);
   --color-warning-surface: var(--color-warning-surface);
   --color-success: var(--color-success);
+  --color-success-surface: var(--color-success-surface);
 
   --color-priority-urgent: var(--color-priority-urgent);
   --color-priority-high: var(--color-priority-high);

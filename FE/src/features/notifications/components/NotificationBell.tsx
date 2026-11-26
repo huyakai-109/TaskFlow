@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 import { describeError } from '../../../api/errorMessages'
-import type { TaskNotification } from '../../../api/types'
 import { Avatar } from '../../../shared/components/Avatar'
 import { MoveToast } from '../../../shared/components/MoveToast'
 import { useHasPermission } from '../../../shared/hooks/useHasPermission'
@@ -14,6 +13,7 @@ import { useMarkAllNotificationsReadMutation } from '../hooks/useMarkAllNotifica
 import { useMarkNotificationReadMutation } from '../hooks/useMarkNotificationReadMutation'
 import { useNotificationsQuery } from '../hooks/useNotificationsQuery'
 import { useUnreadNotificationCountQuery } from '../hooks/useUnreadNotificationCountQuery'
+import { notificationText } from '../utils/notificationText'
 
 const relativeTimeFormatter = new Intl.RelativeTimeFormat('en', { numeric: 'always' })
 const RELATIVE_TIME_UNITS: ReadonlyArray<{ unit: Intl.RelativeTimeFormatUnit; ms: number }> = [
@@ -62,37 +62,15 @@ function EyeIcon() {
 }
 
 /**
- * One row's text (f11 SPEC §12.4) — a `switch` on `event`, not the fixed
- * "sent back for rework" string every row used to get regardless of its own
- * event (contradiction 4, f11): the client used to mis-render every new
- * event type until this shipped alongside the backend that produces them.
- * `actorName` is `null` for a legacy/system row (F06 AC8/f11 AC22).
- */
-export function notificationText(notification: TaskNotification, actorName: string | null): string {
-  const title = notification.task.title
-
-  switch (notification.event) {
-    case 'ReturnedForRework':
-      return `"${title}" was sent back for rework${actorName !== null ? ` by ${actorName}` : ''}`
-    case 'Assigned':
-      return `${actorName ?? 'Someone'} assigned you "${title}"`
-    case 'Reopened':
-      return `${actorName ?? 'Someone'} reopened "${title}"`
-    case 'ReviewTaken':
-      return `${actorName ?? 'Someone'} is reviewing "${title}"`
-    default:
-      return `"${title}" was updated`
-  }
-}
-
-/**
  * The in-app inbox for F06/f11's notification events (`ReturnedForRework`,
- * `Assigned`, `Reopened`, `ReviewTaken`) plus the derived review-queue pinned
- * row (f11 R15). No wireframe draws this (`docs/design/SPEC.md` "Not designed
- * yet" lists "notification inbox"), so this is a minimal bell + unread badge
- * + dropdown list, following the app's existing popover visual language
- * (raised surface, `--radius-xl`, `--shadow-raised`) rather than inventing a
- * new one.
+ * `Assigned`, `Reopened`, `ReviewTaken`, `ReviewCompleted`) plus the derived
+ * review-queue pinned row (f11 R15). No wireframe draws this
+ * (`docs/design/SPEC.md` "Not designed yet" lists "notification inbox"), so
+ * this is a minimal bell + unread badge + dropdown list, following the app's
+ * existing popover visual language (raised surface, `--radius-xl`,
+ * `--shadow-raised`) rather than inventing a new one. Each row's text is
+ * `notificationText` (`../utils/notificationText.ts`, moved out of this file
+ * in A1 so a component file exports components only).
  *
  * Shows both read and unread rows (`useNotificationsQuery`, fixed earlier
  * — a read notification used to disappear from the list entirely, a
