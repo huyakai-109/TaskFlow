@@ -366,7 +366,7 @@ Review completion (A1):
 - **AC48** Existing-data shapes (rows seeded directly): Review + reviewer set + finished null → `canFinishReview` true for the reviewer, `allowedTransitions` for the reviewer = [InProgress], holder [] ; Done + reviewer set + finished null → unchanged Done behaviour, and reopen clears the reviewer; Done + reviewer null → unchanged.
 - **AC49** (client) Exactly one `primary` button renders in WorkflowStrip for every row of the per-actor flags table, plus Backlog/Todo/InProgress holder states.
 - **AC50** (client) `notificationText` for `ReviewCompleted` renders verbatim: `Lan finished reviewing "Fix the widget" — you can mark it Done`.
-- **AC51** (client) Chips: no reviewer → "Needs reviewer"; in review → "In review by {name}"; finished → "Reviewed by {name}", with an icon and the success style. Deactivated → "(deactivated)" suffix.
+- **AC51** (client) Task detail (Properties panel) and My tasks: chips — no reviewer → "Needs reviewer"; in review → "In review by {name}"; finished → "Reviewed by {name}", with an icon and the success style. Deactivated → "(deactivated)" suffix. **Board card (revised 2026-11-26, SPEC.md §12.2):** no chip text at any width — a `ReviewerAvatar` indicator instead: no reviewer → empty dashed-ring slot + eye-off badge, `aria-label` "Needs a reviewer"; in review → reviewer avatar, solid warning ring, eye badge, `aria-label` "In review by {name}"; finished → reviewer avatar, solid success ring, check badge, `aria-label` "Review finished by {name}". Deactivated → " (deactivated)" appended to the `aria-label`, ring unchanged.
 
 ### Revisions to existing Gate 1 ACs (A1)
 

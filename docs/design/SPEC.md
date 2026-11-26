@@ -367,12 +367,13 @@ Contract: [docs/features/f11-review-and-time-log.md](../features/f11-review-and-
     - `Task.Move.ReviewerRequired` "Take the review first." · `Task.Move.ActorNotReviewer` "Only {reviewer} can send this back." · `Task.Move.ReviewNotFinished` "The review isn't finished yet." · `Task.Move.ActorNotAssignee` on a Review→Done attempt: "Only {holder} can mark this Done." (other moves keep the existing copy).
 
 ### 12.2 Board card
-- Review column: one review chip after the assignee:
-  - no reviewer → "Needs reviewer" (unchanged)
-  - in review → reviewer avatar 20 with eye badge + chip "In review by {name}"
-  - finished → avatar + success chip "Reviewed by {name}" (check icon)
-  Below 170 px the chip collapses to its icon with `aria-label` = the full text.
+- Review column: one reviewer indicator after the assignee avatar, same slot, 18px (matches the assignee avatar) — **no chip text at any width** (revised 2026-11-26: the earlier text-chip design, hidden below 170px, read as too wordy and its label collided with the card's own corner badge at 1440px). Three states, `ReviewerAvatar`:
+  - no reviewer → an empty circle slot (no image/initials), dashed `--color-text-muted` ring, eye-off corner badge. `aria-label` "Needs a reviewer".
+  - in review → reviewer's avatar, solid `--color-warning` ring, eye corner badge. `aria-label` "In review by {name}" (append " (deactivated)" for a deactivated reviewer).
+  - finished → reviewer's avatar, solid `--color-success` ring, check corner badge. `aria-label` "Review finished by {name}" (append " (deactivated)" for a deactivated reviewer).
+  State is never colour alone: badge shape and ring style (dashed/solid) both change with it too. The accessible name doubles as a tooltip, shown on hover and keyboard focus, dismissible with Esc.
   The card action (§10.11, `CardMoveAction`) offers **Take review** when `canTakeReview` and **Mark Done** when `allowedTransitions` has Done; drag Review→Done follows `allowedTransitions` (D10) unchanged.
+  Task detail (Properties panel) and My tasks keep the text-chip design unchanged — see §12.1/§12.3.
 - Done column: unchanged (`Locked · date`). Showing "Approved by {reviewer}" is out of scope (COMING-SOON B6 stays).
 
 ### 12.3 My tasks

@@ -12,6 +12,8 @@ import { useUsersQuery } from '../../../shared/hooks/useUsersQuery'
 import { dueDateFormatter } from '../../../shared/lib/dueDate'
 import { userLabel } from '../../../shared/lib/userLabel'
 
+import { ReviewerAvatar } from './ReviewerAvatar'
+
 function LockIcon() {
   return (
     <svg aria-hidden="true" width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
@@ -30,35 +32,6 @@ function GripIcon() {
       <circle cx="11" cy="8" r="1.3" />
       <circle cx="5" cy="12" r="1.3" />
       <circle cx="11" cy="12" r="1.3" />
-    </svg>
-  )
-}
-
-/** The reviewer avatar's own small badge (f11 SPEC §12.2) — distinguishes it from the assignee avatar at a glance. */
-function EyeIcon() {
-  return (
-    <svg aria-hidden="true" width="8" height="8" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M1 8s2.8-5 7-5 7 5 7 5-2.8 5-7 5-7-5-7-5Z" />
-      <circle cx="8" cy="8" r="1.6" />
-    </svg>
-  )
-}
-
-/** "Needs reviewer" chip's icon — text + icon, never colour alone (`frontend.md` §8). */
-function EyeOffIcon() {
-  return (
-    <svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M1 8s2.8-5 7-5c1.3 0 2.5.4 3.5 1M15 8s-2.8 5-7 5c-1.3 0-2.5-.4-3.5-1" />
-      <path d="M2 2l12 12" />
-    </svg>
-  )
-}
-
-/** "Reviewed by {name}" chip's icon (A1, SPEC §12.2) — `--color-success-surface`/`--color-success`, never colour alone. */
-function CheckIcon() {
-  return (
-    <svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16">
-      <path d="m3.5 8.2 3 3 6-6.2" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   )
 }
@@ -166,63 +139,27 @@ export function TaskCard({ task, onMove, onTakeOver, onTakeReview }: TaskCardPro
           </span>
         )}
         {/*
-         * f11 SPEC §12.2 — Review column only, three states (A1): no
-         * reviewer → dashed "Needs reviewer" chip; a reviewer who hasn't
-         * finished → avatar with an eye badge + "In review by {name}";
-         * finished → avatar with a check badge + success-style "Reviewed by
-         * {name}". Icon-only below 170px (name/label hidden, `aria-label`
-         * carries the full text), same container-query tier as the priority
-         * chip's label.
+         * f11 SPEC §12.2, revised 2026-11-26 — Review column only, three
+         * states (A1), shown as an avatar ring + corner badge, never chip
+         * text (too wordy at this width, and the old label collided with
+         * the card's corner badge at 1440px — see `ReviewerAvatar` for the
+         * full state table and the "never colour alone" rationale).
          */}
-        {task.status === 'Review' &&
-          (task.reviewer === null ? (
-            <span className={clsx(chipBase, 'shrink-0 border-dashed border-dashed-border')} aria-label="Needs reviewer">
-              <EyeOffIcon />
-              <span className="hidden @min-[170px]:inline">Needs reviewer</span>
-            </span>
-          ) : task.reviewCompletedAt !== null ? (
-            <span
-              className="relative inline-flex shrink-0 items-center gap-[var(--space-1)]"
-              aria-label={`Reviewed by ${userLabel(reviewerRoster ?? task.reviewer)}`}
-            >
-              <Avatar
-                userId={task.reviewer.id}
-                name={userLabel(reviewerRoster ?? task.reviewer)}
-                avatarUrl={reviewerRoster?.avatarUrl ?? null}
-                size={18}
-              />
-              <span
-                aria-hidden="true"
-                className="absolute -right-[3px] -bottom-[3px] flex size-[11px] items-center justify-center rounded-pill bg-success-surface text-success ring-1 ring-border"
-              >
-                <CheckIcon />
-              </span>
-              <span className="hidden whitespace-nowrap text-success @min-[170px]:inline">
-                Reviewed by {userLabel(reviewerRoster ?? task.reviewer)}
-              </span>
-            </span>
-          ) : (
-            <span
-              className="relative inline-flex shrink-0 items-center gap-[var(--space-1)]"
-              aria-label={`In review by ${userLabel(reviewerRoster ?? task.reviewer)}`}
-            >
-              <Avatar
-                userId={task.reviewer.id}
-                name={userLabel(reviewerRoster ?? task.reviewer)}
-                avatarUrl={reviewerRoster?.avatarUrl ?? null}
-                size={18}
-              />
-              <span
-                aria-hidden="true"
-                className="absolute -right-[3px] -bottom-[3px] flex size-[11px] items-center justify-center rounded-pill bg-surface text-text-muted ring-1 ring-border"
-              >
-                <EyeIcon />
-              </span>
-              <span className="hidden whitespace-nowrap @min-[170px]:inline">
-                In review by {userLabel(reviewerRoster ?? task.reviewer)}
-              </span>
-            </span>
-          ))}
+        {task.status === 'Review' && (
+          <ReviewerAvatar
+            reviewer={
+              task.reviewer === null
+                ? null
+                : {
+                    id: task.reviewer.id,
+                    name: userLabel(reviewerRoster ?? task.reviewer),
+                    avatarUrl: reviewerRoster?.avatarUrl ?? null,
+                    isDeactivated: reviewerRoster?.isActive === false,
+                  }
+            }
+            isCompleted={task.reviewCompletedAt !== null}
+          />
+        )}
       </div>
       {/*
        * Container-query tiers against the column's own rendered width
