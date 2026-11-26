@@ -288,10 +288,11 @@ namespace TaskFlow.Tests.Http
             current = await MoveAsync(assignee.Client, current.Id, TaskWorkflowStatus.InProgress, current.Version);
             current = await MoveAsync(assignee.Client, current.Id, TaskWorkflowStatus.Review, current.Version);
 
-            // ADR 0009 / f11 R2: closer must take the review before
-            // approving into Done.
+            // ADR 0010 / f11 Amendment A1: closer takes the review and
+            // finishes it; the holder (assignee) performs the Done move.
             var taken = await TakeReviewAsync(closer.Client, current.Id, current.Version);
-            current = await MoveAsync(closer.Client, current.Id, TaskWorkflowStatus.Done, taken.Version);
+            var finished = await FinishReviewAsync(closer.Client, current.Id, taken.Version);
+            current = await MoveAsync(assignee.Client, current.Id, TaskWorkflowStatus.Done, finished.Version);
 
             return (current, assignee.UserId, assignee.Client);
         }
@@ -301,6 +302,14 @@ namespace TaskFlow.Tests.Http
             var response = await client.PutAsJsonAsync($"api/v1/tasks/{id}/take-review", new { version });
             var body = await response.Content.ReadFromJsonAsync<ResultRes<TaskDetailRes>>(JsonOptions);
             Assert.True(response.IsSuccessStatusCode && body!.Success, $"take review failed: {body?.ErrorCode}");
+            return body!.Result!;
+        }
+
+        private async Task<TaskDetailRes> FinishReviewAsync(HttpClient client, long id, Guid version)
+        {
+            var response = await client.PutAsJsonAsync($"api/v1/tasks/{id}/finish-review", new { version });
+            var body = await response.Content.ReadFromJsonAsync<ResultRes<TaskDetailRes>>(JsonOptions);
+            Assert.True(response.IsSuccessStatusCode && body!.Success, $"finish review failed: {body?.ErrorCode}");
             return body!.Result!;
         }
 

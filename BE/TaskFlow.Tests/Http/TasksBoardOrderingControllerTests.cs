@@ -470,16 +470,21 @@ namespace TaskFlow.Tests.Http
             var reopenBody = await reopenResponse.Content.ReadFromJsonAsync<ResultRes<TaskDetailRes>>(JsonOptions);
             Assert.True(reopenResponse.IsSuccessStatusCode && reopenBody!.Success, reopenBody?.ErrorCode);
 
-            // F01 D5: Review -> Done must be moved by someone other than the
-            // assignee - closer (a Manager) is not the assignee.
-            // ADR 0009 / f11 R2: closer must also take the review first.
+            // ADR 0010 / f11 Amendment A1: closer (a Manager, not the
+            // assignee) takes and finishes the review; the holder
+            // (assignee) performs the Done move.
             var takeReviewResponse = await closer.Client.PutAsJsonAsync(
                 $"api/v1/tasks/{reopened.Id}/take-review", new { version = reopenBody.Result!.Version });
             var takeReviewBody = await takeReviewResponse.Content.ReadFromJsonAsync<ResultRes<TaskDetailRes>>(JsonOptions);
             Assert.True(takeReviewResponse.IsSuccessStatusCode && takeReviewBody!.Success, takeReviewBody?.ErrorCode);
 
-            var doneResponse = await closer.Client.PutAsJsonAsync(
-                $"api/v1/tasks/{reopened.Id}/status", new { status = "Done", version = takeReviewBody.Result!.Version });
+            var finishReviewResponse = await closer.Client.PutAsJsonAsync(
+                $"api/v1/tasks/{reopened.Id}/finish-review", new { version = takeReviewBody.Result!.Version });
+            var finishReviewBody = await finishReviewResponse.Content.ReadFromJsonAsync<ResultRes<TaskDetailRes>>(JsonOptions);
+            Assert.True(finishReviewResponse.IsSuccessStatusCode && finishReviewBody!.Success, finishReviewBody?.ErrorCode);
+
+            var doneResponse = await assignee.Client.PutAsJsonAsync(
+                $"api/v1/tasks/{reopened.Id}/status", new { status = "Done", version = finishReviewBody.Result!.Version });
             var doneBody = await doneResponse.Content.ReadFromJsonAsync<ResultRes<TaskDetailRes>>(JsonOptions);
             Assert.True(doneResponse.IsSuccessStatusCode && doneBody!.Success, doneBody?.ErrorCode);
 

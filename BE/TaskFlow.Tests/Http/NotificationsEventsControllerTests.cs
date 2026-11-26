@@ -303,6 +303,96 @@ namespace TaskFlow.Tests.Http
             Assert.DoesNotContain(body.Result!, t => t.Id == taskNotReviewed.Id);
         }
 
+        // ---- ReviewCompleted notification + ActorUserId on every event (AC45) ----
+
+        [Fact]
+        public async Task FinishReview_NotifiesTheHolder_WithTheReviewerAsActor()
+        {
+            var mgr = await CreateAuthenticatedClientAsync("Manager");
+            var m1 = await CreateAuthenticatedClientAsync("Member");
+            var m2 = await CreateAuthenticatedClientAsync("Member");
+            var task = await CreateTaskAtReviewAsync(mgr.Client, m1);
+            var taken = await TakeReviewAsync(m2.Client, task.Id, task.Version);
+
+            await FinishReviewAsync(m2.Client, task.Id, taken.Version);
+
+            await using var context = _dbFixture.CreateContext();
+            var notification = await context.Set<TaskNotification>().SingleAsync(n => n.TaskId == task.Id && n.Event == TaskNotificationEvent.ReviewCompleted);
+            Assert.Equal(m1.UserId, notification.RecipientUserId);
+            Assert.NotNull(notification.ActorUserId);
+            Assert.Equal(m2.UserId, notification.ActorUserId);
+        }
+
+        [Fact]
+        public async Task EveryNewStoredEvent_RecordsANonNullActor_EqualToTheCaller()
+        {
+            // AC45: Assigned (assign + create), Reopened, ReviewTaken and
+            // ReviewCompleted all carry ActorUserId NotNull == the caller,
+            // checked in the DB.
+            var mgr = await CreateAuthenticatedClientAsync("Manager");
+            var m1 = await CreateAuthenticatedClientAsync("Member");
+            var m2 = await CreateAuthenticatedClientAsync("Member");
+            var m3 = await CreateAuthenticatedClientAsync("Member");
+
+            var assignedByCreate = await CreateTaskAsync(mgr.Client, m1.UserId);
+
+            var assignTarget = await CreateInProgressTaskAsync(mgr.Client, m1);
+            await AssignAsync(mgr.Client, assignTarget.Id, m3.UserId, assignTarget.Version);
+
+            var legacy = await SeedLegacyDoneTaskAsync(m1.UserId);
+            var reopenResponse = await mgr.Client.PutAsJsonAsync($"api/v1/tasks/{legacy.Id}/reopen", new { reason = "check again", version = legacy.Version });
+            var reopenBody = await reopenResponse.Content.ReadFromJsonAsync<ResultRes<TaskDetailRes>>(JsonOptions);
+            Assert.True(reopenResponse.IsSuccessStatusCode && reopenBody!.Success, reopenBody?.ErrorCode);
+
+            var reviewTask = await CreateTaskAtReviewAsync(mgr.Client, m1);
+            var taken = await TakeReviewAsync(m2.Client, reviewTask.Id, reviewTask.Version);
+            await FinishReviewAsync(m2.Client, reviewTask.Id, taken.Version);
+
+            await using var context = _dbFixture.CreateContext();
+
+            var assignedByCreateNotification = await context.Set<TaskNotification>().SingleAsync(n => n.TaskId == assignedByCreate.Id && n.Event == TaskNotificationEvent.Assigned);
+            Assert.NotNull(assignedByCreateNotification.ActorUserId);
+            Assert.Equal(mgr.UserId, assignedByCreateNotification.ActorUserId);
+
+            var assignedByAssignNotification = await context.Set<TaskNotification>().SingleAsync(n => n.TaskId == assignTarget.Id && n.Event == TaskNotificationEvent.Assigned && n.RecipientUserId == m3.UserId);
+            Assert.NotNull(assignedByAssignNotification.ActorUserId);
+            Assert.Equal(mgr.UserId, assignedByAssignNotification.ActorUserId);
+
+            var reopenedNotification = await context.Set<TaskNotification>().SingleAsync(n => n.TaskId == legacy.Id && n.Event == TaskNotificationEvent.Reopened);
+            Assert.NotNull(reopenedNotification.ActorUserId);
+            Assert.Equal(mgr.UserId, reopenedNotification.ActorUserId);
+
+            var reviewTakenNotification = await context.Set<TaskNotification>().SingleAsync(n => n.TaskId == reviewTask.Id && n.Event == TaskNotificationEvent.ReviewTaken);
+            Assert.NotNull(reviewTakenNotification.ActorUserId);
+            Assert.Equal(m2.UserId, reviewTakenNotification.ActorUserId);
+
+            var reviewCompletedNotification = await context.Set<TaskNotification>().SingleAsync(n => n.TaskId == reviewTask.Id && n.Event == TaskNotificationEvent.ReviewCompleted);
+            Assert.NotNull(reviewCompletedNotification.ActorUserId);
+            Assert.Equal(m2.UserId, reviewCompletedNotification.ActorUserId);
+        }
+
+        // ---- Queue excludes a finished review (AC42) ----
+
+        [Fact]
+        public async Task ReviewQueue_ExcludesAFinishedReview_AndStepOffReturnsItToTheQueue()
+        {
+            var mgr = await CreateAuthenticatedClientAsync("Manager");
+            var m1 = await CreateAuthenticatedClientAsync("Member");
+            var m2 = await CreateAuthenticatedClientAsync("Member");
+            var m3 = await CreateAuthenticatedClientAsync("Member");
+            var task = await CreateTaskAtReviewAsync(mgr.Client, m1);
+            var taken = await TakeReviewAsync(m2.Client, task.Id, task.Version);
+            var finished = await FinishReviewAsync(m2.Client, task.Id, taken.Version);
+
+            Assert.Equal(0, await GetReviewQueueTotalAsync(m3.Client));
+
+            var steppedOffResponse = await mgr.Client.PutAsJsonAsync($"api/v1/tasks/{task.Id}/step-off-review", new { version = finished.Version, reason = "wrong approval" });
+            var steppedOffBody = await steppedOffResponse.Content.ReadFromJsonAsync<ResultRes<TaskDetailRes>>(JsonOptions);
+            Assert.True(steppedOffResponse.IsSuccessStatusCode && steppedOffBody!.Success, steppedOffBody?.ErrorCode);
+
+            Assert.Equal(1, await GetReviewQueueTotalAsync(m3.Client));
+        }
+
         // ---- Legacy regression (AC22) ----
 
         [Fact]
@@ -408,6 +498,14 @@ namespace TaskFlow.Tests.Http
             var response = await client.PutAsJsonAsync($"api/v1/tasks/{id}/take-review", new { version });
             var body = await response.Content.ReadFromJsonAsync<ResultRes<TaskDetailRes>>(JsonOptions);
             Assert.True(response.IsSuccessStatusCode && body!.Success, $"take review failed: {body?.ErrorCode}");
+            return body!.Result!;
+        }
+
+        private async Task<TaskDetailRes> FinishReviewAsync(HttpClient client, long id, Guid version)
+        {
+            var response = await client.PutAsJsonAsync($"api/v1/tasks/{id}/finish-review", new { version });
+            var body = await response.Content.ReadFromJsonAsync<ResultRes<TaskDetailRes>>(JsonOptions);
+            Assert.True(response.IsSuccessStatusCode && body!.Success, $"finish review failed: {body?.ErrorCode}");
             return body!.Result!;
         }
 

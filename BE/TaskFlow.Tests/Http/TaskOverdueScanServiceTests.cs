@@ -340,11 +340,13 @@ namespace TaskFlow.Tests.Http
                     await context.SaveChangesAsync();
                 }
 
-                // ADR 0009 / f11 R2: closer must take the review before
-                // racing the approve-to-Done move.
+                // ADR 0010 / f11 Amendment A1: closer takes and finishes the
+                // review; the assignee (holder) races the approve-to-Done
+                // move against the scan.
                 var taken = await TakeReviewAsync(closer.Client, created.Id, atReview.Version);
+                var finished = await FinishReviewAsync(closer.Client, created.Id, taken.Version);
 
-                var moveToDone = closer.Client.PutAsJsonAsync($"api/v1/tasks/{created.Id}/status", new { status = "Done", version = taken.Version });
+                var moveToDone = assignee.Client.PutAsJsonAsync($"api/v1/tasks/{created.Id}/status", new { status = "Done", version = finished.Version });
                 var scan = RunScanAsync(FixedToday);
                 await Task.WhenAll(moveToDone, scan);
 
@@ -507,9 +509,11 @@ namespace TaskFlow.Tests.Http
 
             var reloaded = await GetTaskAsync(created.Id);
 
-            // ADR 0009 / f11 R2: closer must take the review before approving.
+            // ADR 0010 / f11 Amendment A1: closer takes and finishes the
+            // review; the assignee (holder) marks Done.
             var taken = await TakeReviewAsync(closer.Client, created.Id, reloaded.Version);
-            var done = await MoveAsync(closer.Client, created.Id, TaskWorkflowStatus.Done, taken.Version);
+            var finished = await FinishReviewAsync(closer.Client, created.Id, taken.Version);
+            var done = await MoveAsync(assignee.Client, created.Id, TaskWorkflowStatus.Done, finished.Version);
 
             Assert.False(done.IsOverdue);
         }
@@ -538,9 +542,11 @@ namespace TaskFlow.Tests.Http
             var atInProgress = await MoveAsync(assignee.Client, created.Id, TaskWorkflowStatus.InProgress, atTodo.Version);
             var atReview = await MoveAsync(assignee.Client, created.Id, TaskWorkflowStatus.Review, atInProgress.Version);
 
-            // ADR 0009 / f11 R2: closer must take the review before approving.
+            // ADR 0010 / f11 Amendment A1: closer takes and finishes the
+            // review; the assignee (holder) marks Done.
             var taken = await TakeReviewAsync(closer.Client, created.Id, atReview.Version);
-            var done = await MoveAsync(closer.Client, created.Id, TaskWorkflowStatus.Done, taken.Version);
+            var finished = await FinishReviewAsync(closer.Client, created.Id, taken.Version);
+            var done = await MoveAsync(assignee.Client, created.Id, TaskWorkflowStatus.Done, finished.Version);
 
             await using (var context = _dbFixture.CreateContext())
             {
@@ -702,12 +708,21 @@ namespace TaskFlow.Tests.Http
             return body!.Result!;
         }
 
-        // ADR 0009 / f11 R2: leaving Review now needs the task's reviewer.
+        // ADR 0010 / f11 Amendment A1: leaving Review->Done needs the
+        // task's reviewer to finish; the holder performs the move.
         private async Task<TaskDetailRes> TakeReviewAsync(HttpClient client, long id, Guid version)
         {
             var response = await client.PutAsJsonAsync($"api/v1/tasks/{id}/take-review", new { version });
             var body = await response.Content.ReadFromJsonAsync<ResultRes<TaskDetailRes>>(JsonOptions);
             Assert.True(response.IsSuccessStatusCode && body!.Success, $"take review failed: {body?.ErrorCode}");
+            return body!.Result!;
+        }
+
+        private async Task<TaskDetailRes> FinishReviewAsync(HttpClient client, long id, Guid version)
+        {
+            var response = await client.PutAsJsonAsync($"api/v1/tasks/{id}/finish-review", new { version });
+            var body = await response.Content.ReadFromJsonAsync<ResultRes<TaskDetailRes>>(JsonOptions);
+            Assert.True(response.IsSuccessStatusCode && body!.Success, $"finish review failed: {body?.ErrorCode}");
             return body!.Result!;
         }
 

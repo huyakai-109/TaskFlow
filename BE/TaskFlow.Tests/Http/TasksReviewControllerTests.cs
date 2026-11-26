@@ -13,6 +13,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Tokens;
 using TaskFlow.Api.Models.Responses.Auth;
 using TaskFlow.Api.Models.Responses.Base;
+using TaskFlow.Api.Models.Responses.TaskHistories;
 using TaskFlow.Api.Models.Responses.Tasks;
 using TaskFlow.Common.Constants;
 using TaskFlow.Common.Constants.Messages;
@@ -181,8 +182,13 @@ namespace TaskFlow.Tests.Http
         }
 
         [Fact]
-        public async Task Move_Refuses_ReviewToDone_WhenCallerIsNotTheReviewer_NoRoleOverride()
+        public async Task Move_Refuses_ReviewToDone_WhenReviewIsNotFinished_NoRoleOverride()
         {
+            // ADR 0010 / f11 Amendment A1 revision to AC7: Review->Done is
+            // now ReviewNotFinished (not ActorNotReviewer) once a reviewer
+            // is set but has not finished - for every caller, since the
+            // reviewer no longer has a Done edge at all (ActorNotAssignee
+            // covers the reviewer's own attempt, see the next test).
             var m1 = await CreateAuthenticatedClientAsync("Member");
             var m2 = await CreateAuthenticatedClientAsync("Member");
             var m3 = await CreateAuthenticatedClientAsync("Member");
@@ -191,27 +197,36 @@ namespace TaskFlow.Tests.Http
             var task = await CreateTaskAtReviewAsync(mgr.Client, m1);
             var taken = await TakeReviewAsync(m2.Client, task.Id, task.Version);
 
-            foreach (var other in new[] { m3, mgr, adm })
+            foreach (var other in new[] { m1, m3, mgr, adm })
             {
                 var response = await other.Client.PutAsJsonAsync($"api/v1/tasks/{task.Id}/status", new { status = "Done", version = taken.Version });
                 var body = await response.Content.ReadFromJsonAsync<ResultRes<TaskDetailRes>>(JsonOptions);
-                Assert.Equal(TaskControllerMS.Move.ActorNotReviewer, body!.ErrorCode);
+                Assert.Equal(TaskControllerMS.Move.ReviewNotFinished, body!.ErrorCode);
             }
         }
 
         [Fact]
-        public async Task Move_ReviewToDone_ByTheReviewer_Succeeds_KeepsReviewerId_SetsCompletedAt()
+        public async Task Move_ReviewToDone_ByTheHolder_AfterFinish_Succeeds_KeepsReviewerAndFinished_SetsCompletedAt()
         {
+            // ADR 0010 / f11 Amendment A1 revision to AC8: the reviewer
+            // finishes, then the holder (not the reviewer) marks Done - the
+            // reviewer's own attempt is now ActorNotAssignee.
             var m1 = await CreateAuthenticatedClientAsync("Member");
             var m2 = await CreateAuthenticatedClientAsync("Member");
             var mgr = await CreateAuthenticatedClientAsync("Manager");
             var task = await CreateTaskAtReviewAsync(mgr.Client, m1);
             var taken = await TakeReviewAsync(m2.Client, task.Id, task.Version);
+            var finished = await FinishReviewAsync(m2.Client, task.Id, taken.Version);
 
-            var moved = await MoveAsync(m2.Client, task.Id, TaskWorkflowStatus.Done, taken.Version);
+            var reviewerAttempt = await m2.Client.PutAsJsonAsync($"api/v1/tasks/{task.Id}/status", new { status = "Done", version = finished.Version });
+            var reviewerAttemptBody = await reviewerAttempt.Content.ReadFromJsonAsync<ResultRes<TaskDetailRes>>(JsonOptions);
+            Assert.Equal(TaskControllerMS.Move.ActorNotAssignee, reviewerAttemptBody!.ErrorCode);
+
+            var moved = await MoveAsync(m1.Client, task.Id, TaskWorkflowStatus.Done, finished.Version);
 
             Assert.Equal(TaskWorkflowStatus.Done, moved.Status);
             Assert.Equal(m2.UserId, moved.Reviewer!.Id);
+            Assert.NotNull(moved.ReviewCompletedAt);
             Assert.NotNull(moved.CompletedAt);
         }
 
@@ -309,15 +324,19 @@ namespace TaskFlow.Tests.Http
         }
 
         [Fact]
-        public async Task Reopen_AfterTakenAndApproved_ClearsTheReviewer_AndReentersTheQueue()
+        public async Task Reopen_AfterTakenAndFinished_MarkedDone_ClearsReviewerAndFinished_AndReentersTheQueue()
         {
+            // ADR 0010 / f11 Amendment A1 revision to AC11b: "taken and
+            // approved by m2" becomes "taken and finished by m2, marked Done
+            // by m1"; reopen clears both ReviewerId and ReviewCompletedAt.
             var m1 = await CreateAuthenticatedClientAsync("Member");
             var m2 = await CreateAuthenticatedClientAsync("Member");
             var m3 = await CreateAuthenticatedClientAsync("Member");
             var mgr = await CreateAuthenticatedClientAsync("Manager");
             var task = await CreateTaskAtReviewAsync(mgr.Client, m1);
             var taken = await TakeReviewAsync(m2.Client, task.Id, task.Version);
-            var done = await MoveAsync(m2.Client, task.Id, TaskWorkflowStatus.Done, taken.Version);
+            var finished = await FinishReviewAsync(m2.Client, task.Id, taken.Version);
+            var done = await MoveAsync(m1.Client, task.Id, TaskWorkflowStatus.Done, finished.Version);
 
             var response = await mgr.Client.PutAsJsonAsync($"api/v1/tasks/{done.Id}/reopen", new { reason = "missed case", version = done.Version });
             var body = await response.Content.ReadFromJsonAsync<ResultRes<TaskDetailRes>>(JsonOptions);
@@ -325,6 +344,7 @@ namespace TaskFlow.Tests.Http
 
             Assert.Equal(TaskWorkflowStatus.Review, body.Result!.Status);
             Assert.Null(body.Result.Reviewer);
+            Assert.Null(body.Result.ReviewCompletedAt);
 
             var m2Queue = await GetReviewQueueTotalAsync(m2.Client);
             var m3Queue = await GetReviewQueueTotalAsync(m3.Client);
@@ -337,10 +357,10 @@ namespace TaskFlow.Tests.Http
             Assert.Equal("missed case", notification.Reason);
         }
 
-        // ---- Release review (AC12) ----
+        // ---- Step off review (AC12, renamed from Release review - A1) ----
 
         [Fact]
-        public async Task ReleaseReview_ByTheReviewer_WithoutAReason_Succeeds_AndReentersTheQueue()
+        public async Task StepOffReview_ByTheReviewer_WithoutAReason_Succeeds_AndReentersTheQueue()
         {
             var m1 = await CreateAuthenticatedClientAsync("Member");
             var m2 = await CreateAuthenticatedClientAsync("Member");
@@ -348,18 +368,18 @@ namespace TaskFlow.Tests.Http
             var task = await CreateTaskAtReviewAsync(mgr.Client, m1);
             var taken = await TakeReviewAsync(m2.Client, task.Id, task.Version);
 
-            var released = await ReleaseReviewAsync(m2.Client, task.Id, taken.Version, reason: null);
+            var steppedOff = await StepOffReviewAsync(m2.Client, task.Id, taken.Version, reason: null);
 
-            Assert.Null(released.Reviewer);
+            Assert.Null(steppedOff.Reviewer);
 
             await using var context = _dbFixture.CreateContext();
-            var history = await context.Set<TaskHistory>().SingleAsync(h => h.TaskId == task.Id && h.Event == TaskHistoryEvent.ReviewReleased);
+            var history = await context.Set<TaskHistory>().SingleAsync(h => h.TaskId == task.Id && h.Event == TaskHistoryEvent.ReviewSteppedOff);
             Assert.Equal(m2.UserId.ToString(), history.FromValue);
             Assert.Null(history.Reason);
         }
 
         [Fact]
-        public async Task ReleaseReview_ByANonReviewerWithoutAssignAnyone_IsRefused()
+        public async Task StepOffReview_ByANonReviewerWithoutAssignAnyone_IsRefused()
         {
             var m1 = await CreateAuthenticatedClientAsync("Member");
             var m2 = await CreateAuthenticatedClientAsync("Member");
@@ -368,14 +388,14 @@ namespace TaskFlow.Tests.Http
             var task = await CreateTaskAtReviewAsync(mgr.Client, m1);
             var taken = await TakeReviewAsync(m2.Client, task.Id, task.Version);
 
-            var response = await m3.Client.PutAsJsonAsync($"api/v1/tasks/{task.Id}/release-review", new { version = taken.Version });
+            var response = await m3.Client.PutAsJsonAsync($"api/v1/tasks/{task.Id}/step-off-review", new { version = taken.Version });
             var body = await response.Content.ReadFromJsonAsync<ResultRes<TaskDetailRes>>(JsonOptions);
 
-            Assert.Equal(TaskControllerMS.ReleaseReview.NotPermitted, body!.ErrorCode);
+            Assert.Equal(TaskControllerMS.StepOffReview.NotPermitted, body!.ErrorCode);
         }
 
         [Fact]
-        public async Task ReleaseReview_ByAManagerWithoutAReason_RequiresOne_ThenSucceedsWithOne()
+        public async Task StepOffReview_ByAManagerWithoutAReason_RequiresOne_ThenSucceedsWithOne()
         {
             var m1 = await CreateAuthenticatedClientAsync("Member");
             var m2 = await CreateAuthenticatedClientAsync("Member");
@@ -384,23 +404,49 @@ namespace TaskFlow.Tests.Http
             var taken = await TakeReviewAsync(m2.Client, task.Id, task.Version);
 
             await using var before = _dbFixture.CreateContext();
-            var notificationCountBeforeRelease = await before.Set<TaskNotification>().CountAsync(n => n.TaskId == task.Id);
+            var notificationCountBeforeStepOff = await before.Set<TaskNotification>().CountAsync(n => n.TaskId == task.Id);
 
-            var withoutReasonResponse = await mgr.Client.PutAsJsonAsync($"api/v1/tasks/{task.Id}/release-review", new { version = taken.Version });
+            var withoutReasonResponse = await mgr.Client.PutAsJsonAsync($"api/v1/tasks/{task.Id}/step-off-review", new { version = taken.Version });
             var withoutReasonBody = await withoutReasonResponse.Content.ReadFromJsonAsync<ResultRes<TaskDetailRes>>(JsonOptions);
-            Assert.Equal(TaskControllerMS.ReleaseReview.ReasonRequired, withoutReasonBody!.ErrorCode);
+            Assert.Equal(TaskControllerMS.StepOffReview.ReasonRequired, withoutReasonBody!.ErrorCode);
 
-            var released = await ReleaseReviewAsync(mgr.Client, task.Id, taken.Version, reason: "mx left");
+            var steppedOff = await StepOffReviewAsync(mgr.Client, task.Id, taken.Version, reason: "mx left");
 
-            Assert.Null(released.Reviewer);
+            Assert.Null(steppedOff.Reviewer);
             await using var context = _dbFixture.CreateContext();
-            var history = await context.Set<TaskHistory>().SingleAsync(h => h.TaskId == task.Id && h.Event == TaskHistoryEvent.ReviewReleased);
+            var history = await context.Set<TaskHistory>().SingleAsync(h => h.TaskId == task.Id && h.Event == TaskHistoryEvent.ReviewSteppedOff);
             Assert.Equal("mx left", history.Reason);
+            Assert.Equal(mgr.UserId, history.ActorUserId);
 
-            // R3: release never writes a notification - count is unchanged
-            // from before the release calls (Create's Assigned row and m2's
+            // R3: step-off never writes a notification - count is unchanged
+            // from before the step-off calls (Create's Assigned row and m2's
             // ReviewTaken row both predate it).
-            Assert.Equal(notificationCountBeforeRelease, await context.Set<TaskNotification>().CountAsync(n => n.TaskId == task.Id));
+            Assert.Equal(notificationCountBeforeStepOff, await context.Set<TaskNotification>().CountAsync(n => n.TaskId == task.Id));
+        }
+
+        [Fact]
+        public async Task StepOffReview_ByTheReviewer_AfterFinish_IsRefused_AlreadyFinished()
+        {
+            // ADR 0010 / f11 Amendment A1 R3: once a review is finished, the
+            // reviewer may no longer step off their own review (use Send
+            // back instead).
+            var m1 = await CreateAuthenticatedClientAsync("Member");
+            var m2 = await CreateAuthenticatedClientAsync("Member");
+            var mgr = await CreateAuthenticatedClientAsync("Manager");
+            var task = await CreateTaskAtReviewAsync(mgr.Client, m1);
+            var taken = await TakeReviewAsync(m2.Client, task.Id, task.Version);
+            var finished = await FinishReviewAsync(m2.Client, task.Id, taken.Version);
+
+            await using var before = _dbFixture.CreateContext();
+            var historyCountBefore = await before.Set<TaskHistory>().CountAsync(h => h.TaskId == task.Id);
+
+            var response = await m2.Client.PutAsJsonAsync($"api/v1/tasks/{task.Id}/step-off-review", new { version = finished.Version });
+            var body = await response.Content.ReadFromJsonAsync<ResultRes<TaskDetailRes>>(JsonOptions);
+
+            Assert.Equal(TaskControllerMS.StepOffReview.AlreadyFinished, body!.ErrorCode);
+
+            await using var context = _dbFixture.CreateContext();
+            Assert.Equal(historyCountBefore, await context.Set<TaskHistory>().CountAsync(h => h.TaskId == task.Id));
         }
 
         // ---- Deactivated reviewer (AC13, six steps in order) ----
@@ -416,6 +462,10 @@ namespace TaskFlow.Tests.Http
             var mx = await CreateAuthenticatedClientAsync("Member");
             var mgr = await CreateAuthenticatedClientAsync("Manager");
 
+            // AC44: display names so the step-off message is meaningful.
+            await SetDisplayNameAsync(mgr.UserId, "Huy Truong");
+            await SetDisplayNameAsync(mx.UserId, "Max Le");
+
             var task = await CreateTaskAtReviewAsync(mgr.Client, m2);
             var taken = await TakeReviewAsync(mx.Client, task.Id, task.Version);
             await DeactivateAsync(mx.UserId);
@@ -427,11 +477,12 @@ namespace TaskFlow.Tests.Http
             var current = getBody.Result;
 
             // Step 2: m1 (neither holder nor reviewer) cannot move it out of
-            // Review - the deactivated reviewer still blocks it, status/
-            // version untouched.
+            // Review - the deactivated reviewer has not finished, so this is
+            // now ReviewNotFinished (A1 revision to AC13 step 2, was
+            // ActorNotReviewer); status/version untouched.
             var blockedResponse = await m1.Client.PutAsJsonAsync($"api/v1/tasks/{task.Id}/status", new { status = "Done", version = current.Version });
             var blockedBody = await blockedResponse.Content.ReadFromJsonAsync<ResultRes<TaskDetailRes>>(JsonOptions);
-            Assert.Equal(TaskControllerMS.Move.ActorNotReviewer, blockedBody!.ErrorCode);
+            Assert.Equal(TaskControllerMS.Move.ReviewNotFinished, blockedBody!.ErrorCode);
 
             await using (var check = _dbFixture.CreateContext())
             {
@@ -441,10 +492,10 @@ namespace TaskFlow.Tests.Http
                 Assert.Equal(current.Version, reloaded.Version);
             }
 
-            // Step 3: mgr releases without a reason - refused.
-            var noReasonResponse = await mgr.Client.PutAsJsonAsync($"api/v1/tasks/{task.Id}/release-review", new { version = current.Version });
+            // Step 3: mgr steps off without a reason - refused.
+            var noReasonResponse = await mgr.Client.PutAsJsonAsync($"api/v1/tasks/{task.Id}/step-off-review", new { version = current.Version });
             var noReasonBody = await noReasonResponse.Content.ReadFromJsonAsync<ResultRes<TaskDetailRes>>(JsonOptions);
-            Assert.Equal(TaskControllerMS.ReleaseReview.ReasonRequired, noReasonBody!.ErrorCode);
+            Assert.Equal(TaskControllerMS.StepOffReview.ReasonRequired, noReasonBody!.ErrorCode);
 
             await using (var check = _dbFixture.CreateContext())
             {
@@ -452,32 +503,39 @@ namespace TaskFlow.Tests.Http
                 Assert.Equal(mx.UserId, reloaded.ReviewerId);
             }
 
-            // Step 4: mgr releases with a reason - succeeds.
-            var released = await ReleaseReviewAsync(mgr.Client, task.Id, current.Version, reason: "mx left");
-            Assert.Null(released.Reviewer);
+            // Step 4: mgr steps off with a reason - succeeds. AC44: the
+            // message is asserted verbatim.
+            var steppedOff = await StepOffReviewAsync(mgr.Client, task.Id, current.Version, reason: "mx left");
+            Assert.Null(steppedOff.Reviewer);
 
             await using (var check = _dbFixture.CreateContext())
             {
-                var history = await check.Set<TaskHistory>().SingleAsync(h => h.TaskId == task.Id && h.Event == TaskHistoryEvent.ReviewReleased);
+                var history = await check.Set<TaskHistory>().SingleAsync(h => h.TaskId == task.Id && h.Event == TaskHistoryEvent.ReviewSteppedOff);
                 Assert.Equal(mgr.UserId, history.ActorUserId);
                 Assert.Equal(mx.UserId.ToString(), history.FromValue);
                 Assert.Equal("mx left", history.Reason);
 
-                // R3: release never writes a notification - only Create's
+                // R3: step-off never writes a notification - only Create's
                 // Assigned row (mgr != m2) and mx's original ReviewTaken row,
                 // both from earlier in this flow, exist for this task.
                 Assert.Equal(1, await check.Set<TaskNotification>().CountAsync(n => n.TaskId == task.Id && n.Event == TaskNotificationEvent.Assigned));
                 Assert.Equal(1, await check.Set<TaskNotification>().CountAsync(n => n.TaskId == task.Id && n.Event == TaskNotificationEvent.ReviewTaken));
                 Assert.Equal(2, await check.Set<TaskNotification>().CountAsync(n => n.TaskId == task.Id));
+
+                var historyResponse = await mgr.Client.GetAsync($"api/v1/tasks/{task.Id}/history?start=1&length=50");
+                var historyBody = await historyResponse.Content.ReadFromJsonAsync<PaginationResultRes<List<TaskHistoryRes>>>(JsonOptions);
+                Assert.True(historyResponse.IsSuccessStatusCode && historyBody!.Success, historyBody?.ErrorCode);
+                var steppedOffEntry = Assert.Single(historyBody.Result!, h => h.Event == TaskHistoryEvent.ReviewSteppedOff);
+                Assert.Equal("Huy Truong stepped Max Le off the review: mx left", steppedOffEntry.Message);
             }
 
             // Step 5: the holder (m2) still cannot take their own review.
-            var holderTakeResponse = await m2.Client.PutAsJsonAsync($"api/v1/tasks/{task.Id}/take-review", new { version = released.Version });
+            var holderTakeResponse = await m2.Client.PutAsJsonAsync($"api/v1/tasks/{task.Id}/take-review", new { version = steppedOff.Version });
             var holderTakeBody = await holderTakeResponse.Content.ReadFromJsonAsync<ResultRes<TaskDetailRes>>(JsonOptions);
             Assert.Equal(TaskControllerMS.TakeReview.ActorIsAssignee, holderTakeBody!.ErrorCode);
 
             // Step 6: m1 takes it - succeeds, notifies m2 (the holder).
-            var retaken = await TakeReviewAsync(m1.Client, task.Id, released.Version);
+            var retaken = await TakeReviewAsync(m1.Client, task.Id, steppedOff.Version);
             Assert.Equal(m1.UserId, retaken.Reviewer!.Id);
 
             await using (var check = _dbFixture.CreateContext())
@@ -492,8 +550,11 @@ namespace TaskFlow.Tests.Http
         // ---- allowedTransitions by role (AC14) ----
 
         [Fact]
-        public async Task AllowedTransitions_FromReview_OnlyOfferDoneAndInProgress_ToTheReviewer()
+        public async Task AllowedTransitions_FromReview_OnlyOfferInProgress_ToTheReviewer_AndDone_ToTheHolder_AfterFinish()
         {
+            // ADR 0010 / f11 Amendment A1 revision to AC14: the reviewer is
+            // now offered only [InProgress] (never Done); the holder is
+            // offered [] before Finish and [Done] after.
             var m1 = await CreateAuthenticatedClientAsync("Member");
             var m2 = await CreateAuthenticatedClientAsync("Member");
             var m3 = await CreateAuthenticatedClientAsync("Member");
@@ -501,30 +562,40 @@ namespace TaskFlow.Tests.Http
             var task = await CreateTaskAtReviewAsync(mgr.Client, m1);
             var taken = await TakeReviewAsync(m2.Client, task.Id, task.Version);
 
-            var reviewerView = await GetTaskAsync(m2.Client, task.Id);
-            Assert.Contains(reviewerView.AllowedTransitions, t => t.Status == nameof(TaskWorkflowStatus.Done));
-            Assert.Contains(reviewerView.AllowedTransitions, t => t.Status == nameof(TaskWorkflowStatus.InProgress));
+            var reviewerViewBeforeFinish = await GetTaskAsync(m2.Client, task.Id);
+            Assert.DoesNotContain(reviewerViewBeforeFinish.AllowedTransitions, t => t.Status == nameof(TaskWorkflowStatus.Done));
+            Assert.Contains(reviewerViewBeforeFinish.AllowedTransitions, t => t.Status == nameof(TaskWorkflowStatus.InProgress));
 
-            var holderView = await GetTaskAsync(m1.Client, task.Id);
-            Assert.Empty(holderView.AllowedTransitions);
+            var holderViewBeforeFinish = await GetTaskAsync(m1.Client, task.Id);
+            Assert.Empty(holderViewBeforeFinish.AllowedTransitions);
 
             var otherView = await GetTaskAsync(m3.Client, task.Id);
             Assert.Empty(otherView.AllowedTransitions);
             Assert.False(otherView.CanTakeReview);
+
+            await FinishReviewAsync(m2.Client, task.Id, taken.Version);
+
+            var reviewerViewAfterFinish = await GetTaskAsync(m2.Client, task.Id);
+            Assert.Equal([nameof(TaskWorkflowStatus.InProgress)], reviewerViewAfterFinish.AllowedTransitions.Select(t => t.Status));
+
+            var holderViewAfterFinish = await GetTaskAsync(m1.Client, task.Id);
+            Assert.Equal([nameof(TaskWorkflowStatus.Done)], holderViewAfterFinish.AllowedTransitions.Select(t => t.Status));
         }
 
         // ---- Permissions and seed ids (AC15) ----
 
         [Fact]
-        public async Task TakeReview_And_ReleaseReview_Return401_WhenAnonymous()
+        public async Task TakeReview_And_StepOffReview_Return401_WhenAnonymous()
         {
             var anonymous = _factory.CreateClient();
 
             var takeResponse = await anonymous.PutAsJsonAsync("api/v1/tasks/1/take-review", new { version = Guid.NewGuid() });
-            var releaseResponse = await anonymous.PutAsJsonAsync("api/v1/tasks/1/release-review", new { version = Guid.NewGuid() });
+            var finishResponse = await anonymous.PutAsJsonAsync("api/v1/tasks/1/finish-review", new { version = Guid.NewGuid() });
+            var stepOffResponse = await anonymous.PutAsJsonAsync("api/v1/tasks/1/step-off-review", new { version = Guid.NewGuid() });
 
             Assert.Equal(HttpStatusCode.Unauthorized, takeResponse.StatusCode);
-            Assert.Equal(HttpStatusCode.Unauthorized, releaseResponse.StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, finishResponse.StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, stepOffResponse.StatusCode);
         }
 
         [Fact]
@@ -705,6 +776,14 @@ namespace TaskFlow.Tests.Http
             await context.SaveChangesAsync();
         }
 
+        private async Task SetDisplayNameAsync(long userId, string displayName)
+        {
+            await using var context = _dbFixture.CreateContext();
+            var user = await context.Set<User>().SingleAsync(u => u.Id == userId);
+            user.DisplayName = displayName;
+            await context.SaveChangesAsync();
+        }
+
         private async Task<TaskDetailRes> MoveAsync(HttpClient client, long id, TaskWorkflowStatus status, Guid version)
         {
             var response = await client.PutAsJsonAsync($"api/v1/tasks/{id}/status", new { status = status.ToString(), version });
@@ -721,11 +800,19 @@ namespace TaskFlow.Tests.Http
             return body!.Result!;
         }
 
-        private async Task<TaskDetailRes> ReleaseReviewAsync(HttpClient client, long id, Guid version, string? reason)
+        private async Task<TaskDetailRes> FinishReviewAsync(HttpClient client, long id, Guid version)
         {
-            var response = await client.PutAsJsonAsync($"api/v1/tasks/{id}/release-review", new { version, reason });
+            var response = await client.PutAsJsonAsync($"api/v1/tasks/{id}/finish-review", new { version });
             var body = await response.Content.ReadFromJsonAsync<ResultRes<TaskDetailRes>>(JsonOptions);
-            Assert.True(response.IsSuccessStatusCode && body!.Success, $"release review failed: {body?.ErrorCode}");
+            Assert.True(response.IsSuccessStatusCode && body!.Success, $"finish review failed: {body?.ErrorCode}");
+            return body!.Result!;
+        }
+
+        private async Task<TaskDetailRes> StepOffReviewAsync(HttpClient client, long id, Guid version, string? reason)
+        {
+            var response = await client.PutAsJsonAsync($"api/v1/tasks/{id}/step-off-review", new { version, reason });
+            var body = await response.Content.ReadFromJsonAsync<ResultRes<TaskDetailRes>>(JsonOptions);
+            Assert.True(response.IsSuccessStatusCode && body!.Success, $"step off review failed: {body?.ErrorCode}");
             return body!.Result!;
         }
 

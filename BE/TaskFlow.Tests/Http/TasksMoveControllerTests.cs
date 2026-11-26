@@ -194,15 +194,17 @@ namespace TaskFlow.Tests.Http
         }
 
         [Fact]
-        public async Task Move_ReviewToDone_ByNonAssignee_SetsCompletedAtAndClearsOverdue()
+        public async Task Move_ReviewToDone_ByTheHolder_AfterFinish_SetsCompletedAtAndClearsOverdue()
         {
-            // ADR 0009 / f11 R2: leaving Review now needs the task's
-            // reviewer - the approver must take the review first.
-            var (task, _, _, _) = await AdvanceToStatusAsync(TaskWorkflowStatus.Review);
-            var nonAssigneeMover = await CreateAuthenticatedClientAsync("Manager");
-            var taken = await TakeReviewAsync(nonAssigneeMover.Client, task.Id, task.Version);
+            // ADR 0010 / f11 Amendment A1: leaving Review->Done now needs
+            // the task's reviewer to finish, and the holder (not the
+            // reviewer) performs the move.
+            var (task, _, _, assigneeClient) = await AdvanceToStatusAsync(TaskWorkflowStatus.Review);
+            var reviewer = await CreateAuthenticatedClientAsync("Manager");
+            var taken = await TakeReviewAsync(reviewer.Client, task.Id, task.Version);
+            var finished = await FinishReviewAsync(reviewer.Client, task.Id, taken.Version);
 
-            var moved = await MoveAsync(nonAssigneeMover.Client, task.Id, TaskWorkflowStatus.Done, taken.Version);
+            var moved = await MoveAsync(assigneeClient, task.Id, TaskWorkflowStatus.Done, finished.Version);
 
             Assert.Equal(TaskWorkflowStatus.Done, moved.Status);
             Assert.NotNull(moved.CompletedAt);
@@ -366,10 +368,14 @@ namespace TaskFlow.Tests.Http
         // ---- The actor rule, D5 (AC16, AC28) ----
 
         [Fact]
-        public async Task Move_Refuses_ReviewToDone_WhenActorIsTheAssignee()
+        public async Task Move_Refuses_ReviewToDone_ByTheAssignee_WhenNoReviewerYet()
         {
+            // ADR 0010 / f11 Amendment A1: Review->Done is no longer
+            // ActorMustNotBeAssignee - the holder's own attempt is now
+            // refused only because no reviewer has been set yet
+            // (ReviewerRequired), not because they are the assignee.
             var (task, _, _, assigneeClient) = await AdvanceToStatusAsync(TaskWorkflowStatus.Review);
-            await AssertRejectedWithNoSideEffectsAsync(assigneeClient, task.Id, TaskWorkflowStatus.Done, task.Version, TaskControllerMS.Move.ActorIsAssignee);
+            await AssertRejectedWithNoSideEffectsAsync(assigneeClient, task.Id, TaskWorkflowStatus.Done, task.Version, TaskControllerMS.Move.ReviewerRequired);
         }
 
         [Fact]
@@ -754,7 +760,8 @@ namespace TaskFlow.Tests.Http
 
             var atReview = await MoveAsync(assignee.Client, inProgressTasks[0].Id, TaskWorkflowStatus.Review, inProgressTasks[0].Version);
             var takenForDone = await TakeReviewAsync(closer.Client, atReview.Id, atReview.Version);
-            await MoveAsync(closer.Client, atReview.Id, TaskWorkflowStatus.Done, takenForDone.Version);
+            var finishedForDone = await FinishReviewAsync(closer.Client, atReview.Id, takenForDone.Version);
+            await MoveAsync(assignee.Client, atReview.Id, TaskWorkflowStatus.Done, finishedForDone.Version);
 
             var fourth = await CreateTaskAsync(mover.Client, assignee.UserId);
             var atTodo = await MoveAsync(mover.Client, fourth.Id, TaskWorkflowStatus.Todo, fourth.Version);
@@ -1197,11 +1204,13 @@ namespace TaskFlow.Tests.Http
                 return (current, mover.Client, assignee.UserId, assignee.Client);
             }
 
-            // ADR 0009 / f11 R2: closer must take the review before
-            // approving into Done - D5 (not the assignee) still holds.
+            // ADR 0010 / f11 Amendment A1: closer takes the review and
+            // finishes it; the holder (assignee) performs the Done move -
+            // the reviewer no longer has a Done edge at all.
             var closer = await CreateAuthenticatedClientAsync("Manager");
             var taken = await TakeReviewAsync(closer.Client, current.Id, current.Version);
-            current = await MoveAsync(closer.Client, current.Id, TaskWorkflowStatus.Done, taken.Version);
+            var finished = await FinishReviewAsync(closer.Client, current.Id, taken.Version);
+            current = await MoveAsync(assignee.Client, current.Id, TaskWorkflowStatus.Done, finished.Version);
             return (current, mover.Client, assignee.UserId, assignee.Client);
         }
 
@@ -1210,6 +1219,14 @@ namespace TaskFlow.Tests.Http
             var response = await client.PutAsJsonAsync($"api/v1/tasks/{id}/take-review", new { version });
             var body = await response.Content.ReadFromJsonAsync<ResultRes<TaskDetailRes>>(JsonOptions);
             Assert.True(response.IsSuccessStatusCode && body!.Success, $"take review failed: {body?.ErrorCode}");
+            return body!.Result!;
+        }
+
+        private async Task<TaskDetailRes> FinishReviewAsync(HttpClient client, long id, Guid version)
+        {
+            var response = await client.PutAsJsonAsync($"api/v1/tasks/{id}/finish-review", new { version });
+            var body = await response.Content.ReadFromJsonAsync<ResultRes<TaskDetailRes>>(JsonOptions);
+            Assert.True(response.IsSuccessStatusCode && body!.Success, $"finish review failed: {body?.ErrorCode}");
             return body!.Result!;
         }
 

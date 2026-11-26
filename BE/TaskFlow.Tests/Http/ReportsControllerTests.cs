@@ -535,6 +535,46 @@ namespace TaskFlow.Tests.Http
             Assert.Equal(lateTask.Id, row.TaskId);
         }
 
+        // ---- AC47 (f11 Amendment A1): review-ownership history is ignored ----
+
+        [Fact]
+        public async Task GetScorecard_Unaffected_ByReviewOwnershipHistoryEvents()
+        {
+            // ReportCalculator ignores ReviewTaken (9), ReviewSteppedOff (10,
+            // the renamed ReviewReleased) and ReviewCompleted (14) - every
+            // scorecard field is identical before and after seeding them on
+            // top of an otherwise-ordinary completed task.
+            var member = await CreateUserAndLoginAsync("Member");
+            var reviewer = await CreateUserAndLoginAsync("Member");
+
+            var task = await SeedTaskAsync("Reviewed task", assigneeId: member.UserId, dueDate: new DateOnly(2026, 3, 4));
+            await SeedTrail(task.Id, member.UserId, Local(2026, 3, 2, 9, 0), Local(2026, 3, 2, 10, 0), Local(2026, 3, 3, 10, 0), Local(2026, 3, 4, 10, 0));
+
+            var before = await GetScorecardAsync(member);
+
+            await SeedHistoryAsync(task.Id, TaskHistoryEvent.ReviewTaken, Local(2026, 3, 3, 11, 0), null, reviewer.UserId.ToString(), reviewer.UserId);
+            await SeedHistoryAsync(task.Id, TaskHistoryEvent.ReviewCompleted, Local(2026, 3, 3, 12, 0), null, reviewer.UserId.ToString(), reviewer.UserId);
+            await SeedHistoryAsync(task.Id, TaskHistoryEvent.ReviewSteppedOff, Local(2026, 3, 3, 13, 0), reviewer.UserId.ToString(), null, reviewer.UserId, "handed back");
+
+            var after = await GetScorecardAsync(member);
+
+            // Meta.GeneratedAt is "now" at call time, not a scorecard figure
+            // - it legitimately differs between the two calls (AC17: read
+            // only, no other field may).
+            before.Meta.GeneratedAt = default;
+            after.Meta.GeneratedAt = default;
+
+            Assert.Equal(JsonSerializer.Serialize(before, JsonOptions), JsonSerializer.Serialize(after, JsonOptions));
+        }
+
+        private async Task<ReportScorecardRes> GetScorecardAsync((HttpClient Client, long UserId) caller)
+        {
+            var response = await caller.Client.GetAsync($"api/v1/reports/scorecard?userId={caller.UserId}&from=2026-03-02&to=2026-03-08");
+            var body = await response.Content.ReadFromJsonAsync<ResultRes<ReportScorecardRes>>(JsonOptions);
+            Assert.True(response.IsSuccessStatusCode && body!.Success, body?.Error);
+            return body.Result!;
+        }
+
         // ---- Helpers ----
 
         private async Task<TaskItem> SeedTaskAsync(string title, long? assigneeId = null, DateOnly? dueDate = null)
@@ -568,7 +608,7 @@ namespace TaskFlow.Tests.Http
             await context.SaveChangesAsync();
         }
 
-        private async Task<long> SeedHistoryAsync(long taskId, TaskHistoryEvent historyEvent, DateTimeOffset createdAt, string? fromValue = null, string? toValue = null, long? actorUserId = null)
+        private async Task<long> SeedHistoryAsync(long taskId, TaskHistoryEvent historyEvent, DateTimeOffset createdAt, string? fromValue = null, string? toValue = null, long? actorUserId = null, string? reason = null)
         {
             await using var context = _dbFixture.CreateContext();
             var history = new TaskHistory
@@ -578,6 +618,7 @@ namespace TaskFlow.Tests.Http
                 ActorUserId = actorUserId,
                 FromValue = fromValue,
                 ToValue = toValue,
+                Reason = reason,
             };
             context.Add(history);
             await context.SaveChangesAsync();
