@@ -378,7 +378,7 @@ Contract: [docs/features/f11-review-and-time-log.md](../features/f11-review-and-
   - finished → reviewer's avatar, solid `--color-success` ring, check corner badge. `aria-label` "Review finished by {name}" (append " (deactivated)" for a deactivated reviewer).
   State is never colour alone: badge shape and ring style (dashed/solid) both change with it too. The accessible name doubles as a tooltip, shown on hover and keyboard focus, dismissible with Esc.
   The card action (§10.11, `CardMoveAction`) offers **Take review** when `canTakeReview` and **Mark Done** when `allowedTransitions` has Done; drag Review→Done follows `allowedTransitions` (D10) unchanged.
-  Task detail (Properties panel) and My tasks keep the text-chip design unchanged — see §12.1/§12.3.
+  The board card uses this avatar-ring indicator; the Properties panel and My tasks follow the approved mock instead (`docs/design/mocks/f11-ui-mock.html`, §12.1/§12.3).
 - Done column: unchanged (`Locked · date`). Showing "Approved by {reviewer}" is out of scope (COMING-SOON B6 stays).
 
 ### 12.3 My tasks
