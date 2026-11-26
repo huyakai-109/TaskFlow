@@ -13,6 +13,15 @@ namespace TaskFlow.Common.Enums
 
         // ADR 0009 / f11 "History event shapes". 11-13 (time log) are Gate 2.
         ReviewTaken = 9,
-        ReviewReleased = 10,
+
+        // ADR 0010 / f11 Amendment A1 decision 3: renamed from
+        // ReviewReleased - int 10 unchanged (so no stored data changes
+        // meaning).
+        ReviewSteppedOff = 10,
+
+        // 11-13 (time log) are Gate 2.
+
+        // ADR 0010 / f11 Amendment A1 decision 1: Finish review.
+        ReviewCompleted = 14,
     }
 }

@@ -2,7 +2,7 @@ using System.ComponentModel.DataAnnotations;
 
 namespace TaskFlow.Api.Models.Requests.Tasks
 {
-    public class TaskReleaseReviewReq
+    public class TaskStepOffReviewReq
     {
         [Required]
         public Guid? Version { get; set; }

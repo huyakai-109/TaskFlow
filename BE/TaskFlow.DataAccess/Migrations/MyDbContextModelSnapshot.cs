@@ -724,6 +724,9 @@ namespace TaskFlow.DataAccess.Migrations
                     b.Property<int>("Priority")
                         .HasColumnType("int");
 
+                    b.Property<DateTimeOffset?>("ReviewCompletedAt")
+                        .HasColumnType("datetime(6)");
+
                     b.Property<long?>("ReviewerId")
                         .HasColumnType("bigint");
 

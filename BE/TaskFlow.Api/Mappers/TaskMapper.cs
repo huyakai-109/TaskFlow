@@ -18,7 +18,8 @@ namespace TaskFlow.Api.Mappers
             CreateMap<TaskUpdateDueDateReq, TaskUpdateDueDateReqDto>();
             CreateMap<TaskAssignReq, TaskAssignReqDto>();
             CreateMap<TaskTakeReviewReq, TaskTakeReviewReqDto>();
-            CreateMap<TaskReleaseReviewReq, TaskReleaseReviewReqDto>();
+            CreateMap<TaskFinishReviewReq, TaskFinishReviewReqDto>();
+            CreateMap<TaskStepOffReviewReq, TaskStepOffReviewReqDto>();
             CreateMap<AllowedTransitionResDto, AllowedTransitionRes>();
             CreateMap<LastTransitionResDto, LastTransitionRes>();
             CreateMap<LastTransitionActorResDto, LastTransitionActorRes>();

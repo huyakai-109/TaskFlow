@@ -22,11 +22,19 @@ namespace TaskFlow.Common.Constants.Messages
             string? reason,
             string? fromAssigneeName = null,
             string? toAssigneeName = null,
-            // ADR 0009 / f11: ReviewReleased only. Whether the releasing
-            // actor is the reviewer named in fromValue - decided by the
-            // caller comparing ids (ActorUserId vs the parsed FromValue),
-            // never by comparing display names, which are not unique.
-            bool isSelfRelease = false)
+            // ADR 0010 / f11 Amendment A1: ReviewSteppedOff only. Whether the
+            // stepping-off actor is the reviewer named in fromValue -
+            // decided by the caller comparing ids (ActorUserId vs the parsed
+            // FromValue), never by comparing display names, which are not
+            // unique. Renamed from isSelfRelease.
+            bool isSelfStepOff = false,
+            // ADR 0010 / f11 Amendment A1 "Names": ReviewSteppedOff only -
+            // the stepped-off reviewer's resolved label, used only when the
+            // actor is someone else (fromAssigneeName carries the same
+            // value and is kept for ReviewTaken/ReviewCompleted's To - A1
+            // stops passing the reviewer through fromAssigneeName for
+            // ReviewSteppedOff, using this parameter instead).
+            string? reviewerName = null)
         {
             var actor = actorName ?? "System";
 
@@ -46,28 +54,34 @@ namespace TaskFlow.Common.Constants.Messages
                 // ADR 0009 / f11 "History event shapes": ToValue/FromValue
                 // carry reviewer user ids as text (same convention as
                 // AssigneeChanged, T2); the caller (TaskHistoryService)
-                // resolves them to display names, same as
-                // fromAssigneeName/toAssigneeName above.
+                // resolves them to display names.
                 TaskHistoryEvent.ReviewTaken => $"{actor} took the review",
-                TaskHistoryEvent.ReviewReleased => BuildReviewReleased(actor, reason, fromAssigneeName, isSelfRelease),
+                TaskHistoryEvent.ReviewSteppedOff => BuildReviewSteppedOff(actor, reason, reviewerName, isSelfStepOff),
+
+                // ADR 0010 / f11 Amendment A1 decision 1.
+                TaskHistoryEvent.ReviewCompleted => $"{actor} finished the review",
                 _ => $"{actor} updated the task",
             };
         }
 
-        // f11 "History event shapes": self-release has no reason to show;
-        // a release of someone else's review is mandatory-reason (R3) and
-        // names the reviewer that was released. fromAssigneeName carries
-        // that reviewer's resolved display name (FromValue is their id as
-        // text, T2 convention), resolved by the caller the same way
-        // AssigneeChanged's names are.
-        private static string BuildReviewReleased(string actor, string? reason, string? releasedReviewerName, bool isSelfRelease)
+        // f11 Amendment A1 "History event shapes": self-step-off has no
+        // reason to show; a step-off of someone else's review names the
+        // stepped-off reviewer (an unresolved reviewer renders as "an
+        // unknown user", never "Unassigned", which is assignee-only). A
+        // reason is required by the service for "other"; this message still
+        // renders sensibly without one for a row seeded directly with a
+        // blank reason (not reachable via the API).
+        private static string BuildReviewSteppedOff(string actor, string? reason, string? reviewerName, bool isSelfStepOff)
         {
-            if (isSelfRelease)
+            if (isSelfStepOff)
             {
                 return $"{actor} stepped off the review";
             }
 
-            return $"{actor} released {DisplayAssignee(releasedReviewerName)}'s review: {reason}";
+            var reviewer = reviewerName ?? "an unknown user";
+            return string.IsNullOrEmpty(reason)
+                ? $"{actor} stepped {reviewer} off the review"
+                : $"{actor} stepped {reviewer} off the review: {reason}";
         }
 
         private static string DisplayStatus(string? status)

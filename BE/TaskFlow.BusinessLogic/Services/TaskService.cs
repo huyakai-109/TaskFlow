@@ -47,9 +47,15 @@ namespace TaskFlow.BusinessLogic.Services
         // NotInReview -> AlreadyTaken -> ActorIsAssignee.
         Task<(string ErrorCode, TaskDetailResDto? Task)> TakeReview(long id, TaskTakeReviewReqDto requestDto, long actorUserId, string[] callerPermissions);
 
-        // ADR 0009 / f11 R3: validation order NotFound -> Conflict ->
-        // NotInReview -> NoReviewer -> NotPermitted -> ReasonRequired.
-        Task<(string ErrorCode, TaskDetailResDto? Task)> ReleaseReview(long id, TaskReleaseReviewReqDto requestDto, long actorUserId, string[] callerPermissions);
+        // ADR 0010 / f11 Amendment A1 R1a: validation order NotFound ->
+        // Conflict -> NotInReview -> NoReviewer -> NotReviewer ->
+        // AlreadyFinished.
+        Task<(string ErrorCode, TaskDetailResDto? Task)> FinishReview(long id, TaskFinishReviewReqDto requestDto, long actorUserId, string[] callerPermissions);
+
+        // ADR 0010 / f11 Amendment A1 R3: validation order NotFound ->
+        // Conflict -> NotInReview -> NoReviewer -> NotPermitted ->
+        // AlreadyFinished -> ReasonRequired. Renamed from ReleaseReview.
+        Task<(string ErrorCode, TaskDetailResDto? Task)> StepOffReview(long id, TaskStepOffReviewReqDto requestDto, long actorUserId, string[] callerPermissions);
     }
 
     public class TaskService(
@@ -244,6 +250,24 @@ namespace TaskFlow.BusinessLogic.Services
                 }
             }
 
+            // ADR 0010 / f11 Amendment A1 R2: Review->Done additionally
+            // requires the reviewer to have finished - checked after the
+            // ActorMustBeReviewer block above (which Review->Done no longer
+            // carries) and before the ActorMustBeAssignee (holder) block
+            // below.
+            if (edge.RequiresReviewCompleted)
+            {
+                if (!task.ReviewerId.HasValue)
+                {
+                    return (TaskControllerMS.Move.ReviewerRequired, null, null);
+                }
+
+                if (!task.ReviewCompletedAt.HasValue)
+                {
+                    return (TaskControllerMS.Move.ReviewNotFinished, null, null);
+                }
+            }
+
             // f01-workflow.md Revision R2, D11: holder-only progression -
             // Todo->InProgress and InProgress->Review may only be performed
             // by the task's current assignee, no role bypass. No assignee at
@@ -300,7 +324,7 @@ namespace TaskFlow.BusinessLogic.Services
                 var activeCount = await CountActiveInProgress(targetAssignee!.Id, task.Id);
                 if (activeCount >= _maxInProgressPerAssignee)
                 {
-                    var message = string.Format(TaskControllerMS.Templates.CapacityReached, DisplayNameOrUserName(targetAssignee), _maxInProgressPerAssignee);
+                    var message = string.Format(TaskControllerMS.Templates.CapacityReached, PersonNameHelper.Label(targetAssignee.DisplayName, targetAssignee.UserName), _maxInProgressPerAssignee);
                     return (TaskControllerMS.Move.CapacityReached, null, message);
                 }
 
@@ -317,11 +341,13 @@ namespace TaskFlow.BusinessLogic.Services
                 task.IsOverdue = TaskOverdueRule.IsOverdue(task.DueDate, TaskWorkflowStatus.Done, today);
             }
 
-            // ADR 0009 / f11 R4: Review->InProgress (send back) clears the
-            // reviewer; Review->Done keeps it (records the approver).
+            // ADR 0010 / f11 Amendment A1 R4: Review->InProgress (send back)
+            // clears both the reviewer and the finished timestamp; Review->
+            // Done keeps both (they record who approved and when).
             if (fromStatus == TaskWorkflowStatus.Review && task.Status == TaskWorkflowStatus.InProgress)
             {
                 task.ReviewerId = null;
+                task.ReviewCompletedAt = null;
             }
 
             task.Version = Guid.NewGuid();
@@ -440,10 +466,11 @@ namespace TaskFlow.BusinessLogic.Services
             task.CompletedAt = null;
             task.IsOverdue = TaskOverdueRule.IsOverdue(task.DueDate, task.Status, today);
 
-            // ADR 0009 / f11 R4: Done->Review (reopen) clears the reviewer -
-            // no history row for the clear itself, deterministic from this
-            // Reopened entry (R4).
+            // ADR 0010 / f11 Amendment A1 R4: Done->Review (reopen) clears
+            // both the reviewer and the finished timestamp - no history row
+            // for the clear itself, deterministic from this Reopened entry.
             task.ReviewerId = null;
+            task.ReviewCompletedAt = null;
 
             task.Version = Guid.NewGuid();
 
@@ -761,7 +788,7 @@ namespace TaskFlow.BusinessLogic.Services
                 var activeCount = await CountActiveInProgress(targetAssignee!.Id, task.Id);
                 if (activeCount >= _maxInProgressPerAssignee)
                 {
-                    var message = string.Format(TaskControllerMS.Templates.CapacityReached, DisplayNameOrUserName(targetAssignee), _maxInProgressPerAssignee);
+                    var message = string.Format(TaskControllerMS.Templates.CapacityReached, PersonNameHelper.Label(targetAssignee.DisplayName, targetAssignee.UserName), _maxInProgressPerAssignee);
                     return (TaskControllerMS.Assign.CapacityReached, null, message);
                 }
 
@@ -901,52 +928,148 @@ namespace TaskFlow.BusinessLogic.Services
             return (string.Empty, BuildDetail(task, assigneeUserName, reviewerUserName, actorUserId, callerPermissions));
         }
 
-        // ADR 0009 / f11 R3: validation order NotFound -> Conflict ->
-        // NotInReview -> NoReviewer -> NotPermitted -> ReasonRequired (AC12, AC13.3-4).
-        public async Task<(string ErrorCode, TaskDetailResDto? Task)> ReleaseReview(long id, TaskReleaseReviewReqDto requestDto, long actorUserId, string[] callerPermissions)
+        // ADR 0010 / f11 Amendment A1 R1a: validation order NotFound ->
+        // Conflict -> NotInReview -> NoReviewer -> NotReviewer ->
+        // AlreadyFinished (AC34-AC35).
+        public async Task<(string ErrorCode, TaskDetailResDto? Task)> FinishReview(long id, TaskFinishReviewReqDto requestDto, long actorUserId, string[] callerPermissions)
         {
             var query = await unitOfWork.GetRepository<TaskItem>().QueryCondition(i => i.Id == id, disableTracking: false);
             var task = query.FirstOrDefault();
 
             if (task == null)
             {
-                return (TaskControllerMS.ReleaseReview.NotFound, null);
+                return (TaskControllerMS.FinishReview.NotFound, null);
             }
 
             if (task.Version != requestDto.Version)
             {
-                return (TaskControllerMS.ReleaseReview.Conflict, null);
+                return (TaskControllerMS.FinishReview.Conflict, null);
             }
 
             if (task.Status != TaskWorkflowStatus.Review)
             {
-                return (TaskControllerMS.ReleaseReview.NotInReview, null);
+                return (TaskControllerMS.FinishReview.NotInReview, null);
             }
 
             if (!task.ReviewerId.HasValue)
             {
-                return (TaskControllerMS.ReleaseReview.NoReviewer, null);
+                return (TaskControllerMS.FinishReview.NoReviewer, null);
             }
 
-            var releasingOwnReview = task.ReviewerId.Value == actorUserId;
-            if (!releasingOwnReview && !callerPermissions.Contains(Permissions.Tasks.AssignAnyone))
+            if (task.ReviewerId.Value != actorUserId)
             {
-                return (TaskControllerMS.ReleaseReview.NotPermitted, null);
+                return (TaskControllerMS.FinishReview.NotReviewer, null);
             }
 
-            if (!releasingOwnReview && string.IsNullOrWhiteSpace(requestDto.Reason))
+            if (task.ReviewCompletedAt.HasValue)
             {
-                return (TaskControllerMS.ReleaseReview.ReasonRequired, null);
+                return (TaskControllerMS.FinishReview.AlreadyFinished, null);
             }
 
-            var oldReviewerId = task.ReviewerId.Value;
-            task.ReviewerId = null;
+            task.ReviewCompletedAt = DateTimeHelper.GetDtOffset();
             task.Version = Guid.NewGuid();
 
             var history = new TaskHistory
             {
                 TaskId = task.Id,
-                Event = TaskHistoryEvent.ReviewReleased,
+                Event = TaskHistoryEvent.ReviewCompleted,
+                ActorUserId = actorUserId,
+                ToValue = actorUserId.ToString(),
+            };
+            await unitOfWork.GetRepository<TaskHistory>().Add(history);
+
+            // ADR 0010 / f11 Amendment A1 R14: ReviewCompleted, to the holder.
+            if (task.AssigneeId.HasValue && await ShouldNotify(task.AssigneeId.Value, actorUserId))
+            {
+                var notification = new TaskNotification
+                {
+                    RecipientUserId = task.AssigneeId.Value,
+                    TaskId = task.Id,
+                    Event = TaskNotificationEvent.ReviewCompleted,
+                    ActorUserId = actorUserId,
+                };
+                await unitOfWork.GetRepository<TaskNotification>().Add(notification);
+            }
+
+            try
+            {
+                await unitOfWork.SaveChanges();
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                return (TaskControllerMS.FinishReview.Conflict, null);
+            }
+            catch (Exception ex) when (IsDeadlock(ex))
+            {
+                logger.LogWarning(ex, "Finish review of task {Id} hit a MySQL deadlock (1213); treated as Task.FinishReview.Conflict", id);
+                return (TaskControllerMS.FinishReview.Conflict, null);
+            }
+
+            var assigneeUserName = await ResolveUserName(task.AssigneeId);
+            var reviewerUserName = await ResolveUserName(task.ReviewerId);
+
+            return (string.Empty, BuildDetail(task, assigneeUserName, reviewerUserName, actorUserId, callerPermissions));
+        }
+
+        // ADR 0010 / f11 Amendment A1 R3: validation order NotFound ->
+        // Conflict -> NotInReview -> NoReviewer -> NotPermitted ->
+        // AlreadyFinished -> ReasonRequired (AC38). Renamed from
+        // ReleaseReview.
+        public async Task<(string ErrorCode, TaskDetailResDto? Task)> StepOffReview(long id, TaskStepOffReviewReqDto requestDto, long actorUserId, string[] callerPermissions)
+        {
+            var query = await unitOfWork.GetRepository<TaskItem>().QueryCondition(i => i.Id == id, disableTracking: false);
+            var task = query.FirstOrDefault();
+
+            if (task == null)
+            {
+                return (TaskControllerMS.StepOffReview.NotFound, null);
+            }
+
+            if (task.Version != requestDto.Version)
+            {
+                return (TaskControllerMS.StepOffReview.Conflict, null);
+            }
+
+            if (task.Status != TaskWorkflowStatus.Review)
+            {
+                return (TaskControllerMS.StepOffReview.NotInReview, null);
+            }
+
+            if (!task.ReviewerId.HasValue)
+            {
+                return (TaskControllerMS.StepOffReview.NoReviewer, null);
+            }
+
+            var steppingOffOwnReview = task.ReviewerId.Value == actorUserId;
+            if (!steppingOffOwnReview && !callerPermissions.Contains(Permissions.Tasks.AssignAnyone))
+            {
+                return (TaskControllerMS.StepOffReview.NotPermitted, null);
+            }
+
+            // ADR 0010 / f11 Amendment A1 decision 3: once a review is
+            // finished, the reviewer may no longer step off their own review
+            // (use Send back) - a Manager/Admin still may, finished or not
+            // (revokes the approval), so this check only fires for the
+            // reviewer themselves.
+            if (steppingOffOwnReview && task.ReviewCompletedAt.HasValue)
+            {
+                return (TaskControllerMS.StepOffReview.AlreadyFinished, null);
+            }
+
+            if (!steppingOffOwnReview && string.IsNullOrWhiteSpace(requestDto.Reason))
+            {
+                return (TaskControllerMS.StepOffReview.ReasonRequired, null);
+            }
+
+            var oldReviewerId = task.ReviewerId.Value;
+            task.ReviewerId = null;
+            task.ReviewCompletedAt = null;
+            task.Version = Guid.NewGuid();
+
+            var history = new TaskHistory
+            {
+                TaskId = task.Id,
+                Event = TaskHistoryEvent.ReviewSteppedOff,
                 ActorUserId = actorUserId,
                 FromValue = oldReviewerId.ToString(),
                 Reason = requestDto.Reason,
@@ -960,17 +1083,17 @@ namespace TaskFlow.BusinessLogic.Services
             }
             catch (DbUpdateConcurrencyException)
             {
-                return (TaskControllerMS.ReleaseReview.Conflict, null);
+                return (TaskControllerMS.StepOffReview.Conflict, null);
             }
             catch (Exception ex) when (IsDeadlock(ex))
             {
-                logger.LogWarning(ex, "Release review of task {Id} hit a MySQL deadlock (1213); treated as Task.ReleaseReview.Conflict", id);
-                return (TaskControllerMS.ReleaseReview.Conflict, null);
+                logger.LogWarning(ex, "Step off review of task {Id} hit a MySQL deadlock (1213); treated as Task.StepOffReview.Conflict", id);
+                return (TaskControllerMS.StepOffReview.Conflict, null);
             }
 
             var assigneeUserName = await ResolveUserName(task.AssigneeId);
 
-            // R3: just released, always null here - no lookup needed.
+            // R3: just stepped off, always null here - no lookup needed.
             return (string.Empty, BuildDetail(task, assigneeUserName, null, actorUserId, callerPermissions));
         }
 
@@ -1224,8 +1347,10 @@ namespace TaskFlow.BusinessLogic.Services
                 AssigneeUserName = task.AssigneeId.HasValue && userNames.TryGetValue(task.AssigneeId.Value, out var name) ? name : null,
                 ReviewerId = task.ReviewerId,
                 ReviewerUserName = task.ReviewerId.HasValue && reviewerNames.TryGetValue(task.ReviewerId.Value, out var reviewerName) ? reviewerName : null,
+                ReviewCompletedAt = task.ReviewCompletedAt,
                 CanTakeReview = CanTakeReview(task, actorUserId, callerPermissions),
-                CanReleaseReview = CanReleaseReview(task, actorUserId, callerPermissions),
+                CanFinishReview = CanFinishReview(task, actorUserId, callerPermissions),
+                CanStepOffReview = CanStepOffReview(task, actorUserId, callerPermissions),
                 DueDate = task.DueDate,
                 IsOverdue = task.IsOverdue,
                 CompletedAt = task.CompletedAt,
@@ -1322,7 +1447,7 @@ namespace TaskFlow.BusinessLogic.Services
         private static List<AllowedTransitionResDto> BuildAllowedTransitions(TaskItem task, long actorUserId, string[] callerPermissions)
         {
             return [.. TaskTransitions
-                .AllowedFor(task.Status, task.AssigneeId, actorUserId, callerPermissions, task.ReviewerId)
+                .AllowedFor(task.Status, task.AssigneeId, actorUserId, callerPermissions, task.ReviewerId, task.ReviewCompletedAt.HasValue)
                 .Select(result => new AllowedTransitionResDto
                 {
                     Status = result.Edge.To.ToString(),
@@ -1378,16 +1503,35 @@ namespace TaskFlow.BusinessLogic.Services
             return callerPermissions.Contains(Permissions.Tasks.ReviewTasks);
         }
 
-        // f11 "Shapes": Review, reviewer set, caller is that reviewer or
-        // holds AssignAnyone (R3, AC12).
-        private static bool CanReleaseReview(TaskItem task, long actorUserId, string[] callerPermissions)
+        // ADR 0010 / f11 Amendment A1 "Shapes": Review, caller is the
+        // reviewer, not finished yet, caller holds ReviewTasks.
+        private static bool CanFinishReview(TaskItem task, long actorUserId, string[] callerPermissions)
+        {
+            if (task.Status != TaskWorkflowStatus.Review || task.ReviewerId != actorUserId || task.ReviewCompletedAt.HasValue)
+            {
+                return false;
+            }
+
+            return callerPermissions.Contains(Permissions.Tasks.ReviewTasks);
+        }
+
+        // ADR 0010 / f11 Amendment A1 "Shapes": Review, reviewer set, and
+        // either (caller is that reviewer and not finished) or (caller is
+        // someone else with AssignAnyone - may step a reviewer off even a
+        // finished review, decision 3). Renamed from CanReleaseReview.
+        private static bool CanStepOffReview(TaskItem task, long actorUserId, string[] callerPermissions)
         {
             if (task.Status != TaskWorkflowStatus.Review || !task.ReviewerId.HasValue)
             {
                 return false;
             }
 
-            return task.ReviewerId.Value == actorUserId || callerPermissions.Contains(Permissions.Tasks.AssignAnyone);
+            if (task.ReviewerId.Value == actorUserId)
+            {
+                return !task.ReviewCompletedAt.HasValue;
+            }
+
+            return callerPermissions.Contains(Permissions.Tasks.AssignAnyone);
         }
 
         // ADR 0009 / f11 R14: shared by every write path that raises a
@@ -1437,14 +1581,6 @@ namespace TaskFlow.BusinessLogic.Services
             return DateTimeHelper.GetDtOffset().ToDateInZone(_timeZone);
         }
 
-        // User-facing messages name people by DisplayName, falling back to
-        // UserName when it is unset or blank - a changed display name must
-        // not leave a stale username in a dialog the user already saw once.
-        private static string DisplayNameOrUserName(User user)
-        {
-            return string.IsNullOrWhiteSpace(user.DisplayName) ? user.UserName : user.DisplayName;
-        }
-
         private static TaskDetailResDto BuildDetail(TaskItem task, string? assigneeUserName, string? reviewerUserName, long actorUserId, string[] callerPermissions)
         {
             return new TaskDetailResDto
@@ -1458,8 +1594,10 @@ namespace TaskFlow.BusinessLogic.Services
                 AssigneeUserName = assigneeUserName,
                 ReviewerId = task.ReviewerId,
                 ReviewerUserName = reviewerUserName,
+                ReviewCompletedAt = task.ReviewCompletedAt,
                 CanTakeReview = CanTakeReview(task, actorUserId, callerPermissions),
-                CanReleaseReview = CanReleaseReview(task, actorUserId, callerPermissions),
+                CanFinishReview = CanFinishReview(task, actorUserId, callerPermissions),
+                CanStepOffReview = CanStepOffReview(task, actorUserId, callerPermissions),
                 DueDate = task.DueDate,
                 IsOverdue = task.IsOverdue,
                 CompletedAt = task.CompletedAt,

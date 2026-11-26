@@ -1,6 +1,6 @@
 namespace TaskFlow.BusinessLogic.Dtos.Tasks
 {
-    public class TaskReleaseReviewReqDto
+    public class TaskStepOffReviewReqDto
     {
         public Guid? Version { get; set; }
 

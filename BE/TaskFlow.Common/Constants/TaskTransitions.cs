@@ -32,7 +32,12 @@ namespace TaskFlow.Common.Constants
         // ADR 0009 / f11 R2: leaving Review (both edges) is owned by the
         // task's reviewer; no role override, unlike ActorMustBeAssignee's
         // takeover path.
-        bool ActorMustBeReviewer = false);
+        bool ActorMustBeReviewer = false,
+        // ADR 0010 / f11 Amendment A1 decision 2: Review->Done now belongs
+        // to the holder once the review is finished - this edge carries
+        // both ActorMustBeAssignee (the holder-only check below) and this
+        // flag (the finished-review check), not ActorMustBeReviewer.
+        bool RequiresReviewCompleted = false);
 
     public static class TaskTransitions
     {
@@ -47,8 +52,11 @@ namespace TaskFlow.Common.Constants
                 ActorMustNotBeAssignee: false, RequiresAssignee: true, ConsumesCapacity: true, RequiresReason: false, ActorMustBeAssignee: true),
             new(TaskWorkflowStatus.InProgress, TaskWorkflowStatus.Review, Permissions.Tasks.MoveTasks, MoveOperation,
                 ActorMustNotBeAssignee: false, RequiresAssignee: false, ConsumesCapacity: false, RequiresReason: false, ActorMustBeAssignee: true),
+            // ADR 0010 / f11 Amendment A1 decision 2: the holder marks Done
+            // once the review is finished - no longer ActorMustNotBeAssignee.
+            // The reviewer cannot mark Done, and no role overrides this.
             new(TaskWorkflowStatus.Review, TaskWorkflowStatus.Done, Permissions.Tasks.MoveTasks, MoveOperation,
-                ActorMustNotBeAssignee: true, RequiresAssignee: false, ConsumesCapacity: false, RequiresReason: false, ActorMustBeReviewer: true),
+                ActorMustNotBeAssignee: false, RequiresAssignee: false, ConsumesCapacity: false, RequiresReason: false, ActorMustBeAssignee: true, RequiresReviewCompleted: true),
             new(TaskWorkflowStatus.Review, TaskWorkflowStatus.InProgress, Permissions.Tasks.MoveTasks, MoveOperation,
                 ActorMustNotBeAssignee: true, RequiresAssignee: true, ConsumesCapacity: true, RequiresReason: false, ActorMustBeReviewer: true),
         ];
@@ -83,7 +91,11 @@ namespace TaskFlow.Common.Constants
             long? assigneeId,
             long actorUserId,
             string[] permissions,
-            long? reviewerId = null)
+            long? reviewerId = null,
+            // ADR 0010 / f11 Amendment A1: whether the task's review has
+            // been finished (ReviewCompletedAt.HasValue) - gates a
+            // RequiresReviewCompleted edge below.
+            bool reviewCompleted = false)
         {
             foreach (var edge in Moves.Concat(Reopens))
             {
@@ -106,6 +118,16 @@ namespace TaskFlow.Common.Constants
                 // offered only to the task's current reviewer - no takeover,
                 // no role override (unlike ActorMustBeAssignee below).
                 if (edge.ActorMustBeReviewer && reviewerId != actorUserId)
+                {
+                    continue;
+                }
+
+                // ADR 0010 / f11 Amendment A1: a RequiresReviewCompleted edge
+                // is skipped unless a reviewer is set and that reviewer has
+                // finished - the ActorMustBeAssignee branch below then
+                // restricts it to the holder (no takeover: From != Todo for
+                // this edge, so requiresTakeover never applies to it).
+                if (edge.RequiresReviewCompleted && !(reviewerId != null && reviewCompleted))
                 {
                     continue;
                 }

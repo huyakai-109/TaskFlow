@@ -17,9 +17,15 @@ namespace TaskFlow.Api.Models.Responses.Tasks
         // ADR 0009 / f11 "Shapes": same AssigneeRes shape as the assignee.
         public AssigneeRes? Reviewer { get; set; }
 
+        // ADR 0010 / f11 Amendment A1.
+        public DateTimeOffset? ReviewCompletedAt { get; set; }
+
         public bool CanTakeReview { get; set; }
 
-        public bool CanReleaseReview { get; set; }
+        public bool CanFinishReview { get; set; }
+
+        // Renamed from CanReleaseReview.
+        public bool CanStepOffReview { get; set; }
 
         public DateOnly? DueDate { get; set; }
 
