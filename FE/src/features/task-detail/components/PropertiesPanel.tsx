@@ -115,11 +115,20 @@ export function PropertiesPanel({
   // every role — the picker is never opened for those statuses rather than
   // opened and then refused (`docs/design/SPEC.md` §10 point 17).
   const assignmentLocked = task.status === 'Review' || task.status === 'Done'
+  // Mock copy (`docs/design/mocks/f11-ui-mock.html`): "Locked while in Review"
+  // reads naturally with "in" before Review, but "Locked while in Done" does
+  // not — so only Review gets the "in" prefix.
+  const lockedWhileLabel = task.status === 'Review' ? 'in Review' : STATUS_LABELS[task.status]
 
   return (
     <aside
       aria-label="Properties"
-      className="flex min-w-[260px] max-w-[300px] flex-[1_1_300px] flex-col gap-[var(--space-1)] rounded-xl border border-border bg-side-panel p-[var(--space-5)]"
+      // Approved mock (`docs/design/mocks/f11-ui-mock.html`): rows are edge-to-
+      // edge inside one card, separated by a hairline (`[&>*+*]:border-t`)
+      // instead of a gap between them; conditional error/hint `<p>` rows pick
+      // up the same hairline as a harmless side effect of using one selector
+      // for "every row after the first" rather than naming each row.
+      className="flex min-w-[340px] max-w-[360px] flex-[1_1_360px] flex-col rounded-xl border border-border bg-side-panel p-[var(--space-5)] [&>*+*]:border-t [&>*+*]:border-border/60"
     >
       <PropertyRow label="Status">{STATUS_LABELS[task.status]}</PropertyRow>
 
@@ -166,14 +175,22 @@ export function PropertiesPanel({
             className="shrink-0"
           />
         )}
+        {/*
+         * R3 (2026-11-26): no `flex-1` here — a `flex-1` name used to stretch
+         * to fill the row's full remaining width, which shoved anything
+         * after it (the lock icon, the Reviewer row's status word) to the
+         * row's far right edge instead of right after the text. `min-w-0`
+         * alone lets the name size to its own content and still shrink
+         * (ellipsis) if the row runs out of room.
+         */}
         {assignmentLocked ? (
-          <span className="min-w-0 flex-1 truncate" title={assigneeDisplayName ?? 'Unassigned'}>
+          <span className="min-w-0 truncate" title={assigneeDisplayName ?? 'Unassigned'}>
             {assigneeDisplayName ?? 'Unassigned'}
           </span>
         ) : (
           <button
             type="button"
-            className={clsx(linkButtonClass, 'min-w-0 flex-1 truncate text-left')}
+            className={clsx(linkButtonClass, 'min-w-0 truncate text-left')}
             disabled={isAssigneePending}
             onClick={onOpenAssigneePicker}
             title={assigneeDisplayName ?? 'Unassigned'}
@@ -184,8 +201,8 @@ export function PropertiesPanel({
         {assignmentLocked && (
           <span
             role="img"
-            aria-label={`Locked while ${STATUS_LABELS[task.status]}`}
-            title={`Locked while ${STATUS_LABELS[task.status]}`}
+            aria-label={`Locked while ${lockedWhileLabel}`}
+            title={`Locked while ${lockedWhileLabel}`}
             className="inline-flex shrink-0 text-text-muted"
           >
             <LockIcon />
@@ -223,12 +240,16 @@ export function PropertiesPanel({
               size={20}
             />
             {task.reviewer !== null ? (
-              <span className="min-w-0 flex-1 truncate" title={reviewerDisplayName ?? task.reviewer.userName}>
+              // R3 bug fix: this name no longer carries `flex-1` — see the
+              // Assignee row's comment above for why. Without it, the status
+              // word below sits right after the name instead of being pushed
+              // to the row's far right edge.
+              <span className="min-w-0 truncate" title={reviewerDisplayName ?? task.reviewer.userName}>
                 {reviewerDisplayName}
                 {reviewerDeactivated && <span className="text-text-muted"> (deactivated)</span>}
               </span>
             ) : (
-              <span className="min-w-0 flex-1 truncate text-[length:var(--font-size-xs)] font-medium text-warning">
+              <span className="min-w-0 truncate text-[length:var(--font-size-xs)] font-medium text-warning">
                 Needs a reviewer
               </span>
             )}
@@ -239,7 +260,7 @@ export function PropertiesPanel({
                   task.reviewCompletedAt !== null ? 'text-success' : 'text-warning',
                 )}
               >
-                {task.reviewCompletedAt !== null ? 'reviewed' : 'in review'}
+                {task.reviewCompletedAt !== null ? '· reviewed' : '· in review'}
               </span>
             )}
           </>
@@ -285,8 +306,33 @@ export function PropertiesPanel({
       )}
 
       <PropertyRow label="Created">
-        {formatInstant(task.createdAt)}
-        {createdByName !== null && ` by ${createdByName}`}
+        {/*
+         * R3 (2026-11-26): the three "people rows" (Assignee, Reviewer,
+         * Created) now share one shape — `[avatar 20] name` then trailing
+         * info — so Created gets the creator's avatar it never had before.
+         * The date goes after the name on the same line, separated by the
+         * same " · " the Reviewer row already uses between its name and
+         * status word, rather than a second trailing slot: one separator
+         * convention for "name plus trailing info" across every people row,
+         * not two.
+         */}
+        {createdByUser !== null && (
+          <Avatar
+            userId={createdByUser.id}
+            name={createdByName ?? createdByUser.userName}
+            avatarUrl={createdByUser.avatarUrl}
+            size={20}
+            className="shrink-0"
+          />
+        )}
+        {createdByName !== null && (
+          <span className="min-w-0 truncate" title={createdByName}>
+            {createdByName}
+          </span>
+        )}
+        <span className="shrink-0 text-[length:var(--font-size-xs)] text-text-muted">
+          {createdByName !== null ? `· ${formatInstant(task.createdAt)}` : formatInstant(task.createdAt)}
+        </span>
       </PropertyRow>
       <PropertyRow label="Updated">{formatInstant(task.updatedAt)}</PropertyRow>
     </aside>

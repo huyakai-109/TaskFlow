@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -157,6 +157,45 @@ describe('MyTasksPage — row actions sharing a label render identically (no fir
   })
 })
 
+/**
+ * Approved mock (`docs/design/mocks/f11-ui-mock.html`) bug fix — the row's
+ * actions must be a grid sibling of the title/meta block, never nested
+ * inside the same element or line (that was the "title squeezed to one
+ * letter, buttons overlapping it" bug this pass fixes).
+ */
+describe('MyTasksPage — row structure: actions are a sibling of the title block, not nested in it', () => {
+  it('renders the title link and the action button as siblings inside the row', () => {
+    useAuthSession.mockReturnValue({ userId: 1 })
+    useUsersQuery.mockReturnValue({ data: [{ id: 1, userName: 'member1', displayName: 'Member One', role: 'Member', avatarUrl: null, isActive: true }] })
+    useMoveTaskMutation.mockReturnValue({ mutate: vi.fn() })
+    useTakeReviewMutation.mockReturnValue({ mutate: vi.fn(), isPending: false, variables: undefined })
+    useFinishReviewMutation.mockReturnValue({ mutate: vi.fn(), isPending: false, variables: undefined })
+    useStepOffReviewMutation.mockReturnValue({ mutate: vi.fn(), isPending: false, variables: undefined })
+    useReviewQueueListQuery.mockReturnValue({ isPending: false, isError: false, data: { result: [], pagination: null } })
+    useMyReviewsQuery.mockReturnValue({ isPending: false, isError: false, data: { result: [], pagination: null } })
+    useBoardQuery.mockReturnValue({ isPending: false, isError: false, isSuccess: true, data: emptyBoard([inProgressTask(1)]) })
+
+    render(
+      <MemoryRouter>
+        <MyTasksPage />
+      </MemoryRouter>,
+    )
+
+    const titleLink = screen.getByRole('link', { name: /Task 1/ })
+    const actionButton = screen.getByRole('button', { name: 'Submit for review' })
+    const row = actionButton.closest('.grid') as HTMLElement
+    expect(row).not.toBeNull()
+
+    // The actions cell is its own direct child of the row grid, a sibling
+    // of the title's cell — not an ancestor/descendant of it, and not the
+    // same element.
+    const actionsCell = actionButton.parentElement
+    expect(actionsCell?.parentElement).toBe(row)
+    expect(actionsCell?.contains(titleLink)).toBe(false)
+    expect(titleLink.closest('.grid')).toBe(row)
+  })
+})
+
 /** f11 SPEC §12.3 — "Ready for you to review" and "Your reviews" are fed by the new server-paged queries, not a board-cache filter. */
 describe('MyTasksPage — review sections fed from the new f11 queries', () => {
   function setUpBaseMocks() {
@@ -214,7 +253,7 @@ describe('MyTasksPage — review sections fed from the new f11 queries', () => {
     expect(screen.getByText('You’re not reviewing anything.')).not.toBeNull()
   })
 
-  it('"Your reviews" offers Finish review + Step off review (A1) for an unfinished row', () => {
+  it('"Your reviews" offers Finish review (primary) + an overflow menu with Send back and Step off (approved mock) for an unfinished row', () => {
     setUpBaseMocks()
     useTakeReviewMutation.mockReturnValue({ mutate: vi.fn(), isPending: false, variables: undefined })
     const finishMutate = vi.fn()
@@ -233,6 +272,7 @@ describe('MyTasksPage — review sections fed from the new f11 queries', () => {
             canTakeReview: false,
             canFinishReview: true,
             canStepOffReview: true,
+            allowedTransitions: [{ status: 'InProgress', operation: 'Move', requiresReason: false, requiresTakeover: false }],
           }),
         ],
         pagination: null,
@@ -248,13 +288,21 @@ describe('MyTasksPage — review sections fed from the new f11 queries', () => {
     screen.getByRole('button', { name: 'Finish review' }).click()
     expect(finishMutate).toHaveBeenCalledWith({ taskId: 20, version: 'v1' })
 
-    screen.getByRole('button', { name: 'Step off review' }).click()
+    // Send back/Step off are not their own row buttons any more — both live
+    // behind the row's "More actions" menu (approved mock).
+    expect(screen.queryByRole('button', { name: 'Step off review' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }))
+    expect(screen.getByRole('menuitem', { name: 'Send back for rework' })).not.toBeNull()
+
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Step off review' }))
     expect(stepOffMutate).toHaveBeenCalledWith({ taskId: 20, version: 'v1' })
   })
 
-  it('"Your reviews" shows the finished chip + Send back only once the review is finished (A1)', () => {
+  it('"Your reviews" shows the finished chip + the overflow menu with Send back only (no Step off, ADR 0010) once the review is finished (A1)', () => {
     setUpBaseMocks()
     useTakeReviewMutation.mockReturnValue({ mutate: vi.fn(), isPending: false, variables: undefined })
+    const moveMutate = vi.fn()
+    useMoveTaskMutation.mockReturnValue({ mutate: moveMutate })
     useFinishReviewMutation.mockReturnValue({ mutate: vi.fn(), isPending: false, variables: undefined })
     useStepOffReviewMutation.mockReturnValue({ mutate: vi.fn(), isPending: false, variables: undefined })
     useReviewQueueListQuery.mockReturnValue({ isPending: false, isError: false, data: { result: [], pagination: null } })
@@ -284,10 +332,66 @@ describe('MyTasksPage — review sections fed from the new f11 queries', () => {
       </MemoryRouter>,
     )
 
-    expect(screen.getByText('You finished this — waiting for member2')).not.toBeNull()
-    expect(screen.getByRole('button', { name: 'Send back for rework' })).not.toBeNull()
+    expect(screen.getByText('Finished · waiting for member2')).not.toBeNull()
     expect(screen.queryByRole('button', { name: 'Finish review' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Step off review' })).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }))
+    const items = screen.getAllByRole('menuitem')
+    expect(items).toHaveLength(1)
+    expect(items[0].textContent).toBe('Send back for rework')
+
+    fireEvent.click(items[0])
+    expect(moveMutate).toHaveBeenCalledWith({ taskId: 21, toStatus: 'InProgress', version: 'v1', taskTitle: 'Review 21' })
+  })
+
+  it('the "⋯" overflow menu is keyboard-operable: Enter opens it, arrow keys move focus, Esc closes and returns focus to the trigger', () => {
+    setUpBaseMocks()
+    useTakeReviewMutation.mockReturnValue({ mutate: vi.fn(), isPending: false, variables: undefined })
+    useFinishReviewMutation.mockReturnValue({ mutate: vi.fn(), isPending: false, variables: undefined })
+    useStepOffReviewMutation.mockReturnValue({ mutate: vi.fn(), isPending: false, variables: undefined })
+    useReviewQueueListQuery.mockReturnValue({ isPending: false, isError: false, data: { result: [], pagination: null } })
+    useMyReviewsQuery.mockReturnValue({
+      isPending: false,
+      isError: false,
+      data: {
+        result: [
+          reviewTask(22, {
+            reviewer: { id: 1, userName: 'member1' },
+            reviewCompletedAt: null,
+            canTakeReview: false,
+            canFinishReview: true,
+            canStepOffReview: true,
+            allowedTransitions: [{ status: 'InProgress', operation: 'Move', requiresReason: false, requiresTakeover: false }],
+          }),
+        ],
+        pagination: null,
+      },
+    })
+
+    render(
+      <MemoryRouter>
+        <MyTasksPage />
+      </MemoryRouter>,
+    )
+
+    // A real `<button>` already activates on Enter/Space on its own (native
+    // behaviour, nothing this component adds) — `fireEvent.click` here
+    // stands in for that; the menu's own keyboard contract (arrow-key roving
+    // focus, Esc closes and returns focus) is what this test actually
+    // exercises, through the same `document` keydown listener the
+    // component itself attaches (`OverflowMenu.tsx`).
+    const trigger = screen.getByRole('button', { name: 'More actions' })
+    fireEvent.click(trigger)
+
+    const sendBack = screen.getByRole('menuitem', { name: 'Send back for rework' })
+    expect(document.activeElement).toBe(sendBack)
+
+    fireEvent.keyDown(document, { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Step off review' }))
+
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('menuitem')).toBeNull()
+    expect(document.activeElement).toBe(trigger)
   })
 })
 

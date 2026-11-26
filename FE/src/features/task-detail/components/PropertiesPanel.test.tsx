@@ -63,17 +63,22 @@ function renderPanel(task_: TaskDetail, usersData: Array<{ id: number; userName:
   )
 }
 
-describe('PropertiesPanel — "Created by" shows the roster display name (bug fix 2026-11-22)', () => {
-  it('renders the display name when the creator has one', () => {
+describe('PropertiesPanel — Created row shows the roster display name and an avatar (bug fix 2026-11-22, revised mock pass)', () => {
+  it('renders the display name, then the date prefixed with "· ", with an avatar', () => {
     renderPanel(task(), [{ id: 7, userName: 'member1', displayName: 'Lan', role: 'Member', avatarUrl: null, isActive: true }])
 
-    expect(screen.getByText(/by Lan/)).not.toBeNull()
+    expect(screen.getByText('Lan')).not.toBeNull()
+    expect(screen.getByText('· Nov 1, 2026')).not.toBeNull()
+    const labelNode = screen.getByText('Created')
+    const row = labelNode.parentElement as HTMLElement
+    expect(row.querySelector('img, [aria-hidden="true"]')).not.toBeNull()
   })
 
   it('falls back to userName when the creator has no display name', () => {
     renderPanel(task(), [{ id: 7, userName: 'member1', displayName: null, role: 'Member', avatarUrl: null, isActive: true }])
 
-    expect(screen.getByText(/by member1/)).not.toBeNull()
+    expect(screen.getByText('member1')).not.toBeNull()
+    expect(screen.getByText('· Nov 1, 2026')).not.toBeNull()
   })
 })
 
@@ -138,7 +143,7 @@ describe('PropertiesPanel — Assignee/Reviewer rows are single-line (R3, SPEC �
       [{ id: 2, userName: 'member2', displayName: 'Lan', role: 'Member', avatarUrl: null, isActive: true }],
     )
 
-    expect(screen.getByRole('img', { name: 'Locked while Review' })).not.toBeNull()
+    expect(screen.getByRole('img', { name: 'Locked while in Review' })).not.toBeNull()
     expect(screen.getByText('Lan')).not.toBeNull()
   })
 
@@ -184,9 +189,14 @@ describe('PropertiesPanel — Reviewer row states (A1/R3, SPEC §12.1)', () => {
       [{ id: 2, userName: 'member2', displayName: 'Lan', role: 'Member', avatarUrl: null, isActive: true }],
     )
 
-    expect(screen.getByText('Lan')).not.toBeNull()
-    expect(screen.getByText('in review')).not.toBeNull()
+    const name = screen.getByText('Lan')
+    const statusWord = screen.getByText('· in review')
+    expect(statusWord).not.toBeNull()
     expect(screen.getByRole('img', { name: 'In review by Lan' })).not.toBeNull()
+    // R3 bug fix: the status word is the name's very next sibling — it sits
+    // right after the name, not pushed to the row's far right edge by a
+    // `flex-1` name that used to stretch to fill the row.
+    expect(name.nextElementSibling).toBe(statusWord)
   })
 
   it('shows the reviewer name + "reviewed" (success) once the review is finished', () => {
@@ -196,7 +206,7 @@ describe('PropertiesPanel — Reviewer row states (A1/R3, SPEC §12.1)', () => {
     )
 
     expect(screen.getByText('Lan')).not.toBeNull()
-    expect(screen.getByText('reviewed')).not.toBeNull()
+    expect(screen.getByText('· reviewed')).not.toBeNull()
     expect(screen.getByRole('img', { name: 'Review finished by Lan' })).not.toBeNull()
   })
 
