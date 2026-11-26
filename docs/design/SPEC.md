@@ -332,10 +332,13 @@ Contract: [docs/features/f11-review-and-time-log.md](../features/f11-review-and-
 **Amendment A1 (2026-11-26, ADR 0010):** Finish review / Mark Done / Step off review. **One primary per surface:** precedence Take review > Finish review > Mark Done > the forward move; every other move is `secondary`; Step off is `ghost`. A surface may have no primary. `⌘↵` binds to the surface's primary, if any.
 
 ### 12.1 Task detail
-- **Properties panel — Reviewer row** under Assignee: avatar 20 + `userLabel`; "(deactivated)" muted suffix when `isActive:false`; `—` when null. Chip beside the name (text + icon, never colour alone):
-  - Review, no reviewer: **"Needs reviewer"** (`warning-surface`/`warning`, clock icon). Was "Needs a reviewer"; unified with the board.
-  - reviewer set, `reviewCompletedAt` null: **"In review by {name}"** (`column` bg / `text`, eye icon).
-  - `reviewCompletedAt` set: **"Reviewed by {name}"** (`success-surface` bg / `success` text / `success` 1px border, check icon).
+- **Properties panel — Assignee/Reviewer rows (R3, 2026-11-26):** every row is one line, never wrapped — the panel's generic row layout stopped wrapping its value column; only a row's own text truncates (ellipsis + `title`), the avatar and name never reflow onto separate lines.
+  - **Assignee**: avatar 20 + name, one line. Locked (Review/Done): name stays plain text (not the picker button) plus a small lock icon after it, `aria-label`/`title` "Locked while {status}" — no inline "— locked while …" text anymore.
+  - **Reviewer** under Assignee: reuses the board card's avatar-ring indicator (`ReviewerAvatar`, now in `shared/components/`, size 20 to match the Assignee avatar) instead of a filled text chip, followed by the name and a short status word — never colour alone (ring style + badge shape + the word all carry the state):
+    - Review, no reviewer: empty dashed-ring slot + **"Needs a reviewer"** (`warning`). (Was the "Needs reviewer" chip text.)
+    - reviewer set, `reviewCompletedAt` null: warning ring + name + **"in review"** (`warning`).
+    - `reviewCompletedAt` set: success ring + name + **"reviewed"** (`success`).
+    - "(deactivated)" muted suffix stays, next to the name. `—` when the task is outside Review (unchanged).
 - **Workflow card actions** (server flags only):
   - `canTakeReview` → **Take review** (`primary`, `⌘↵`). Helper: "You'll be the only one who can finish or send it back."
   - Reviewer, not finished (`canFinishReview`) → **Finish review** (`primary`, `⌘↵`), helper "{holder} will be told they can mark it Done." · **Send back for rework** (`secondary`, from `allowedTransitions` InProgress) · **Step off review** (`ghost`, no dialog, no reason).

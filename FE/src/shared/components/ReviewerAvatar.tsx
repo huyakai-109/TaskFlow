@@ -1,7 +1,7 @@
 import clsx from 'clsx'
 import type { KeyboardEvent } from 'react'
 
-import { Avatar } from '../../../shared/components/Avatar'
+import { Avatar } from './Avatar'
 
 /** Corner badge icon for the "in review" state — reused from the old chip design. */
 function EyeIcon() {
@@ -44,15 +44,17 @@ interface ReviewerAvatarProps {
   reviewer: ReviewerAvatarUser | null
   /** A1 — `reviewCompletedAt !== null`. Ignored when `reviewer` is `null`. */
   isCompleted: boolean
-  /** Matches the assignee avatar elsewhere on the board card (18px) — kept a prop, not hardcoded, same reasoning as `Avatar`'s own `size`. */
+  /** Default matches the assignee avatar on the board card (18px); the task-detail Properties panel passes 20 to match its own Assignee avatar — kept a prop, not hardcoded, same reasoning as `Avatar`'s own `size`. */
   size?: number
 }
 
 /**
- * Board card's reviewer indicator (f11 SPEC §12.2, revised 2026-11-26 —
- * replaces the earlier text-chip design, which read as too wordy and, at
- * 1440px, collided with the card's corner badge). Three states, same avatar
- * slot, nothing reflows:
+ * Reviewer indicator — avatar ring + corner badge. Introduced for the board
+ * card (f11 SPEC §12.2, revised 2026-11-26 — replaces the earlier text-chip
+ * design, which read as too wordy and, at 1440px, collided with the card's
+ * corner badge); moved to `shared/` 2026-11-26 for its second consumer, the
+ * task-detail Properties panel (SPEC §12.1). Three states, same avatar slot,
+ * nothing reflows:
  *
  *  - no reviewer       → empty dashed-ring slot, eye-off corner badge
  *  - reviewer, pending → reviewer's avatar, solid warning ring, eye corner badge

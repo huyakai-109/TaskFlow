@@ -1,8 +1,10 @@
+import clsx from 'clsx'
 import type { ReactNode } from 'react'
 
 import type { TaskDetail, TaskPriority } from '../../../api/types'
 import { Avatar } from '../../../shared/components/Avatar'
 import { PriorityIcon } from '../../../shared/components/PriorityIcon'
+import { ReviewerAvatar } from '../../../shared/components/ReviewerAvatar'
 import { useHasPermission } from '../../../shared/hooks/useHasPermission'
 import { useUsersQuery } from '../../../shared/hooks/useUsersQuery'
 import { STATUS_LABELS } from '../../../shared/lib/statusLabels'
@@ -14,32 +16,12 @@ function formatInstant(value: string): string {
   return dateTimeFormatter.format(new Date(value))
 }
 
-/** Text + icon, never colour alone (`frontend.md` §8) — the "Needs reviewer" chip. */
-function WarningIcon() {
+/** Assignee row's "locked while {status}" hint — icon, not text, keeps the row one line (R3). */
+function LockIcon() {
   return (
     <svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M8 1.5 1 14h14L8 1.5Z" />
-      <path d="M8 6.5v3.2" />
-      <circle cx="8" cy="12" r="0.2" fill="currentColor" stroke="none" />
-    </svg>
-  )
-}
-
-/** "In review by {name}" chip's icon (A1) — same eye shape as the board card's reviewer badge. */
-function EyeIcon() {
-  return (
-    <svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M1 8s2.8-5 7-5 7 5 7 5-2.8 5-7 5-7-5-7-5Z" />
-      <circle cx="8" cy="8" r="1.6" />
-    </svg>
-  )
-}
-
-/** "Reviewed by {name}" chip's icon (A1) — `--color-success-surface`/`--color-success`, never colour alone. */
-function CheckIcon() {
-  return (
-    <svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16">
-      <path d="m3.5 8.2 3 3 6-6.2" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+      <rect x="3" y="7" width="10" height="7" rx="1.5" />
+      <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" />
     </svg>
   )
 }
@@ -68,7 +50,14 @@ function PropertyRow({ label, htmlFor, children }: PropertyRowProps) {
           {label}
         </label>
       )}
-      <span className="flex flex-wrap items-center gap-[var(--space-2)] text-[length:var(--font-size-base)]">
+      {/*
+       * R3 (2026-11-26): one line per row, never wrapped — `flex-wrap` here
+       * used to be the direct cause of the Assignee/Reviewer rows breaking
+       * onto several lines next to an avatar sitting alone on its own line.
+       * Only the row's own text may truncate (each row's content decides
+       * where); the row itself never grows past one line of height.
+       */}
+      <span className="flex min-w-0 items-center gap-[var(--space-2)] text-[length:var(--font-size-base)]">
         {children}
       </span>
     </div>
@@ -169,54 +158,91 @@ export function PropertiesPanel({
 
       <PropertyRow label="Assignee">
         {task.assignee !== null && (
-          <Avatar userId={task.assignee.id} name={assigneeDisplayName ?? task.assignee.userName} avatarUrl={assigneeRoster?.avatarUrl ?? null} size={20} />
+          <Avatar
+            userId={task.assignee.id}
+            name={assigneeDisplayName ?? task.assignee.userName}
+            avatarUrl={assigneeRoster?.avatarUrl ?? null}
+            size={20}
+            className="shrink-0"
+          />
         )}
         {assignmentLocked ? (
-          <span className={pendingClass}>
-            {assigneeDisplayName ?? 'Unassigned'} — locked while {STATUS_LABELS[task.status]}
+          <span className="min-w-0 flex-1 truncate" title={assigneeDisplayName ?? 'Unassigned'}>
+            {assigneeDisplayName ?? 'Unassigned'}
           </span>
         ) : (
-          <button type="button" className={linkButtonClass} disabled={isAssigneePending} onClick={onOpenAssigneePicker}>
+          <button
+            type="button"
+            className={clsx(linkButtonClass, 'min-w-0 flex-1 truncate text-left')}
+            disabled={isAssigneePending}
+            onClick={onOpenAssigneePicker}
+            title={assigneeDisplayName ?? 'Unassigned'}
+          >
             {assigneeDisplayName ?? 'Unassigned'}
           </button>
         )}
+        {assignmentLocked && (
+          <span
+            role="img"
+            aria-label={`Locked while ${STATUS_LABELS[task.status]}`}
+            title={`Locked while ${STATUS_LABELS[task.status]}`}
+            className="inline-flex shrink-0 text-text-muted"
+          >
+            <LockIcon />
+          </span>
+        )}
         {isAssigneePending && (
-          <span role="status" className={pendingClass}>
+          <span role="status" className={clsx(pendingClass, 'shrink-0')}>
             Saving…
           </span>
         )}
       </PropertyRow>
 
       <PropertyRow label="Reviewer">
-        {task.reviewer !== null && (
-          <Avatar userId={task.reviewer.id} name={reviewerDisplayName ?? task.reviewer.userName} avatarUrl={reviewerRoster?.avatarUrl ?? null} size={20} />
-        )}
         {/*
-         * Three states (A1, `docs/design/SPEC.md` §12.1 "Properties panel —
-         * Reviewer row"): no reviewer → "Needs reviewer" (warning); a
-         * reviewer who hasn't finished → "In review by {name}" (column);
-         * `reviewCompletedAt` set → "Reviewed by {name}" (success). Text +
-         * icon always, never colour alone (`frontend.md` §8).
+         * R3 (2026-11-26, SPEC §12.1): reuses the board card's avatar-ring
+         * indicator instead of a filled text chip — one line, state carried
+         * by ring style + badge shape + the status word, never colour alone
+         * (`frontend.md` §8). `—` outside Review keeps the previous, pre-A1
+         * reading for a task that was never sent for review.
          */}
-        {task.reviewer !== null ? (
-          task.reviewCompletedAt !== null ? (
-            <span className="inline-flex items-center gap-[var(--space-1)] rounded-sm border border-success bg-success-surface px-[var(--space-2)] py-[2px] text-[length:var(--font-size-xs)] font-medium text-success">
-              <CheckIcon />
-              Reviewed by {reviewerDisplayName}
-              {reviewerDeactivated && <span> (deactivated)</span>}
-            </span>
-          ) : (
-            <span className="inline-flex items-center gap-[var(--space-1)] rounded-sm border border-transparent bg-column px-[var(--space-2)] py-[2px] text-[length:var(--font-size-xs)] font-medium text-text">
-              <EyeIcon />
-              In review by {reviewerDisplayName}
-              {reviewerDeactivated && <span className={pendingClass}> (deactivated)</span>}
-            </span>
-          )
-        ) : task.status === 'Review' ? (
-          <span className="inline-flex items-center gap-[var(--space-1)] rounded-sm border border-transparent bg-warning-surface px-[var(--space-2)] py-[2px] text-[length:var(--font-size-xs)] font-medium text-warning">
-            <WarningIcon />
-            Needs reviewer
-          </span>
+        {task.status === 'Review' ? (
+          <>
+            <ReviewerAvatar
+              reviewer={
+                task.reviewer === null
+                  ? null
+                  : {
+                      id: task.reviewer.id,
+                      name: reviewerDisplayName ?? task.reviewer.userName,
+                      avatarUrl: reviewerRoster?.avatarUrl ?? null,
+                      isDeactivated: reviewerDeactivated === true,
+                    }
+              }
+              isCompleted={task.reviewCompletedAt !== null}
+              size={20}
+            />
+            {task.reviewer !== null ? (
+              <span className="min-w-0 flex-1 truncate" title={reviewerDisplayName ?? task.reviewer.userName}>
+                {reviewerDisplayName}
+                {reviewerDeactivated && <span className="text-text-muted"> (deactivated)</span>}
+              </span>
+            ) : (
+              <span className="min-w-0 flex-1 truncate text-[length:var(--font-size-xs)] font-medium text-warning">
+                Needs a reviewer
+              </span>
+            )}
+            {task.reviewer !== null && (
+              <span
+                className={clsx(
+                  'shrink-0 text-[length:var(--font-size-xs)] font-medium',
+                  task.reviewCompletedAt !== null ? 'text-success' : 'text-warning',
+                )}
+              >
+                {task.reviewCompletedAt !== null ? 'reviewed' : 'in review'}
+              </span>
+            )}
+          </>
         ) : (
           <span className={pendingClass}>—</span>
         )}

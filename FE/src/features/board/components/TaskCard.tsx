@@ -10,9 +10,8 @@ import { chipBase, DueChip, OverdueChip } from '../../../shared/components/DueDa
 import { PriorityIcon } from '../../../shared/components/PriorityIcon'
 import { useUsersQuery } from '../../../shared/hooks/useUsersQuery'
 import { dueDateFormatter } from '../../../shared/lib/dueDate'
+import { ReviewerAvatar } from '../../../shared/components/ReviewerAvatar'
 import { userLabel } from '../../../shared/lib/userLabel'
-
-import { ReviewerAvatar } from './ReviewerAvatar'
 
 function LockIcon() {
   return (

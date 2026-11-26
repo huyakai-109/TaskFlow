@@ -44,114 +44,169 @@ function task(): TaskDetail {
 
 const noop = () => {}
 
+function renderPanel(task_: TaskDetail, usersData: Array<{ id: number; userName: string; displayName: string | null; role: string; avatarUrl: string | null; isActive: boolean }> = []) {
+  setSession([])
+  useUsersQuery.mockReturnValue({ data: usersData })
+
+  return render(
+    <PropertiesPanel
+      task={task_}
+      onEditPriority={noop}
+      isPriorityPending={false}
+      priorityError={null}
+      onEditDueDate={noop}
+      isDueDatePending={false}
+      dueDateError={null}
+      onOpenAssigneePicker={noop}
+      isAssigneePending={false}
+    />,
+  )
+}
+
 describe('PropertiesPanel — "Created by" shows the roster display name (bug fix 2026-11-22)', () => {
   it('renders the display name when the creator has one', () => {
-    setSession([])
-    useUsersQuery.mockReturnValue({
-      data: [{ id: 7, userName: 'member1', displayName: 'Lan', role: 'Member', avatarUrl: null, isActive: true }],
-    })
-
-    render(
-      <PropertiesPanel
-        task={task()}
-        onEditPriority={noop}
-        isPriorityPending={false}
-        priorityError={null}
-        onEditDueDate={noop}
-        isDueDatePending={false}
-        dueDateError={null}
-        onOpenAssigneePicker={noop}
-        isAssigneePending={false}
-      />,
-    )
+    renderPanel(task(), [{ id: 7, userName: 'member1', displayName: 'Lan', role: 'Member', avatarUrl: null, isActive: true }])
 
     expect(screen.getByText(/by Lan/)).not.toBeNull()
   })
 
   it('falls back to userName when the creator has no display name', () => {
-    setSession([])
-    useUsersQuery.mockReturnValue({
-      data: [{ id: 7, userName: 'member1', displayName: null, role: 'Member', avatarUrl: null, isActive: true }],
-    })
-
-    render(
-      <PropertiesPanel
-        task={task()}
-        onEditPriority={noop}
-        isPriorityPending={false}
-        priorityError={null}
-        onEditDueDate={noop}
-        isDueDatePending={false}
-        dueDateError={null}
-        onOpenAssigneePicker={noop}
-        isAssigneePending={false}
-      />,
-    )
+    renderPanel(task(), [{ id: 7, userName: 'member1', displayName: null, role: 'Member', avatarUrl: null, isActive: true }])
 
     expect(screen.getByText(/by member1/)).not.toBeNull()
   })
 })
 
-/** AC51 (A1) — the three Reviewer chip states, text + icon, deactivated suffix. */
-describe('PropertiesPanel — Reviewer row chip (A1, SPEC §12.1)', () => {
-  function renderPanel(overrides: Partial<TaskDetail>) {
-    setSession([])
-    useUsersQuery.mockReturnValue({
-      data: [{ id: 2, userName: 'member2', displayName: 'Lan', role: 'Member', avatarUrl: null, isActive: true }],
-    })
-
-    render(
-      <PropertiesPanel
-        task={{ ...task(), status: 'Review', ...overrides }}
-        onEditPriority={noop}
-        isPriorityPending={false}
-        priorityError={null}
-        onEditDueDate={noop}
-        isDueDatePending={false}
-        dueDateError={null}
-        onOpenAssigneePicker={noop}
-        isAssigneePending={false}
-      />,
-    )
+/** R3 (2026-11-26, SPEC §12.1): Assignee/Reviewer rows are single-line, avatar + name as siblings. */
+describe('PropertiesPanel — Assignee/Reviewer rows are single-line (R3, SPEC §12.1)', () => {
+  function rowValueContainer(label: string) {
+    const labelNode = screen.getByText(label)
+    return labelNode.parentElement?.querySelector(':scope > span:last-child') as HTMLElement
   }
 
-  it('shows "Needs reviewer" (not "Needs a reviewer") when there is no reviewer', () => {
-    renderPanel({ reviewer: null, reviewCompletedAt: null })
+  it('the Assignee row value container is a non-wrapping flex row with avatar and name as siblings', () => {
+    renderPanel(
+      { ...task(), assignee: { id: 2, userName: 'member2' } },
+      [{ id: 2, userName: 'member2', displayName: 'Nguyen Thi Minh Chau', role: 'Member', avatarUrl: null, isActive: true }],
+    )
 
-    expect(screen.getByText('Needs reviewer')).not.toBeNull()
+    const container = rowValueContainer('Assignee')
+    expect(container.className).toMatch(/\bflex\b/)
+    expect(container.className).not.toMatch(/flex-wrap/)
+
+    const avatar = container.querySelector('img, [aria-hidden="true"]')
+    const name = screen.getByRole('button', { name: /Nguyen Thi Minh Chau/ })
+    expect(avatar).not.toBeNull()
+    expect(avatar?.parentElement).toBe(container)
+    expect(name.parentElement).toBe(container)
   })
 
-  it('shows "In review by {name}" when a reviewer has not finished', () => {
-    renderPanel({ reviewer: { id: 2, userName: 'member2' }, reviewCompletedAt: null })
+  it('the Reviewer row value container is a non-wrapping flex row with avatar and name as siblings', () => {
+    renderPanel(
+      { ...task(), status: 'Review', reviewer: { id: 2, userName: 'member2' }, reviewCompletedAt: null },
+      [{ id: 2, userName: 'member2', displayName: 'Nguyen Thi Minh Chau', role: 'Member', avatarUrl: null, isActive: true }],
+    )
 
-    expect(screen.getByText(/In review by Lan/)).not.toBeNull()
+    const container = rowValueContainer('Reviewer')
+    expect(container.className).toMatch(/\bflex\b/)
+    expect(container.className).not.toMatch(/flex-wrap/)
+
+    const avatar = screen.getByRole('img', { name: /In review by Nguyen Thi Minh Chau/ })
+    const name = screen.getByText('Nguyen Thi Minh Chau')
+    expect(avatar.parentElement).toBe(container)
+    expect(name.parentElement).toBe(container)
   })
 
-  it('shows "Reviewed by {name}" (success style) once the review is finished', () => {
-    renderPanel({ reviewer: { id: 2, userName: 'member2' }, reviewCompletedAt: '2026-11-26T03:12:00Z' })
+  it('no filled chip background remains on the Reviewer row (the ring+badge avatar\'s own tiny corner badge is not this chip)', () => {
+    const { container } = renderPanel(
+      { ...task(), status: 'Review', reviewer: { id: 2, userName: 'member2' }, reviewCompletedAt: '2026-11-26T03:12:00Z' },
+      [{ id: 2, userName: 'member2', displayName: 'Lan', role: 'Member', avatarUrl: null, isActive: true }],
+    )
 
-    expect(screen.getByText(/Reviewed by Lan/)).not.toBeNull()
+    // The old chip was a `rounded-sm ... px-[var(--space-2)] py-[2px]` filled
+    // span; that signature is gone. (`ReviewerAvatar`'s own corner badge also
+    // uses a surface background, but it's a different, pre-existing shape —
+    // `rounded-pill`, size 11px — not this row's old chip.)
+    expect(container.querySelector('.rounded-sm.bg-success-surface')).toBeNull()
+    expect(container.querySelector('.rounded-sm.bg-warning-surface')).toBeNull()
+    expect(container.querySelector('.rounded-sm.bg-column')).toBeNull()
   })
 
-  it('adds the "(deactivated)" suffix for a deactivated reviewer, finished or not', () => {
-    useUsersQuery.mockReturnValue({
-      data: [{ id: 2, userName: 'member2', displayName: 'Lan', role: 'Member', avatarUrl: null, isActive: false }],
-    })
-    setSession([])
-    render(
-      <PropertiesPanel
-        task={{ ...task(), status: 'Review', reviewer: { id: 2, userName: 'member2' }, reviewCompletedAt: null }}
-        onEditPriority={noop}
-        isPriorityPending={false}
-        priorityError={null}
-        onEditDueDate={noop}
-        isDueDatePending={false}
-        dueDateError={null}
-        onOpenAssigneePicker={noop}
-        isAssigneePending={false}
-      />,
+  it('the Assignee lock hint has an accessible name while the row stays one line', () => {
+    renderPanel(
+      { ...task(), status: 'Review', assignee: { id: 2, userName: 'member2' } },
+      [{ id: 2, userName: 'member2', displayName: 'Lan', role: 'Member', avatarUrl: null, isActive: true }],
+    )
+
+    expect(screen.getByRole('img', { name: 'Locked while Review' })).not.toBeNull()
+    expect(screen.getByText('Lan')).not.toBeNull()
+  })
+
+  it('a long assignee name is truncated visually but kept in full as the accessible/title text', () => {
+    renderPanel(
+      { ...task(), assignee: { id: 2, userName: 'member2' } },
+      [{ id: 2, userName: 'member2', displayName: 'Nguyen Thi Minh Chau', role: 'Member', avatarUrl: null, isActive: true }],
+    )
+
+    const name = screen.getByRole('button', { name: /Nguyen Thi Minh Chau/ })
+    expect(name.className).toMatch(/truncate/)
+    expect(name.getAttribute('title')).toBe('Nguyen Thi Minh Chau')
+    expect(name.textContent).toBe('Nguyen Thi Minh Chau')
+  })
+
+  it('a long reviewer name is truncated visually but kept in full as the title text', () => {
+    renderPanel(
+      { ...task(), status: 'Review', reviewer: { id: 2, userName: 'member2' }, reviewCompletedAt: null },
+      [{ id: 2, userName: 'member2', displayName: 'Nguyen Thi Minh Chau', role: 'Member', avatarUrl: null, isActive: true }],
+    )
+
+    const name = screen.getByText('Nguyen Thi Minh Chau')
+    expect(name.className).toMatch(/truncate/)
+    expect(name.getAttribute('title')).toBe('Nguyen Thi Minh Chau')
+  })
+})
+
+/** AC51 (A1, revised R3) — the three Reviewer states, status word + avatar-ring state, never a filled chip. */
+describe('PropertiesPanel — Reviewer row states (A1/R3, SPEC §12.1)', () => {
+  it('shows "Needs a reviewer" (warning) and the empty dashed-ring avatar slot when there is no reviewer', () => {
+    const { container } = renderPanel({ ...task(), status: 'Review', reviewer: null, reviewCompletedAt: null })
+
+    // "Needs a reviewer" appears twice by design: the visible status word and
+    // the avatar's own tooltip (shown on hover/focus) carry the same text.
+    expect(screen.getAllByText('Needs a reviewer')).toHaveLength(2)
+    expect(screen.getByRole('img', { name: 'Needs a reviewer' })).not.toBeNull()
+    expect(container.querySelector('.outline-dashed')).not.toBeNull()
+  })
+
+  it('shows the reviewer name + "in review" (warning) when a reviewer has not finished', () => {
+    renderPanel(
+      { ...task(), status: 'Review', reviewer: { id: 2, userName: 'member2' }, reviewCompletedAt: null },
+      [{ id: 2, userName: 'member2', displayName: 'Lan', role: 'Member', avatarUrl: null, isActive: true }],
+    )
+
+    expect(screen.getByText('Lan')).not.toBeNull()
+    expect(screen.getByText('in review')).not.toBeNull()
+    expect(screen.getByRole('img', { name: 'In review by Lan' })).not.toBeNull()
+  })
+
+  it('shows the reviewer name + "reviewed" (success) once the review is finished', () => {
+    renderPanel(
+      { ...task(), status: 'Review', reviewer: { id: 2, userName: 'member2' }, reviewCompletedAt: '2026-11-26T03:12:00Z' },
+      [{ id: 2, userName: 'member2', displayName: 'Lan', role: 'Member', avatarUrl: null, isActive: true }],
+    )
+
+    expect(screen.getByText('Lan')).not.toBeNull()
+    expect(screen.getByText('reviewed')).not.toBeNull()
+    expect(screen.getByRole('img', { name: 'Review finished by Lan' })).not.toBeNull()
+  })
+
+  it('adds the "(deactivated)" suffix next to a deactivated reviewer\'s name, finished or not', () => {
+    renderPanel(
+      { ...task(), status: 'Review', reviewer: { id: 2, userName: 'member2' }, reviewCompletedAt: null },
+      [{ id: 2, userName: 'member2', displayName: 'Lan', role: 'Member', avatarUrl: null, isActive: false }],
     )
 
     expect(screen.getByText('(deactivated)')).not.toBeNull()
+    expect(screen.getByRole('img', { name: 'In review by Lan (deactivated)' })).not.toBeNull()
   })
 })

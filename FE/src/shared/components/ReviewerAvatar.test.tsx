@@ -5,7 +5,7 @@ import { ReviewerAvatar } from './ReviewerAvatar'
 
 const { useAvatarUrl } = vi.hoisted(() => ({ useAvatarUrl: vi.fn() }))
 
-vi.mock('../../../shared/hooks/useAvatarUrl', () => ({ useAvatarUrl }))
+vi.mock('../hooks/useAvatarUrl', () => ({ useAvatarUrl }))
 
 afterEach(() => {
   cleanup()
