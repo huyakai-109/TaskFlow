@@ -103,3 +103,52 @@ Start only after the user accepts Gate 1 (Gate 2 reads `ReviewTaken` history row
 
 ### Gate 2 hand-off
 Same shape as Gate 1. The frontend Part B lands in the same PR.
+
+---
+
+## GATE 1b — Amendment A1: Finish review, holder marks Done, Step off review, history names (f11 A1: R1a, R2–R7a, ACs 34–48 + A1 revisions; ADR 0010)
+
+Start only after the user signs off ADR 0010 and the f11 Amendment A1. Same branch, same rules as Gate 1. Gate 1 + 1b ship in **one** PR with frontend Parts A + A2.
+
+### Common
+- `TaskTransition`: add `bool RequiresReviewCompleted = false`. Review→Done becomes `ActorMustNotBeAssignee: false, ActorMustBeAssignee: true, RequiresReviewCompleted: true` (drop `ActorMustBeReviewer` on it). Review→InProgress is unchanged (`ActorMustNotBeAssignee`, `ActorMustBeReviewer`).
+- `AllowedFor(..., long? reviewerId = null, bool reviewCompleted = false)`: skip a `RequiresReviewCompleted` edge unless `reviewerId != null && reviewCompleted`. The existing `ActorMustBeAssignee` branch then restricts it to the holder (no takeover: From ≠ Todo). Update every caller (grep `AllowedFor(`).
+- `TaskHistoryEvent`: rename `ReviewReleased` → `ReviewSteppedOff` (**int 10 unchanged**); add `ReviewCompleted = 14`. `TaskNotificationEvent.ReviewCompleted = 5`.
+- `TaskControllerMS`: add `Move.ReviewNotFinished`; add the `FinishReview` group; rename the `ReleaseReview` group to `StepOffReview` (`"Task.StepOffReview.*"`) and add `AlreadyFinished`. Groups and orders as in f11 "Error codes".
+- `TaskHistoryMessages.Build`: add `reviewerName` and rename `isSelfRelease` → `isSelfStepOff`. Stop passing the reviewer through `fromAssigneeName`. Add `ReviewCompleted` → `{actor} finished the review`. `ReviewSteppedOff` texts are exactly as in f11 "History event shapes". Unresolved reviewer → "an unknown user". `DisplayAssignee`/"Unassigned" stays assignee-only.
+- Person label helper: extract `TaskService.DisplayNameOrUserName` into `BE/TaskFlow.Common/Helpers/PersonNameHelper.cs` as `public static string Label(string? displayName, string userName)` (trimmed non-blank DisplayName, else UserName). This is its second real use. `TaskService` calls it; `ReportService` is **not** touched (report its `?? ` inconsistency, don't fix it).
+
+### DataAccess
+- `TaskItem.ReviewCompletedAt` (`DateTimeOffset?`), configured like `CompletedAt` (`datetime(6)`), no index.
+- Generate **M1c `AddTaskReviewCompletedAt`** (`--context MyDbContext`). Do **not** edit M1a or M2. Expected `Up`: one `AddColumn<DateTimeOffset>("ReviewCompletedAt", "Tasks", "datetime(6)", nullable: true)`; `Down`: one `DropColumn`. Anything else in the diff (index, FK, other tables) → stop and report.
+- **STOP GATE (M1c).** Report the full `Up()`/`Down()`, the snapshot diff, and `dotnet ef migrations script AddReviewTasksPermission AddTaskReviewCompletedAt --context MyDbContext` output. Wait for the user's explicit approval before **anything** applies it: `dotnet test` (→ `mydb_test`) and running the API (→ `mydb`, `AutoMigration=true`) each count. Also ask the user whether local `mydb` already has M1a/M2 (the Gate 1 live check). Do not run the API to find out.
+
+### BusinessLogic — `TaskService`
+- **FinishReview(id, version, actor, permissions)**: NotFound → Conflict → NotInReview → NoReviewer → NotReviewer → AlreadyFinished. Then `ReviewCompletedAt = DateTimeHelper.GetDtOffset()`, bump `Version`, add history `ReviewCompleted` (From null, To actor id), add a `ReviewCompleted` notification to `AssigneeId` via `ShouldNotify`. One `SaveChanges()`, two-catch pattern → `FinishReview.Conflict` (`LogWarning(ex, …)` on 1213).
+- **StepOffReview** (rename of `ReleaseReview`): add `AlreadyFinished` (caller == reviewer ∧ finished) between NotPermitted and ReasonRequired. Clear `ReviewerId` **and** `ReviewCompletedAt`. History `ReviewSteppedOff`. Still no notification.
+- **Move**: after the `ActorMustBeReviewer` block and before the `ActorMustBeAssignee` block: `if (edge.RequiresReviewCompleted)` → `ReviewerId == null` → `Move.ReviewerRequired`; `ReviewCompletedAt == null` → `Move.ReviewNotFinished`. Send back clears both fields. Done keeps both.
+- **Reopen**: clear `ReviewCompletedAt` too.
+- **Flags**: `CanFinishReview`, `CanStepOffReview` (rename; new rule in f11 "Shapes"), `ReviewCompletedAt` on summary/detail/board DTOs; `BuildAllowedTransitions` passes `task.ReviewCompletedAt.HasValue`.
+- **GetList `reviewQueue`**: unchanged (`ReviewerId == null` already excludes finished tasks). Add no clause.
+
+### BusinessLogic — `TaskHistoryService` (Issue 2 + Issue 3)
+- Actor: select the actor's `UserName` and `DisplayName` in the existing join and set `ActorName = PersonNameHelper.Label(...)` in memory (do not rely on SQL translation of `IsNullOrWhiteSpace`).
+- One batched `Users` lookup (`IgnoreQueryFilters().AsNoTracking()`) over the ids parsed from: `AssigneeChanged` From/To, `ReviewTaken` To, `ReviewCompleted` To, `ReviewSteppedOff` From. Map id → label. No per-row query.
+- `ReviewSteppedOff`: `isSelfStepOff = ActorUserId.HasValue && long.TryParse(FromValue, out var r) && r == ActorUserId.Value`. Pass `reviewerName` = label of `r`, or null.
+- Assignee names use the same label (Issue 3, all events).
+
+### Api
+- `TasksController.FinishReview` — `PUT {id:long}/finish-review`, policy `ReviewTasks`, body `TaskFinishReviewReq { [Required] Guid Version }`, `ResultRes<TaskDetailRes>`. It sits beside `TakeReview`, between `Assign` and `Delete`.
+- Rename `ReleaseReview` → `StepOffReview` (`PUT {id:long}/step-off-review`, `TaskStepOffReviewReq`, DTO, mapper). `TaskSummaryRes`/`TaskDetailRes`: `ReviewCompletedAt`, `CanFinishReview`, `CanStepOffReview` (remove `CanReleaseReview`).
+
+### Tests
+- New `TasksReviewCompletionControllerTests` (`[Collection(DatabaseCollection.Name)]`): AC34–AC44, AC48. `TasksReviewConcurrencyTests`: AC46 C1–C5, 10 rounds each, with the hand-computed totals. Extend `NotificationsEventsControllerTests` for AC45 (`ActorUserId` NotNull and equal to the actor, read from the DB, for Assigned (assign + create), Reopened, ReviewTaken, ReviewCompleted). AC47: extend the F09 regression.
+- **History messages are asserted as exact strings** (`Assert.Equal("Huy Truong stepped Lan Tran off the review: wrong approval", entry.Message)`). `Contains`/`NotEmpty` is not acceptable: Gate 1 shipped the "released Unassigned's review:" bug because no test read the text.
+- Revise existing tests (old → new, with the f11 A1 rule, listed in your report). Expected at least:
+  - `TasksReviewControllerTests`: `Move_Refuses_ReviewToDone_WhenCallerIsNotTheReviewer_NoRoleOverride` (→ `ReviewNotFinished`); `Move_ReviewToDone_ByTheReviewer_Succeeds_KeepsReviewerId_SetsCompletedAt` (→ finish + holder Done; reviewer → `ActorNotAssignee`); `Reopen_AfterTakenAndApproved_…`; the three `ReleaseReview_*`; `DeactivatedReviewer_SixStepFlow_InOrder` (step 2 → `ReviewNotFinished`); `AllowedTransitions_FromReview_OnlyOfferDoneAndInProgress_ToTheReviewer` (→ [InProgress]; holder [Done] after finish); `TakeReview_And_ReleaseReview_Return401_WhenAnonymous`.
+  - Every other file that takes a review and then moves to Done: `TasksMoveControllerTests`, `TasksReopenControllerTests`, `TasksAssignControllerTests`, `TasksBoardOrderingControllerTests`, `TaskOverdueScanServiceTests`, `NotificationsEventsControllerTests` (grep `take-review`).
+  - Update shared helpers rather than each call site where a helper exists.
+- Verify: `dotnet build BE/TaskFlow.sln -c Debug`; `dotnet test BE/TaskFlow.Tests` **only after the M1c apply approval**. Report before/after counts.
+
+### Gate 1b hand-off
+Answer first, then: files changed; M1c `Up`/`Down` + snapshot diff; the apply approval you received; the list of revised tests (old → new, rule); AC → test map (AC34–AC48 + A1 revisions); verification block; not verified. Status **Ready for Review**. Do not start Gate 2.

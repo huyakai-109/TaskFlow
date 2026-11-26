@@ -44,3 +44,35 @@ You are `frontend-lead`. Contract: `docs/features/f11-review-and-time-log.md` (a
     - date `min`/`max` from `today`/`limits`/created date; note ≤ 500 with counter; request body sends integer `minutes` only.
   - Delete confirmation dialog (`danger`).
 - **Tests**: AC33 (unit). Dialog: `1h30` submits `minutes: 90`; each client message renders under the field; a server `DailyLimitExceeded` keeps the input; edit pre-fills `1h 30m`. Panel totals render `0m` for zero; disabled kind shows its reason.
+
+---
+
+## PART A2 — Amendment A1 (with backend Gate 1b; f11 A1, AC49–AC51 + A1 revisions; SPEC §12 A1)
+
+Start after the user signs off ADR 0010. Same branch and rules as Part A; ships in the same PR as Gate 1 + 1b.
+
+- **api**
+  - `types.ts`: `reviewCompletedAt: string | null`, `canFinishReview: boolean`, rename `canReleaseReview` → `canStepOffReview`; `NotificationEvent` + `'ReviewCompleted'`; history event `'ReviewSteppedOff'` (was `'ReviewReleased'`) + `'ReviewCompleted'`.
+  - `tasks.ts`: `finishReview(id, version)`; `releaseReview` → `stepOffReview(id, version, reason?)` on `PUT …/step-off-review`.
+  - `errorMessages.ts`: `Task.FinishReview.*`, `Task.StepOffReview.*` (replacing `Task.ReleaseReview.*`), `Task.Move.ReviewNotFinished`, new `ActorNotReviewer` copy; the Review→Done `ActorNotAssignee` copy is chosen at the call site (SPEC §12.1).
+- **shared/hooks**: `useFinishReviewMutation` (new; same invalidations as `useMoveTaskMutation` + history + notifications are server-side only); rename `useReleaseReviewMutation` → `useStepOffReviewMutation`.
+- **task-detail**
+  - `WorkflowStrip`: Finish review (`primary`) / Send back for rework (`secondary`) / Step off review (`ghost`) for the reviewer; Mark Done (`primary`) + "Reviewed by {name} — you can mark it Done" for the holder; the reviewer-finished line; "Step off review…" (`secondary`) for Manager/Admin.
+  - **Fix the two-primary bug** (`WorkflowStrip.tsx:117`, every move `primary`): exactly one primary per SPEC §12 A1 precedence, all other moves `secondary`; `⌘↵` (`TaskDetailPage` keydown) binds to that primary only.
+  - Rename `ReleaseReviewDialog` → `StepOffReviewDialog` (title "Step {name} off this review?", finished-state body, confirm "Step off review").
+  - `PropertiesPanel`: the three chips.
+- **board**: `TaskCard` — "In review by {name}" / "Reviewed by {name}" chips (icon-only < 170 px with `aria-label`); `CardMoveAction` label "Mark Done" for Review→Done.
+- **my-tasks**: "Your reviews" — Finish review (`secondary`) + Send back for rework + Step off review (plain `ghost` button, **no overflow menu**, as approved in Part A); finished rows show their chip + Send back only. "Your work in review" — third chip state + Mark Done (`secondary`).
+- **notifications**: move `notificationText` out of `NotificationBell.tsx` into `FE/src/features/notifications/utils/notificationText.ts` (component files export components only, keeps Fast Refresh and oxlint clean); move its tests to `notificationText.test.ts`; add the `ReviewCompleted` text (SPEC §12.4).
+- **styles**: add `--color-success-surface` (light + both dark blocks in `tokens.css`) and its `@theme inline` mapping in `global.css`, values from SPEC §12.7 — **only after the user approves the token (Q6)**; until then stop and ask.
+- **Copy**: no "Release", "Approve" or "Needs a reviewer" string remains in `FE/src` (grep in the report).
+- **Tests (Vitest)**:
+  - AC49: one-primary assertion for every flag combination in f11's per-actor table + Backlog/Todo/InProgress.
+  - AC50: `notificationText` for all five events + unknown, from the new utils file.
+  - AC51: chips (three states + deactivated) and Mark Done rendering from `allowedTransitions`.
+  - `StepOffReviewDialog`: required reason + server `validates`.
+  - My tasks: finished vs unfinished rows.
+- **Verify**: typecheck, lint (zero new oxlint warnings; the `notificationText` warning gone), build, test. Render task detail (reviewer unfinished / reviewer finished / holder finished / manager), board card and My tasks at 390/768/1440 in light and dark. Anything not rendered → `NOT VERIFIED`.
+
+### Part A2 hand-off
+Answer first; files changed; the one-primary matrix with test names; screenshots or render notes per width/theme; verification block; not verified. Status **Ready for Review**. Part B stays waiting for Gate 2.

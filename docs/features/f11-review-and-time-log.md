@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Source** | User decisions 2026-11-23 (Take review; manual Work/Review time; more bell events). |
-| **Status** | **Approved** 2026-11-25 (Gate A, with required edits applied). Nothing built, no migration generated. Delivery in two backend gates (see "Delivery gates"). |
-| **Decision record** | [ADR 0009](../adr/0009-review-ownership-and-time-logging.md) |
+| **Status** | **Approved** 2026-11-25 (Gate A, with required edits applied). **Amendment A1 proposed 2026-11-26** (Gate 1b: Finish review, holder marks Done, Step off review) — awaiting sign-off. Gate 1 built on `feature/r3-review-logtime` (not merged); Gate 1b not built; M1c not generated. |
+| **Decision record** | [ADR 0009](../adr/0009-review-ownership-and-time-logging.md), amended by [ADR 0010](../adr/0010-review-completion-and-holder-done.md) |
 | **Amends** | F01 D5 (reviewer now owns leaving Review) · SPEC §10.1, COMING-SOON C1, round-2 B13 (reviewer field now allowed) · F06 D5 + event catalogue (3 new stored events) · F04 event list (5 new events) · `CLAUDE.md` scope ("one in-app notification") — proposed diff in "Follow-up doc changes". |
 | **Depends on (all on main 060a8bd)** | F01 R2 holder-only Start/Submit (`ActorMustBeAssignee`) · Review/Done assignment lock (`Task.Assign.Locked`) · `AssignAnyone` · F02 cap via `Workflow:MaxInProgressPerAssignee` · `permissions[]` on login/refresh · F08 `DeactivatedAt` · `Workflow:TimeZone` · F09 Reports (read-only consumer). |
 
@@ -12,12 +12,20 @@
 
 **Review ownership**
 - **R1 Take review.** `PUT /tasks/{id}/take-review` with `version`. Allowed iff: task exists (not soft-deleted) → version matches → `Status == Review` → `ReviewerId == null` → caller ≠ `AssigneeId`. Caller needs `ReviewTasks` (policy, 403). Effect, one `SaveChanges()`: `ReviewerId = caller`, `Version` bumped, `TaskHistory ReviewTaken`, `TaskNotification ReviewTaken` to the holder (R14).
-- **R2 Leaving Review.** `Review→Done` and `Review→InProgress` additionally require `ReviewerId != null` (`Task.Move.ReviewerRequired`) and `caller == ReviewerId` (`Task.Move.ActorNotReviewer`). Checked after D5's `ActorIsAssignee` and before `AssigneeRequired`/capacity. Applies to every role; there is no force-Done.
-- **R3 Release review.** `PUT /tasks/{id}/release-review` with `version`, `reason?`. Allowed for the current reviewer (reason optional), or for a holder of `AssignAnyone` (Manager/Admin) with a non-blank reason (`Task.ReleaseReview.ReasonRequired`). Others → `Task.ReleaseReview.NotPermitted`. Only in `Review` with a reviewer set. Effect: `ReviewerId = null`, `Version` bumped, `TaskHistory ReviewReleased` (From = old reviewer id, Reason). No stored notification (Q6). The task re-enters the review queue automatically.
-- **R4 Clearing.** `Review→InProgress` (send back) clears `ReviewerId`; `Done→Review` (reopen) clears it; `InProgress→Review` (submit) leaves it null. `Review→Done` keeps it. No history row is written for these implicit clears: the rule is deterministic from `StatusChanged`/`Reopened`.
-- **R5 Invariants.** (a) `ReviewerId != null ⇒ Status ∈ {Review, Done}`. (b) In `Review`, `ReviewerId != AssigneeId` (holder cannot take, and assignment is locked in Review/Done). Holder changes therefore never meet a reviewer: they happen only in Backlog/Todo/InProgress, where `ReviewerId` is null.
-- **R6 Deactivated users.** Deactivation does not touch `ReviewerId` (f08 "nothing changes about the tasks"). A deactivated reviewer's task stays blocked until a Manager/Admin releases it (R3). Deactivated users cannot log in, so they can neither take nor be notified. A deactivated reviewer still renders by name, with `isActive:false` from `GET /users`.
-- **R7 Existing data.** No backfill. Review tasks at migration time have no reviewer and appear in the review queue. Done tasks have `reviewer: null`; the UI uses `lastTransition.actor` as "approved by".
+- **R1a Finish review (A1).** `PUT /tasks/{id}/finish-review` with `version`. Allowed iff: task exists → version matches → `Status == Review` → `ReviewerId != null` → caller == `ReviewerId` → `ReviewCompletedAt == null`. Caller needs `ReviewTasks` (policy, 403). Effect, one `SaveChanges()`: `ReviewCompletedAt = now (UTC)`, `Version` bumped, `TaskHistory ReviewCompleted` (From null, To reviewer id), `TaskNotification ReviewCompleted` to the holder (R14). Status stays Review.
+- **R2 Leaving Review (A1).** Declared in `TaskTransitions`, not in scattered checks:
+  - `Review→InProgress` (send back): `ActorMustNotBeAssignee`, `ActorMustBeReviewer`. Reviewer only, before or after Finish. Codes `ReviewerRequired` / `ActorNotReviewer`.
+  - `Review→Done` (mark Done): `ActorMustBeAssignee`, `RequiresReviewCompleted`; **no longer** `ActorMustNotBeAssignee`. Checks: `ReviewerId == null` → `Task.Move.ReviewerRequired`; `ReviewCompletedAt == null` → `Task.Move.ReviewNotFinished`; then the existing D11 block (`AssigneeRequired` / `ActorNotAssignee`). **The reviewer cannot mark Done**, and no role overrides this.
+  - Move check order: NotFound → Conflict → SameStatus → InvalidTransition → ActorIsAssignee → (ActorMustBeReviewer) ReviewerRequired → ActorNotReviewer → (RequiresReviewCompleted) ReviewerRequired → ReviewNotFinished → (ActorMustBeAssignee) AssigneeRequired → ActorNotAssignee → capacity.
+- **R3 Step off review (A1; was "Release review").** `PUT /tasks/{id}/step-off-review` with `version`, `reason?`. Check order: NotFound → Conflict → NotInReview → NoReviewer → NotPermitted (caller ≠ reviewer and lacks `AssignAnyone`) → AlreadyFinished (caller == reviewer and `ReviewCompletedAt != null`) → ReasonRequired (caller ≠ reviewer and blank reason). Effect: `ReviewerId = null`, `ReviewCompletedAt = null`, `Version` bumped, `TaskHistory ReviewSteppedOff` (int 10; From = old reviewer id, Reason). No stored notification (Q6). The task re-enters the queue. Manager/Admin stepping a reviewer off a **finished** review is allowed (it revokes the approval).
+- **R4 Clearing.** Send back (`Review→InProgress`) and reopen (`Done→Review`) clear **both** `ReviewerId` and `ReviewCompletedAt`. Submit (`InProgress→Review`) leaves both null. `Review→Done` keeps both (they record who approved and when). No history row is written for implicit clears.
+- **R5 Invariants.** (a) `ReviewerId != null ⇒ Status ∈ {Review, Done}`. (b) In `Review`, `ReviewerId != AssigneeId` (holder cannot take, and assignment is locked in Review/Done). Holder changes therefore never meet a reviewer: they happen only in Backlog/Todo/InProgress, where `ReviewerId` is null. (c) `ReviewCompletedAt != null ⇒ ReviewerId != null ∧ Status ∈ {Review, Done}`. Enforced in `TaskService`; no DB check constraint (ADR 0010).
+- **R6 Deactivated users.** A reviewer deactivated **before** Finish blocks the task until a Manager/Admin steps them off (reason required). A reviewer deactivated **after** Finish blocks nothing: the holder can still mark Done, and the chip shows "Reviewed by {name} (deactivated)". A holder deactivated at Finish time gets no notification (R14); Finish still succeeds. A holder deactivated after Finish → nobody can mark Done (open question Q1; default: the reviewer sends back and a Manager reassigns). Deactivated users cannot log in, so they can neither take nor be notified. A deactivated reviewer still renders by name, with `isActive:false` from `GET /users`.
+- **R7 Existing data (post-deploy, Gate 1+1b in one PR).**
+  - Pre-F11 Review tasks: reviewer null, finished null → "Needs reviewer", in the queue.
+  - Pre-F11 Done tasks: reviewer null → unchanged; "approved by" falls back to `lastTransition.actor`.
+  - Dev/test rows made by Gate 1 alone: Review with a reviewer set and finished null → "In review by {name}", and the reviewer must now Finish (they can no longer go straight to Done). Done with a reviewer set and finished null → unchanged; nothing reads finished on a Done task. No backfill.
+- **R7a Review time after Finish.** R9 is unchanged: the finished reviewer is still the current reviewer (and an "ever reviewer"), so Review time can be logged after Finish.
 
 **Time logging**
 - **R8 Entry.** `kind` ∈ {Work, Review}; `minutes` integer 1..960 — the API carries **integer minutes only**, in requests and responses; how the client turns typed text into minutes is R8a and never reaches the server. `workedOn` local date (zone `Workflow:TimeZone`), with `workedOn ≤ today` (`FutureDate`), `workedOn ≥ today − 30` (`TooOld`), and `workedOn ≥` the task's created local date (`BeforeTaskCreated`); `note` optional, ≤ 500.
@@ -47,8 +55,9 @@
 | Assigned | 2 | `TaskService.Assign` when the new assignee is non-null and ≠ the old one; `TaskService.Create` when `assigneeId` ≠ caller | new assignee | caller | — |
 | Reopened | 3 | `TaskService.Reopen` | holder (`AssigneeId`) | caller | `reason` |
 | ReviewTaken | 4 | `TaskService.TakeReview` | holder | new reviewer | — |
+| ReviewCompleted | 5 | `TaskService.FinishReview` | holder | reviewer | — |
 
-- **R15 ReviewRequested is derived, never stored.** Queue = `Status = Review ∧ ReviewerId IS NULL ∧ AssigneeId ≠ caller ∧ !IsDeleted`, empty when the caller lacks `ReviewTasks`. Fan-out 0, de-duplication by construction, auto-resolves on take, release (re-appears), leaving Review, and delete. **The badge counts unread stored notifications only** (Q4). The queue count is shown in the bell's pinned row.
+- **R15 ReviewRequested is derived, never stored.** Queue = `Status = Review ∧ ReviewerId IS NULL ∧ AssigneeId ≠ caller ∧ !IsDeleted`, empty when the caller lacks `ReviewTasks`. Fan-out 0, de-duplication by construction, auto-resolves on take, release (re-appears), leaving Review, and delete. **The badge counts unread stored notifications only** (Q4). The queue count is shown in the bell's pinned row. A finished review is never in the queue (its `ReviewerId` is set). Step off returns it to the queue as unfinished.
 - **R16 Delivery.** Polling, unchanged: `refetchInterval: 30_000` on the list and on the unread count. The queue count is polled at the same interval under `['board','review-queue']`, so every existing `['board']` invalidation refreshes it. No SignalR push (ADR 0005 C2 stays deferred).
 
 ## Permissions matrix
@@ -56,9 +65,11 @@
 | Action | Member | Manager | Admin | Notes |
 |---|---|---|---|---|
 | Take review (not holder) | ✓ | ✓ | ✓ | `ReviewTasks`; holder → `ActorIsAssignee` |
-| Approve (→Done) / send back | reviewer only | reviewer only | reviewer only | no override |
-| Release own review | ✓ | ✓ | ✓ | reason optional |
-| Release someone else's review | ✗ `NotPermitted` | ✓ reason required | ✓ reason required | `AssignAnyone` |
+| Finish review | reviewer only | reviewer only | reviewer only | `ReviewTasks` + caller = reviewer |
+| Send back for rework | reviewer only | reviewer only | reviewer only | before or after Finish |
+| Mark Done (Review→Done) | holder, after Finish | holder, after Finish | holder, after Finish | `MoveTasks`; reviewer ✗; no override |
+| Step off own review | ✓ before Finish; ✗ after (`AlreadyFinished`) | same | same | reason optional |
+| Step someone else off | ✗ `NotPermitted` | ✓ reason required (finished or not) | ✓ reason required | `AssignAnyone` |
 | See review queue | ✓ | ✓ | ✓ | `ReviewTasks` |
 | Log Work time | if ever holder | if ever holder | if ever holder | not in Backlog |
 | Log Review time | if ever reviewer | if ever reviewer | if ever reviewer | |
@@ -67,6 +78,24 @@
 | Edit/delete others' entries | ✗ | ✗ | ✗ | Q2 |
 | View entries + totals | ✓ | ✓ | ✓ | `ViewTasks` |
 
+### Per-actor flags (A1)
+
+State × caller in Review. "Holder" is the assignee; "other" is a non-holder, non-reviewer with `ReviewTasks`.
+
+| State | Caller | `allowedTransitions` | canTakeReview | canFinishReview | canStepOffReview |
+|---|---|---|---|---|---|
+| no reviewer | holder | [] | F | F | F |
+| no reviewer | other / mgr | [] | T | F | F |
+| in review | holder | [] | F | F | F |
+| in review | reviewer | [InProgress] | F | T | T |
+| in review | other Member | [] | F | F | F |
+| in review | mgr/adm (not reviewer) | [] | F | F | T |
+| finished | holder | [Done] | F | F | F |
+| finished | reviewer | [InProgress] | F | F | F |
+| finished | other Member | [] | F | F | F |
+| finished | mgr/adm (not reviewer) | [] | F | F | T |
+| Done | anyone | [Review] iff `ReopenTasks` (Reopen) | F | F | F |
+
 ## Endpoints
 
 All responses use the house envelope. Business failures → 400 with `errorCode`; shape failures → `Request.Validation.Failed` with `validates[]`; 401/403 from the framework; `…Exception` → 500.
@@ -74,7 +103,8 @@ All responses use the house envelope. Business failures → 400 with `errorCode`
 | # | Verb route | Policy | Request | Success |
 |---|---|---|---|---|
 | 1 | PUT `tasks/{id}/take-review` | `ReviewTasks` | body `{ version: Guid [Required] }` | `ResultRes<TaskDetailRes>` |
-| 2 | PUT `tasks/{id}/release-review` | `ReviewTasks` | body `{ version [Required], reason: string? [MaxLength(500)] }` | `ResultRes<TaskDetailRes>` |
+| 2 | PUT `tasks/{id}/step-off-review` (renamed from `release-review`, A1) | `ReviewTasks` | body `{ version [Required], reason: string? [MaxLength(500)] }` | `ResultRes<TaskDetailRes>` |
+| 2a | PUT `tasks/{id}/finish-review` (A1) | `ReviewTasks` | body `{ version: Guid [Required] }` | `ResultRes<TaskDetailRes>` |
 | 3 | PUT `tasks/{id}/status` (existing) | `MoveTasks` | unchanged | unchanged + R2 codes |
 | 4 | GET `tasks` (existing) | `ViewTasks` | **+ `reviewQueue: bool?`** (true → R15 predicate; a `status` other than Review → empty page) · **+ `reviewerId: long? [Range(1,…)]`** | unchanged `PaginationResultRes<List<TaskSummaryRes>>`, same ordering (`ApplyColumnOrder`) |
 | 5 | GET `tasks/{taskId}/time-entries` | `ViewTasks` | `start` [Range(1,…)] =1 · `length` [Range(1,100)] =20 | `PaginationResultRes<List<TimeEntryRes>>` ordered `workedOn desc, createdAt desc, id desc` |
@@ -90,14 +120,17 @@ Endpoints 1–4 and all bell changes ship in **Gate 1**; endpoints 5–9 ship in
 ### Shapes (additive)
 
 ```jsonc
-// TaskSummaryRes / TaskDetailRes  (+3 fields)
+// TaskSummaryRes / TaskDetailRes  (+3 fields, A1 adds 2 more)
 "reviewer": { "id": 7, "userName": "member2" } | null,   // AssigneeRes shape; display name from GET /users, as for assignee
-"canTakeReview": true,     // Review ∧ no reviewer ∧ caller ≠ assignee ∧ caller has ReviewTasks
-"canReleaseReview": false, // Review ∧ reviewer set ∧ (caller = reviewer ∨ caller has AssignAnyone)
-// allowedTransitions out of Review now only appear for caller == reviewer
+"reviewCompletedAt": "2026-11-26T03:12:00.000+00:00" | null,   // A1; set ⇒ reviewer set
+"canTakeReview": true,       // Review ∧ no reviewer ∧ caller ≠ assignee ∧ ReviewTasks
+"canFinishReview": false,    // Review ∧ caller = reviewer ∧ not finished ∧ ReviewTasks
+"canStepOffReview": false,   // Review ∧ reviewer set ∧ ((caller = reviewer ∧ not finished) ∨ (caller ≠ reviewer ∧ AssignAnyone)); renamed from canReleaseReview
+// "Mark Done" is offered iff allowedTransitions contains Done (holder, finished). No separate flag.
+// allowedTransitions out of Review now only appear for caller == reviewer (not finished) or caller == holder (finished)
 
-// NotificationRes (+1 field, +3 enum values)
-"event": "ReturnedForRework" | "Assigned" | "Reopened" | "ReviewTaken",
+// NotificationRes (+1 field, +4 enum values)
+"event": "ReturnedForRework" | "Assigned" | "Reopened" | "ReviewTaken" | "ReviewCompleted",
 "reason": "Customer found a regression" | null           // Reopened only
 
 // TimeEntryRes
@@ -115,18 +148,22 @@ Endpoints 1–4 and all bell changes ship in **Gate 1**; endpoints 5–9 ship in
               "maxBackdateDays": 30, "editWindowDays": 7, "noteMaxLength": 500 } }
 ```
 
+Successful finish-review response (A1): `{ success: true, errorCode: null, data: TaskDetailRes }` with `reviewCompletedAt` set, `canFinishReview:false`, and `allowedTransitions: [{ status: "InProgress", operation: "Move" }]` for the reviewer. Failure: HTTP 400 with `errorCode` from the list below; 401 when anonymous; 403 without `ReviewTasks`; 500 `Task.FinishReview.Exception`.
+
 ## Error codes
 
 All 400 except `Exception` (500).
 
 `TaskControllerMS`:
-- **Move** adds `Task.Move.ReviewerRequired` and `Task.Move.ActorNotReviewer`.
+- **Move** adds `Task.Move.ReviewerRequired`, `Task.Move.ActorNotReviewer`, **`Task.Move.ReviewNotFinished`** (A1).
 - `Task.TakeReview.{NotFound, Conflict, NotInReview, AlreadyTaken, ActorIsAssignee, Exception}`
-- `Task.ReleaseReview.{NotFound, Conflict, NotInReview, NoReviewer, NotPermitted, ReasonRequired, Exception}`
+- `Task.FinishReview.{NotFound, Conflict, NotInReview, NoReviewer, NotReviewer, AlreadyFinished, Exception}` (A1)
+- `Task.StepOffReview.{NotFound, Conflict, NotInReview, NoReviewer, NotPermitted, AlreadyFinished, ReasonRequired, Exception}` (A1; replaces `Task.ReleaseReview.*`, unreleased so no client break)
 
 Validation orders:
 - Take review: NotFound → Conflict → NotInReview → AlreadyTaken → ActorIsAssignee.
-- Release review: NotFound → Conflict → NotInReview → NoReviewer → NotPermitted → ReasonRequired.
+- Finish review (A1): NotFound → Conflict → NotInReview → NoReviewer → NotReviewer → AlreadyFinished.
+- Step off review (A1, renamed from Release review): NotFound → Conflict → NotInReview → NoReviewer → NotPermitted → AlreadyFinished → ReasonRequired.
 
 `TimeEntryControllerMS` (new file `BE/TaskFlow.Common/Constants/Messages/TimeEntryControllerMS.cs`):
 - `TimeEntry.GetList.{TaskNotFound, Exception}`
@@ -142,12 +179,15 @@ Validation orders:
 | Event | Int | ActorUserId | FromValue | ToValue | Reason | Message (`TaskHistoryMessages`) |
 |---|---|---|---|---|---|---|
 | ReviewTaken | 9 | taker | null | reviewer id | null | `{actor} took the review` |
-| ReviewReleased | 10 | releaser | old reviewer id | null | optional / required for others | self: `{actor} stepped off the review`; other: `{actor} released {reviewer}'s review: {reason}` |
+| ReviewSteppedOff | 10 (was `ReviewReleased`) | stepper | old reviewer id | null | optional (self) / required (other) | self (ActorUserId == parsed FromValue): `{actor} stepped off the review` · other: `{actor} stepped {reviewer} off the review: {reason}` · other, blank reason (not reachable via the API): `{actor} stepped {reviewer} off the review` |
 | TimeLogged | 11 | owner | null | `id\|user\|kind\|min\|date` | note | `{actor} logged 1h 30m of work for 2026-11-20` (+ `: {note}`) |
 | TimeEntryEdited | 12 | owner | old value | new value | new note | `{actor} changed a time entry from 1h 30m work on 2026-11-20 to 2h work on 2026-11-19` |
 | TimeEntryDeleted | 13 | owner | old value | null | null | `{actor} deleted a time entry: 45m review on 2026-11-20` |
+| ReviewCompleted | 14 (A1) | reviewer | null | reviewer id | null | `{actor} finished the review` |
 
-Duration text: `{h}h {m}m`, omitting a zero part (`45m`, `2h`). Kind in lowercase ("work"/"review"). Reviewer names are resolved like `AssigneeChanged` ids (`TaskHistoryService`, batch, `IgnoreQueryFilters`).
+Duration text: `{h}h {m}m`, omitting a zero part (`45m`, `2h`). Kind in lowercase ("work"/"review").
+
+> **Names (A1).** `{actor}`, `{reviewer}` and assignee names are the person label: `DisplayName` trimmed when non-blank, else `UserName`. They are resolved in **one** batched `Users` lookup (`IgnoreQueryFilters`, `AsNoTracking`) covering the actor ids plus the ids in `AssigneeChanged` From/To, `ReviewTaken`/`ReviewCompleted` To, and `ReviewSteppedOff` From. No per-row query. Self vs other is decided by comparing **ids**, never names. A reviewer id that cannot be resolved renders as "an unknown user", never "Unassigned" (which is assignee-only). A deactivated reviewer renders by name with no suffix (history describes the past). `TaskHistoryRes.actorName` carries the same label as the message prefix (F04 T3 semantics change, announced here).
 
 F09: `ReportCalculator` ignores all five new events (regression AC28).
 
@@ -156,13 +196,14 @@ F09: `ReportCalculator` ignores all five new events (regression AC28).
 | Gate | Backend | Migrations | Frontend (ships in the same PR as its backend gate) | ACs |
 |---|---|---|---|---|
 | **1 — Review + bell** | ReviewerId, take/release, Move/Reopen/Assign/Create changes, 3 stored events + `reason`, `reviewQueue`/`reviewerId` filters, history events 9–10 | M1a, M2 | Reviewer row, Take/Release, Approve/Send back gating, board card, My tasks sections, bell event text + pinned queue row | AC1–AC22 |
+| **1b — Amendment A1** | `ReviewCompletedAt`, finish-review, Done rule (`RequiresReviewCompleted`), Step off rename + AlreadyFinished, `ReviewCompleted` history 14 + notification 5, history name fixes | M1c | Part A2: Finish/Step off/Mark Done buttons, chips, one-primary fix, bell text, `notificationText` move | AC34–AC51 |
 | **2 — Time log** | `TimeEntries`, endpoints 5–9, history events 11–13 | M1b | Time log panel, Log time / Edit entry dialog, duration parsing (R8a) | AC23–AC33 |
 
-Gate 1 must not merge to `main` without its frontend part. Two reasons: the current client renders every notification as "sent back for rework" (contradiction 4), and it has no Take review action, so nobody could approve anything. Gate 2 depends only on Gate 1: R9's "ever reviewer" reads `ReviewTaken` history rows.
+Gate 1 must not merge to `main` without its frontend part. Two reasons: the current client renders every notification as "sent back for rework" (contradiction 4), and it has no Take review action, so nobody could approve anything. Gate 2 depends only on Gate 1: R9's "ever reviewer" reads `ReviewTaken` history rows. **Gate 1 and Gate 1b (with Parts A and A2) ship in one PR. Gate 1 alone must not merge.**
 
-## Data model / migrations (`MyDbContext` only; all three **Additive**; each needs its own apply approval)
+## Data model / migrations (`MyDbContext` only; all **Additive**; each needs its own apply approval)
 
-Order: **M1a → M2** (Gate 1), then **M1b** (Gate 2). Each is generated only after the previous one has been reviewed.
+Order: **M1a → M2 → M1c** (Gate 1 + 1b), then **M1b** (Gate 2). Each is generated only after the previous one has been reviewed.
 
 **M1a `AddTaskReviewerAndNotificationReason`** (Gate 1)
 - `Tasks.ReviewerId bigint NULL`, FK `FK_Tasks_Users_ReviewerId` → `Users(Id)` Restrict; EF FK index `IX_Tasks_ReviewerId` (serves `reviewerId=` and "Your reviews"). The queue uses the existing `IX_Tasks_IsDeleted_Status_Priority_DueDate`. Adding an FK makes MySQL rebuild `Tasks` (COPY) — seconds at board scale; back up first.
@@ -180,6 +221,15 @@ Order: **M1a → M2** (Gate 1), then **M1b** (Gate 2). Each is generated only af
 Achieved by appending `Permissions.Tasks.ReviewTasks` at the **end** of each `RolePolicies.*.AllowedPermissions` and adding it to `Permissions.All`. `Down()` deletes the 3 ids.
 
 **Stop gate:** before generating M2, re-count the three lists and run `SELECT Id FROM RoleClaims WHERE Id IN (18,1017,2006)` on `mydb_test` (and, read-only, on `mydb` if the user permits). Any row present → stop.
+
+**M1c `AddTaskReviewCompletedAt`** (Gate 1b, Additive, INSTANT on MySQL 8.4)
+- `Tasks.ReviewCompletedAt datetime(6) NULL`. No index: nothing filters on it. The queue and "Your reviews" use `ReviewerId`.
+- EF shape:
+  Up:   `migrationBuilder.AddColumn<DateTimeOffset>(name: "ReviewCompletedAt", table: "Tasks", type: "datetime(6)", nullable: true);`
+  Down: `migrationBuilder.DropColumn(name: "ReviewCompletedAt", table: "Tasks");`
+- SQL: Up `ALTER TABLE \`Tasks\` ADD \`ReviewCompletedAt\` datetime(6) NULL;` · Down `ALTER TABLE \`Tasks\` DROP COLUMN \`ReviewCompletedAt\`;`
+- Down loses finished state. Acceptable: the code it rolls back to (Gate 1) has none.
+- **Why not amend M1a (option a, rejected):** it needs hand edits to M1a's `.cs` and `.Designer.cs`, **M2's `.Designer.cs`** (M2's target model includes `Tasks`) and `MyDbContextModelSnapshot.cs`, or else regenerating both M1a and M2 (M2's seed ids were hand-checked). Any database whose `__EFMigrationsHistory` already lists M1a would skip it and fail at runtime with "Unknown column 'ReviewCompletedAt'". That certainly includes `mydb_test`, and probably local `mydb`, because the Gate 1 live check ran the API with `AutoMigration=true`. Making option (a) safe means dropping `mydb_test` (destructive; approval needed), rolling `mydb` back to `AddReportPermissions` and re-applying, then re-verifying M2's ids. M1c needs none of this.
 
 **M1b `AddTimeEntries`** (Gate 2)
 - `TimeEntries`:
@@ -265,6 +315,86 @@ Time:
 - **AC32** read-only proof: GET list/summary change no row counts.
 - **AC33** client duration parsing (Vitest, `parseDurationInput` with limits 1/960). Accepted → minutes: `1.5`→90 · `1,5`→90 · `1.5h`→90 · ` 1H30 `→90 · `1h30m`→90 · `1h 30m`→90 · `90m`→90 · `90 M`→90 · `.5`→30 · `1h`→60 · `2`→120 · `2h`→120 · `45m`→45 · `0.01`→1 · `1.01`→61 · `16h`→960 · `960m`→960. `Required`: `` · `   `. `Unparseable`: `abc` · `1h75` · `1.555` · `1.5m` · `1h30h` · `-1` · `h` · a 17-character string. `OutOfRange`: `0` · `0m` · `16h1` · `961m` · `16.5`. `BareHoursTooLarge`: `17` · `90`. Round trip: for every n in 1..960, `parseDurationInput(formatDuration(n)) === n`. The submitted request body carries `minutes` as an integer (the dialog test asserts `minutes: 90` for input `1h30`).
 
+### Fixture additions for A1
+
+Set display names so name assertions are meaningful: m2 `DisplayName = "Lan Tran"`, mgr `"Huy Truong"`, mx `"Max Le"`, m1 `DisplayName = "   "` (blank, so its userName shows), m3 null. Each AC builds its Review state through HTTP from T1 (take → finish) unless stated otherwise. "Nothing written" means the counts of TaskHistories and TaskNotifications and the task's `version` are unchanged.
+
+### Acceptance criteria A1 (append after AC33)
+
+Review completion (A1):
+- **AC34** m2 takes T1, then m2 finishes → 200: Status Review, `reviewer.id` m2, `reviewCompletedAt` set, `version` changed; exactly 1 `ReviewCompleted` history row (Actor m2, From null, To m2's id, Reason null); exactly 1 `ReviewCompleted` notification (recipient m1, `ActorUserId` NotNull and = m2). The response for m2 has `canFinishReview:false`, `canStepOffReview:false`, `allowedTransitions` = [InProgress].
+- **AC35** Finish refusals, each writing nothing: T1 with no reviewer, m3 → `NoReviewer`; after m2 takes: m3 → `NotReviewer`, mgr → `NotReviewer`, adm → `NotReviewer`; T2 (InProgress) → `NotInReview`; id 999999 → `NotFound`; m2 with a stale version → `Conflict`; m2 again after finishing, with a fresh version → `AlreadyFinished`; a token without `ReviewTasks` → 403; anonymous → 401.
+- **AC36** Done rule. T1 in review by m2, not finished: m1 → Done → `ReviewNotFinished`; m2 → `ReviewNotFinished`; mgr → `ReviewNotFinished`. After m2 finishes: m2 → Done → `ActorNotAssignee`; mgr → `ActorNotAssignee`; adm → `ActorNotAssignee`; m3 → `ActorNotAssignee`; m1 → Done → 200: Status Done, `ReviewerId` m2, `ReviewCompletedAt` unchanged, `CompletedAt` set, 1 `StatusChanged` (Actor m1, Review→Done), no new notification. Each refusal writes nothing.
+- **AC37** Send back after Finish: m2 sends a finished T1 back → 200; `ReviewerId` null, `ReviewCompletedAt` null; exactly 1 `ReturnedForRework` to m1. m1 resubmits → Review, reviewer null, finished null; T1 is in m2's and m3's queue and not in m1's.
+- **AC38** Step off. (1) T1 in review by m2, not finished: m2 steps off with no reason → 200; reviewer and finished null; 1 `ReviewSteppedOff` (From m2's id, Reason null); no notification; back in the queue. (2) m2 retakes and finishes, then steps off → `AlreadyFinished`, nothing written. (3) m3 → `NotPermitted`. (4) mgr with no reason → `ReasonRequired`. (5) mgr with "wrong approval" → 200; reviewer null, finished null; 1 `ReviewSteppedOff` (Actor mgr, From m2's id, Reason "wrong approval"); no notification; T1 is in m3's queue.
+- **AC39** Reopen clears both: T1 finished, then Done by m1; mgr reopens with "missed case" → Review, `ReviewerId` null, `ReviewCompletedAt` null, in the queue; 1 `Reopened` notification to m1 (`ActorUserId` = mgr).
+- **AC40** Reviewer deactivated after Finish: m2 finishes T1, then m2 is deactivated. `GET /tasks/{T1}` → `reviewer.id` m2, `reviewCompletedAt` set; `GET /users` → m2 `isActive:false`. m1 marks Done → 200.
+- **AC41** Holder deactivated before Finish: T1 (holder m1) taken by m2; m1 deactivated; m2 finishes → 200, `ReviewCompletedAt` set, **no** notification row.
+- **AC42** Queue: a finished T1 is not in m3's queue (`reviewQueue=true` totalItems excludes it); after AC38 step (5) it is included.
+- **AC43** Flags: every row of the "Per-actor flags" table asserted against `GET /tasks/{id}` and the board response for the same caller.
+- **AC44** History text, asserted **verbatim** against `GET /tasks/{id}/history` `message`:
+  - "Lan Tran took the review"
+  - "Lan Tran finished the review"
+  - self step-off: "Lan Tran stepped off the review"
+  - mgr step-off with reason: "Huy Truong stepped Lan Tran off the review: wrong approval"
+  - deactivated reviewer (T3, AC13 step 4): "Huy Truong stepped Max Le off the review: mx left"
+  - AssigneeChanged by mgr from m1 to m3: "Huy Truong reassigned the task from {m1.UserName} to {m3.UserName}" (blank and null display names fall back)
+  - a `ReviewSteppedOff` row seeded with a FromValue id that resolves to no user: "Huy Truong stepped an unknown user off the review: x"
+  - No review-event message contains "Unassigned".
+  - `actorName` equals the message's leading label for every event (and is null for System).
+- **AC45** Every stored event carries its actor: for `Assigned` (assign and create), `Reopened`, `ReviewTaken` and `ReviewCompleted`, `TaskNotifications.ActorUserId` is NotNull and equals the caller (checked in the DB, not only through the API).
+- **AC46** Concurrency (`Task.WhenAll`, 10 rounds per row against real `mydb_test`; each round seeds a fresh task in the start state, holder m1, reviewer m2; both calls use the same `version`). Each round: exactly one 200, and the loser gets its operation's `…Conflict` code (never 500, never two 200s).
+
+  | # | Start | Call A | Call B | DB if A wins | DB if B wins | Loser code |
+  |---|---|---|---|---|---|---|
+  | C1 | in review | m2 Finish | m2 Step off | finished; +1 ReviewCompleted hist; +1 notif | reviewer null; +1 ReviewSteppedOff; +0 notif | `FinishReview.Conflict` / `StepOffReview.Conflict` |
+  | C2 | in review | m2 Finish | m2 Send back | finished; +1 hist; +1 notif | InProgress, reviewer null, finished null; +1 StatusChanged; +1 ReturnedForRework | `FinishReview.Conflict` / `Move.Conflict` |
+  | C3 | in review | m2 Finish | mgr Step off "race" | finished; +1; +1 | reviewer null; +1 ReviewSteppedOff | `FinishReview.Conflict` / `StepOffReview.Conflict` |
+  | C4 | finished | m1 Mark Done | m2 Send back | Done, reviewer m2, finished kept; +1 StatusChanged; +0 notif | InProgress, both null; +1 StatusChanged; +1 ReturnedForRework | `Move.Conflict` (both) |
+  | C5 | finished | m1 Mark Done | mgr Step off "revoke" | Done; +1 StatusChanged | Review, both null; +1 ReviewSteppedOff | `Move.Conflict` / `StepOffReview.Conflict` |
+
+  Hand-computed totals after 10 rounds of a row, with `a` = rounds A won:
+  - Exactly 10 new history rows.
+  - C1, C3: `ReviewCompleted` history = `ReviewCompleted` notifications = `a`; `ReviewSteppedOff` = 10 − a.
+  - C2: `ReviewCompleted` = a; `ReturnedForRework` = 10 − a.
+  - C4: `ReturnedForRework` = 10 − a; `ReviewCompleted` notifications added = 0.
+  - C5: Done tasks = a; `ReviewSteppedOff` = 10 − a.
+  - Invariant R5(c) holds on every task after every round.
+
+  Sequential follow-ups with a fresh version: Finish after a step-off win → `NoReviewer`; self step-off after a Finish win → `AlreadyFinished`; Done after a send-back win → `InvalidTransition`; send back after a Done win → `InvalidTransition`.
+- **AC47** F09 regression: the F09 fixture plus `ReviewTaken`/`ReviewCompleted`/`ReviewSteppedOff` rows on its tasks → every scorecard field identical to F09 AC1–AC8. `ReportCalculator` is unchanged.
+- **AC48** Existing-data shapes (rows seeded directly): Review + reviewer set + finished null → `canFinishReview` true for the reviewer, `allowedTransitions` for the reviewer = [InProgress], holder [] ; Done + reviewer set + finished null → unchanged Done behaviour, and reopen clears the reviewer; Done + reviewer null → unchanged.
+- **AC49** (client) Exactly one `primary` button renders in WorkflowStrip for every row of the per-actor flags table, plus Backlog/Todo/InProgress holder states.
+- **AC50** (client) `notificationText` for `ReviewCompleted` renders verbatim: `Lan finished reviewing "Fix the widget" — you can mark it Done`.
+- **AC51** (client) Chips: no reviewer → "Needs reviewer"; in review → "In review by {name}"; finished → "Reviewed by {name}", with an icon and the success style. Deactivated → "(deactivated)" suffix.
+
+### Revisions to existing Gate 1 ACs (A1)
+
+- AC6: unchanged result (`ReviewerRequired`). It is now produced by the `RequiresReviewCompleted` block.
+- AC7: m3/mgr/adm → Done on T1 in review by m2 → **`ReviewNotFinished`** (was `ActorNotReviewer`).
+- AC8: becomes "m2 finishes; m1 marks Done → 200; `ReviewerId` stays m2; `CompletedAt` set". m2 → Done → `ActorNotAssignee`.
+- AC9: add `ReviewCompletedAt` null.
+- AC11b: "taken and approved by m2" → "taken and finished by m2, marked Done by m1"; add finished null after reopen.
+- AC12: renamed to step-off (`step-off-review`, `Task.StepOffReview.*`, `ReviewSteppedOff`); add message assertions (AC44).
+- AC13 step 2: m1 → Done on T3 → **`ReviewNotFinished`** (was `ActorNotReviewer`). Steps 3–4 renamed; step 4 adds the verbatim message from AC44.
+- AC14: reviewer → **[InProgress]** (was [Done, InProgress]); holder → [] before Finish and [Done] after.
+- AC1, AC11, AC16: add the `ActorUserId` NotNull checks (AC45).
+
+A1 adds contradictions 9–12 to "Contradictions in current code / docs" below.
+
+### Open questions (A1), each with a recommended default
+
+- **Q1** Holder deactivated after Finish → nobody can mark Done. *Default:* no override; the reviewer sends back and a Manager reassigns in InProgress. Alternative: `AssignAnyone` may mark Done when the holder is inactive.
+- **Q2** Notify the holder when a Manager revokes a finished review (step off)? *Default:* no (consistent with Q6 below); the chip changes and history shows it.
+- **Q3** Notify the reviewer when the holder marks Done? *Default:* no.
+- **Q4** Confirm that self step-off after Finish is refused. *Default:* refused; use Send back.
+- **Q5** Fold Issue 3 (display names in history, the `actorName` semantics) into Gate 1b, or split it out? *Default:* fold in.
+- **Q6** Approve the new token `--color-success-surface`. *Default:* yes.
+- **Q7** Rename wire names (route, codes, flag, enum name). *Default:* yes, because nothing has shipped.
+- **Q8** Was the API run against local `mydb` during the Gate 1 live check (so M1a and M2 are applied there)? It does not change the M1c recommendation; it does change whether `mydb` needs M1c applied before the next live check.
+
+A1's own follow-up doc changes are folded into "Follow-up doc changes" at the end of this file.
+
 ## Migration impact on existing data (flag — not decided silently)
 - Review tasks at deploy time: reviewer null. **Nobody can approve or send them back until someone takes the review.** Make sure the team knows; each one shows "Needs a reviewer" and is in everyone's queue except the holder's.
 - Done tasks: reviewer null forever (no backfill — a backfill would be an `UPDATE`, not additive). "Approved by" falls back to `lastTransition.actor`.
@@ -278,7 +408,11 @@ Time:
 5. F06 D5 "still one event type" and its catalogue ("adding a second value is a future decision") — this spec is that decision.
 6. `CLAUDE.md` In scope "one in-app notification (task sent back for rework)" and constraint "The single notification is in-app (F01 D7)" — scope diff needed. "Out of scope … estimates" is unaffected: this is actual time, not estimates. Flag if you read it differently.
 7. F09 R5b credits `reviewWait` to the holder. With a recorded reviewer, Reports could credit it to the reviewer. Not changed now.
-8. `TasksController` write actions never call `TrimData()` on main 060a8bd; local branch `chore/f01-trim-data` adds it to `Create`/`Update`/`Reopen`. Recommended to land before Gate 1 (see "Merge order"). If it has landed, the new `ReleaseReview` action calls `request = (TaskReleaseReviewReq)request.TrimData();` like `Reopen`. If not, it follows main. Either way the service tests `ReasonRequired` with `string.IsNullOrWhiteSpace`, and `UnitOfWork` trims on save.
+8. `TasksController` write actions never call `TrimData()` on main 060a8bd; local branch `chore/f01-trim-data` adds it to `Create`/`Update`/`Reopen`. Recommended to land before Gate 1 (see "Merge order"). If it has landed, the `StepOffReview` action (A1 rename of `ReleaseReview`) calls `request = (TaskStepOffReviewReq)request.TrimData();` like `Reopen`. If not, it follows main. Either way the service tests `ReasonRequired` with `string.IsNullOrWhiteSpace`, and `UnitOfWork` trims on save.
+9. (A1) F01 D5: Review→Done is now the holder's move once the review is finished, not "anyone but the assignee". Needs `f01-workflow.md` Revision R4.
+10. (A1) SPEC §12.1 "Approve" and "Release review" copy, and `errorMessages.ts` `Task.ReleaseReview.*` and `ActorNotReviewer` "approve or send this back" copy — replaced, see SPEC §12 A1 below.
+11. (A1) `WorkflowStrip.tsx:117` renders every move as `primary` (the reviewer saw two primary buttons). Fixed by the one-primary-per-surface rule (SPEC §12 A1).
+12. (A1) F04 T3 `actorName` changes from the raw `userName` to the display label (`displayName ?? userName`) — see f04-audit.md :141, :146 examples.
 
 ## Missing on main (verified at 060a8bd) — and how F11 treats each
 | Item | On main? | Treatment |
@@ -306,6 +440,7 @@ Time:
 
 ## Follow-up doc changes (on approval)
 - f01-workflow.md: add "Revision R3 (F11)" under D5. f06: event catalogue rows 2–4. f04-audit.md: events 9–13. SPEC §10.1 → "superseded by §12". COMING-SOON C1 → resolved by F11. ROADMAP: unit "F11", slices R3-3 (Gate 1: BE + FE review/bell, M1a + M2) and R3-4 (Gate 2: BE + FE time log, M1b).
+- **A1 (on sign-off):** f01-workflow.md: add "Revision R4 (F11 A1)" under D5 — Review→Done becomes the holder's move once the review is finished, superseding R3's "anyone but the assignee" framing for that one edge. f04-audit.md: rename event 10 to `ReviewSteppedOff`, add event 14 `ReviewCompleted`, and note the `actorName` label change (contradiction 12). f06: event catalogue row 5 (`ReviewCompleted`). ROADMAP: add the F11 rows (none exist yet) plus a Gate 1b slice (R3-3b: BE Gate 1b + FE Part A2, M1c). ADR 0009 status line → "Accepted 2026-11-25; amended by 0010".
 
 ## Merge order
 

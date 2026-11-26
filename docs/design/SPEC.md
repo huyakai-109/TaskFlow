@@ -329,13 +329,21 @@ Visible only with `ExportReports`. Fetched with the bearer token (`fetchAuthenti
 
 Contract: [docs/features/f11-review-and-time-log.md](../features/f11-review-and-time-log.md); [ADR 0009](../adr/0009-review-ownership-and-time-logging.md). **Supersedes §10.1** (a Reviewer field is now shown) and the §5.8/§10.12 subtitle "Anyone except the assignee can review." Where this section and f11 differ, f11 wins on data, this section on presentation. Tokens only (teal accent §10.18), light and dark through `var()`; every button is the shared `Button` (`FE/src/shared/components/Button.tsx`) — `primary` only for the one main action of a surface, `secondary` for row actions, `ghost` for tertiary, `danger` for delete confirmations.
 
+**Amendment A1 (2026-11-26, ADR 0010):** Finish review / Mark Done / Step off review. **One primary per surface:** precedence Take review > Finish review > Mark Done > the forward move; every other move is `secondary`; Step off is `ghost`. A surface may have no primary. `⌘↵` binds to the surface's primary, if any.
+
 ### 12.1 Task detail
-- **Properties panel — Reviewer row** directly under Assignee: avatar 20 + `userLabel` name; "(deactivated)" muted suffix when `isActive:false`; `—` when null. In Review with no reviewer: chip "Needs a reviewer" (`warning-surface`/`warning`, text + icon, never colour alone).
-- **Workflow card actions** (server flags only, never re-derived):
-  - `canTakeReview` → **Take review** (`primary`, the screen's main action while in Review; `⌘↵` binds to it). Helper: "You'll be the only one who can approve or send it back."
-  - Caller is the reviewer → **Approve** / **Send back** from `allowedTransitions` (unchanged components) + **Release review** (`ghost`).
-  - `canReleaseReview` and caller ≠ reviewer (Manager/Admin) → **Release review…** (`secondary`) opening a dialog (§4 Dialog spec): title "Release {name}'s review?", required textarea "Reason" (≤ 500, live counter, server `validates` shown under the field), buttons **Release review** (`primary`) / Cancel `Esc`.
-  - Holder in Review: no action; line "Waiting for {reviewer}" or "Waiting for someone to take the review".
+- **Properties panel — Reviewer row** under Assignee: avatar 20 + `userLabel`; "(deactivated)" muted suffix when `isActive:false`; `—` when null. Chip beside the name (text + icon, never colour alone):
+  - Review, no reviewer: **"Needs reviewer"** (`warning-surface`/`warning`, clock icon). Was "Needs a reviewer"; unified with the board.
+  - reviewer set, `reviewCompletedAt` null: **"In review by {name}"** (`column` bg / `text`, eye icon).
+  - `reviewCompletedAt` set: **"Reviewed by {name}"** (`success-surface` bg / `success` text / `success` 1px border, check icon).
+- **Workflow card actions** (server flags only):
+  - `canTakeReview` → **Take review** (`primary`, `⌘↵`). Helper: "You'll be the only one who can finish or send it back."
+  - Reviewer, not finished (`canFinishReview`) → **Finish review** (`primary`, `⌘↵`), helper "{holder} will be told they can mark it Done." · **Send back for rework** (`secondary`, from `allowedTransitions` InProgress) · **Step off review** (`ghost`, no dialog, no reason).
+  - Reviewer, finished → line "You finished this review — {holder} can mark it Done." + **Send back for rework** (`secondary`). No primary.
+  - Holder, finished (`allowedTransitions` has Done) → line "Reviewed by {name} — you can mark it Done" + **Mark Done** (`primary`, `⌘↵`).
+  - Holder, not finished → line "In review by {name}" or "Waiting for someone to take the review". No action.
+  - `canStepOffReview` and caller ≠ reviewer (Manager/Admin) → **Step off review…** (`secondary`) opening a dialog: title "Step {name} off this review?", body when finished "Their finished review will be discarded and the task will need a new reviewer.", required textarea "Reason" (≤ 500, counter, server `validates` under the field), buttons **Step off review** (`primary`) / Cancel `Esc`.
+  - Move labels: Review→Done "Mark Done"; Review→InProgress "Send back for rework". The old "Approve", "Send back" and "Move to Done" labels are retired.
 - **Time log panel** (below Workflow, above Activity), card radius 14:
   - Header "Time log" + totals line "Work 2h · Review 45m · Total 2h 45m" (zero → `0m`, never blank); expandable "By person" list (avatar 20, name, `Work 2h · Review 0m`, "(deactivated)" suffix).
   - **Log time** (`secondary`, shown iff `canLogWork || canLogReview`) opens a dialog (§4 Dialog spec, title "Log time"):
@@ -352,16 +360,25 @@ Contract: [docs/features/f11-review-and-time-log.md](../features/f11-review-and-
   - **Edit entry** (overflow → Edit) opens the same dialog titled "Edit time entry". Kind is shown read-only as its chip (immutable, f11 R11). Time spent is pre-filled with `formatDuration(entry.minutes)` (`1h 30m`, `2h`, `45m`), and date and note with their stored values. Submit **Save** (`primary`) sends `minutes`, `workedOn`, `note`, `version`.
   - Entry list (paged 20, "Show more" `secondary`): row = avatar, name, kind chip (Work = `accent-soft`/`accent-ink` text "Work"; Review = `column` bg/`text` "Review"), duration, date `20 Nov`, note (2-line clamp, expandable), and for `canEdit`/`canDelete` an overflow menu (Edit / Delete). Delete confirms with a `danger` dialog "Delete this entry? It stays in the activity log." Empty: dashed card "No time logged yet."
   - Error copy: `FutureDate` "You can't log time for a future date." · `TooOld` "You can only log time for the last 30 days." · `BeforeTaskCreated` "That date is before this task was created." · `DailyLimitExceeded` "That would take you over 16 hours on {date}." · `NotHolder` "Only people who have held this task can log work on it." · `NotReviewer` "Only someone who reviewed this task can log review time." · `StatusNotAllowed` "Work can't be logged while the task is in Backlog." · `EditWindowClosed` "Entries can only be changed for 7 days." · `NotOwner` "You can only change your own entries." · `Conflict` "Someone changed this meanwhile — refreshed, try again."
-  - Review codes: `Task.TakeReview.AlreadyTaken` "{name} is already reviewing this." · `.ActorIsAssignee` "You can't review your own task." · `.Conflict`/`NotInReview` "This task changed — refreshed." · `Task.Move.ReviewerRequired` "Take the review first." · `Task.Move.ActorNotReviewer` "Only {reviewer} can approve or send this back." · `Task.ReleaseReview.ReasonRequired` "Give a reason." · `.NotPermitted` "Only the reviewer or a manager can release this review."
+  - Review codes:
+    - `Task.TakeReview.AlreadyTaken` "{name} is already reviewing this." · `.ActorIsAssignee` "You can't review your own task." · `.Conflict`/`.NotInReview` "This task changed — refreshed."
+    - `Task.FinishReview.NoReviewer` "Take the review first." · `.NotReviewer` "Only {reviewer} can finish this review." · `.AlreadyFinished` "This review is already finished." · `.Conflict`/`.NotInReview` "This task changed — refreshed."
+    - `Task.StepOffReview.AlreadyFinished` "You've already finished this review. To change your verdict, send it back for rework." · `.NotPermitted` "Only the reviewer or a manager can step someone off this review." · `.ReasonRequired` "Give a reason." · `.NoReviewer`/`.Conflict`/`.NotInReview` "This task changed — refreshed."
+    - `Task.Move.ReviewerRequired` "Take the review first." · `Task.Move.ActorNotReviewer` "Only {reviewer} can send this back." · `Task.Move.ReviewNotFinished` "The review isn't finished yet." · `Task.Move.ActorNotAssignee` on a Review→Done attempt: "Only {holder} can mark this Done." (other moves keep the existing copy).
 
 ### 12.2 Board card
-- Review column: reviewer avatar 20 at the card's right, after the assignee, with a small "eye" badge and `aria-label="Reviewer {name}"`; no reviewer → chip "Needs reviewer" (text). Container tiers (§3): below 170 px the chip collapses to its icon with the same `aria-label`. The card action button (§10.11) offers **Take review** when `canTakeReview`.
+- Review column: one review chip after the assignee:
+  - no reviewer → "Needs reviewer" (unchanged)
+  - in review → reviewer avatar 20 with eye badge + chip "In review by {name}"
+  - finished → avatar + success chip "Reviewed by {name}" (check icon)
+  Below 170 px the chip collapses to its icon with `aria-label` = the full text.
+  The card action (§10.11, `CardMoveAction`) offers **Take review** when `canTakeReview` and **Mark Done** when `allowedTransitions` has Done; drag Review→Done follows `allowedTransitions` (D10) unchanged.
 - Done column: unchanged (`Locked · date`). Showing "Approved by {reviewer}" is out of scope (COMING-SOON B6 stays).
 
 ### 12.3 My tasks
 - **Ready for you to review** reads `GET /tasks?reviewQueue=true` (server-paged, first 5 + total; "see all" → Board), no longer the board cache filter — the "may not be complete" note is dropped for this section only. Each row: holder line, **Take review** `secondary` button. Subtitle: "Unclaimed reviews — take one and it's yours."
-- **Your reviews** (new, between "Ready…" and "Your work in review"): `GET /tasks?status=Review&reviewerId={me}`; rows use `allowedTransitions` (Approve / Send back via `CardMoveAction` when two) + overflow "Release review". Empty: "You're not reviewing anything."
-- **Your work in review**: chip text "Waiting for a reviewer" when `reviewer` null, otherwise "In review by {name}".
+- **Your reviews**: rows not finished → **Finish review** (`secondary`) + Send back for rework (`CardMoveAction`) + **Step off review** (`ghost`, plain button, no overflow menu — carried from Gate 1). Finished rows → chip "You finished this — waiting for {holder}" + Send back for rework only. Empty: "You're not reviewing anything."
+- **Your work in review**: chip "Waiting for a reviewer" / "In review by {name}" / "Reviewed by {name} — ready for Done" (success style). Finished rows get **Mark Done** (`secondary`, the row action) from `allowedTransitions`.
 
 ### 12.4 Bell
 - Row text (actor = `userLabel`, title in quotes, bold if unread):
@@ -369,17 +386,22 @@ Contract: [docs/features/f11-review-and-time-log.md](../features/f11-review-and-
   - Assigned — "{actor} assigned you “{title}”"
   - Reopened — "{actor} reopened “{title}”" + second line, muted, 2-line clamp: "Reason: {reason}"
   - ReviewTaken — "{actor} is reviewing “{title}”"
+  - ReviewCompleted — "{actor} finished reviewing "{title}" — you can mark it Done" (A1; the em dash is literal)
   - unknown future value — "“{title}” was updated"
 - **Pinned review-queue row** at the top of the panel when the caller holds `ReviewTasks` and the queue count > 0: icon + "{n} task(s) waiting for review" → link `/my-tasks`. Not a notification row: no unread dot, not marked read, **not in the badge**. Count from `useReviewQueueQuery` (`['board','review-queue']`, `length=1`, `refetchInterval 30_000`).
 - Empty states: no rows and no queue → "You're all caught up." · no rows but queue > 0 → only the pinned row + "No other notifications."
 - Badge: unread stored notifications only (unchanged F06 D4).
 
 ### 12.5 Accessibility
-Every action is a real `<button>` with a visible label; icon-only reviewer badge/chip carry `aria-label`. Dialogs use `useDialogA11y` (focus in, Esc, focus return). Success/failure announced through the existing `MoveToast` live region. Kind and status chips always carry text. Touch targets ≥ 44 px at 390. Numbers in totals right-aligned in the by-person list.
+Every action is a real `<button>` with a visible label; icon-only reviewer badge/chip carry `aria-label`. Dialogs use `useDialogA11y` (focus in, Esc, focus return). Success/failure announced through the existing `MoveToast` live region. Kind and status chips always carry text. Touch targets ≥ 44 px at 390. Numbers in totals right-aligned in the by-person list. Review chips always carry icon + text; colour is never the only signal. `success` on `success-surface` must meet 4.5:1 in light and dark (verify with the token values). Mark Done / Finish review results are announced via `MoveToast`.
 
 ### 12.6 Widths
-- **390:** properties panel stacks under content; Time log rows wrap (name + duration on line 1, date + note on line 2); dialog full-width minus 16 px; board shows one column (tab bar, §3) and the card's Take review is in its action menu.
+- **390:** properties panel stacks under content; Time log rows wrap (name + duration on line 1, date + note on line 2); dialog full-width minus 16 px; board shows one column (tab bar, §3) and the card's Take review is in its action menu. Workflow card actions wrap, primary first, every target ≥ 44 px. My tasks rows put the buttons on their own line. The board card's Mark Done sits in its action menu.
 - **768:** two-column task detail collapses to one; My tasks sections stacked.
 - **1440:** layout as §10.10; My tasks shows four sections in the existing 3-column grid (Review sections stacked in column 3).
+- **768 / 1440 (A1):** unchanged layout. Verify the three review chips in light and dark at all three widths.
 
 Verify light and dark at each width.
+
+### 12.7 Token addition (A1)
+`--color-success-surface`: light `#e8f5ee`, dark `#16301f` (proposed; contrast to be verified, needs Q6 sign-off). Added to all three token blocks of `tokens.css` (light `:root`, `@media (prefers-color-scheme: dark)`, `:root[data-theme='dark']`) and mapped in `global.css` `@theme inline` as `success-surface`, following the existing token-mapping mechanism (§9).
