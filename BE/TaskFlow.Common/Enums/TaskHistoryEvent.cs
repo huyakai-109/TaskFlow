@@ -19,7 +19,10 @@ namespace TaskFlow.Common.Enums
         // meaning).
         ReviewSteppedOff = 10,
 
-        // 11-13 (time log) are Gate 2.
+        // ADR 0009 / f11 R12 (Gate 2, time log).
+        TimeLogged = 11,
+        TimeEntryEdited = 12,
+        TimeEntryDeleted = 13,
 
         // ADR 0010 / f11 Amendment A1 decision 1: Finish review.
         ReviewCompleted = 14,

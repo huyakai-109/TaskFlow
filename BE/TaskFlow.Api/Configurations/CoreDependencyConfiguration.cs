@@ -39,6 +39,7 @@ namespace TaskFlow.Api.Configurations
             collection.AddScoped<IProfileService, ProfileService>();
             collection.AddScoped<IWorkflowService, WorkflowService>();
             collection.AddScoped<IReportService, ReportService>();
+            collection.AddScoped<ITimeEntryService, TimeEntryService>();
         }
     }
 }

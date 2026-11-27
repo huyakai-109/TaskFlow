@@ -21,7 +21,7 @@ namespace TaskFlow.Tests.DataAccess
 
         public async Task InitializeAsync()
         {
-            await _fixture.ResetTablesAsync("TaskHistories", "TaskNotifications", "Tasks");
+            await _fixture.ResetTablesAsync("TimeEntries", "TaskHistories", "TaskNotifications", "Tasks");
 
             await using var context = _fixture.CreateContext();
             for (var i = 0; i < 5; i++)

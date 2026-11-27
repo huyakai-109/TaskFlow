@@ -60,8 +60,71 @@ namespace TaskFlow.Common.Constants.Messages
 
                 // ADR 0010 / f11 Amendment A1 decision 1.
                 TaskHistoryEvent.ReviewCompleted => $"{actor} finished the review",
+
+                // ADR 0009 / f11 R12, "History event shapes": From/ToValue
+                // carry the pipe-separated entry snapshot
+                // "{id}|{userId}|{kind}|{minutes}|{workedOn:yyyy-MM-dd}" (T2
+                // convention - no display name resolution needed, the owner
+                // is not named in the message). Reason carries the note.
+                TaskHistoryEvent.TimeLogged => string.IsNullOrEmpty(reason)
+                    ? $"{actor} logged {BuildLoggedPhrase(toValue)}"
+                    : $"{actor} logged {BuildLoggedPhrase(toValue)}: {reason}",
+                TaskHistoryEvent.TimeEntryEdited => $"{actor} changed a time entry from {BuildEntrySummary(fromValue)} to {BuildEntrySummary(toValue)}",
+                TaskHistoryEvent.TimeEntryDeleted => $"{actor} deleted a time entry: {BuildEntrySummary(fromValue)}",
                 _ => $"{actor} updated the task",
             };
+        }
+
+        // "1h 30m of work for 2026-11-20".
+        private static string BuildLoggedPhrase(string? value)
+        {
+            var entry = ParseTimeEntryValue(value);
+            return $"{FormatDuration(entry.Minutes)} of {entry.Kind} for {entry.WorkedOn}";
+        }
+
+        // "1h 30m work on 2026-11-20".
+        private static string BuildEntrySummary(string? value)
+        {
+            var entry = ParseTimeEntryValue(value);
+            return $"{FormatDuration(entry.Minutes)} {entry.Kind} on {entry.WorkedOn}";
+        }
+
+        // f11 R8a display rule reused for history: "{h}h {m}m", omitting a
+        // zero part (totals of 0 render "0m", not reachable here since
+        // TimeEntryRules.MinMinutesPerEntry is 1).
+        private static string FormatDuration(int minutes)
+        {
+            var hours = minutes / 60;
+            var remainder = minutes % 60;
+
+            if (hours > 0 && remainder > 0)
+            {
+                return $"{hours}h {remainder}m";
+            }
+
+            if (hours > 0)
+            {
+                return $"{hours}h";
+            }
+
+            return $"{remainder}m";
+        }
+
+        private static (int Minutes, string Kind, string WorkedOn) ParseTimeEntryValue(string? value)
+        {
+            // Defensive only: every value is written by TimeEntryService in
+            // this exact shape (R12); a malformed row still renders instead
+            // of throwing on read.
+            var parts = (value ?? string.Empty).Split('|');
+            if (parts.Length != 5
+                || !int.TryParse(parts[2], out var kindValue)
+                || !int.TryParse(parts[3], out var minutes))
+            {
+                return (0, "unknown", "unknown date");
+            }
+
+            var kind = ((TimeEntryKind)kindValue).ToString().ToLowerInvariant();
+            return (minutes, kind, parts[4]);
         }
 
         // f11 Amendment A1 "History event shapes": self-step-off has no

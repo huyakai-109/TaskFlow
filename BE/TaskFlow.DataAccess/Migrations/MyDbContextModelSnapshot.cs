@@ -823,6 +823,70 @@ namespace TaskFlow.DataAccess.Migrations
                     b.ToTable("TaskNotifications");
                 });
 
+            modelBuilder.Entity("TaskFlow.DataAccess.Entities.TimeEntry", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<long>("CreatedBy")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Minutes")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)");
+
+                    b.Property<long>("TaskId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<long>("UpdatedBy")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("UserId")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("char(36)");
+
+                    b.Property<DateOnly>("WorkedOn")
+                        .HasColumnType("date");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TaskId");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("IsDeleted", "TaskId", "WorkedOn")
+                        .HasDatabaseName("IX_TimeEntries_IsDeleted_TaskId_WorkedOn");
+
+                    b.HasIndex("IsDeleted", "UserId", "WorkedOn")
+                        .HasDatabaseName("IX_TimeEntries_IsDeleted_UserId_WorkedOn");
+
+                    b.ToTable("TimeEntries", t =>
+                        {
+                            t.HasCheckConstraint("CK_TimeEntries_Minutes", "Minutes BETWEEN 1 AND 960");
+                        });
+                });
+
             modelBuilder.Entity("TaskFlow.DataAccess.Entities.User", b =>
                 {
                     b.Property<long>("Id")
@@ -1154,6 +1218,21 @@ namespace TaskFlow.DataAccess.Migrations
                     b.HasOne("TaskFlow.DataAccess.Entities.TaskItem", null)
                         .WithMany()
                         .HasForeignKey("TaskId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("TaskFlow.DataAccess.Entities.TimeEntry", b =>
+                {
+                    b.HasOne("TaskFlow.DataAccess.Entities.TaskItem", null)
+                        .WithMany()
+                        .HasForeignKey("TaskId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("TaskFlow.DataAccess.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

@@ -50,7 +50,7 @@ namespace TaskFlow.Tests.Http
 
         public Task InitializeAsync()
         {
-            return _dbFixture.ResetTablesAsync("TaskNotifications", "TaskHistories", "Tasks");
+            return _dbFixture.ResetTablesAsync("TimeEntries", "TaskNotifications", "TaskHistories", "Tasks");
         }
 
         public Task DisposeAsync() => Task.CompletedTask;
@@ -412,7 +412,7 @@ namespace TaskFlow.Tests.Http
         {
             for (var round = 0; round < 5; round++)
             {
-                await _dbFixture.ResetTablesAsync("TaskNotifications", "TaskHistories", "Tasks");
+                await _dbFixture.ResetTablesAsync("TimeEntries", "TaskNotifications", "TaskHistories", "Tasks");
 
                 var tasks = new List<TaskItem>();
                 for (var i = 0; i < 20; i++)

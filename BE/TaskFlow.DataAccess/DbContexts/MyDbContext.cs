@@ -29,6 +29,7 @@ namespace TaskFlow.DataAccess.DbContexts
             builder.ApplyConfiguration(new TaskItemConfiguration());
             builder.ApplyConfiguration(new TaskHistoryConfiguration());
             builder.ApplyConfiguration(new TaskNotificationConfiguration());
+            builder.ApplyConfiguration(new TimeEntryConfiguration());
         }
     }
 }

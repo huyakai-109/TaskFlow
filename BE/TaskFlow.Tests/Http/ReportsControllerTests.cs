@@ -40,7 +40,7 @@ namespace TaskFlow.Tests.Http
             _dbFixture = dbFixture;
         }
 
-        public Task InitializeAsync() => _dbFixture.ResetTablesAsync("TaskNotifications", "TaskHistories", "Tasks");
+        public Task InitializeAsync() => _dbFixture.ResetTablesAsync("TimeEntries", "TaskNotifications", "TaskHistories", "Tasks");
 
         public Task DisposeAsync() => Task.CompletedTask;
 
@@ -561,6 +561,37 @@ namespace TaskFlow.Tests.Http
             // Meta.GeneratedAt is "now" at call time, not a scorecard figure
             // - it legitimately differs between the two calls (AC17: read
             // only, no other field may).
+            before.Meta.GeneratedAt = default;
+            after.Meta.GeneratedAt = default;
+
+            Assert.Equal(JsonSerializer.Serialize(before, JsonOptions), JsonSerializer.Serialize(after, JsonOptions));
+        }
+
+        // ---- AC28 (f11 Gate 2): time-log history is also ignored ----
+
+        [Fact]
+        public async Task GetScorecard_Unaffected_ByTimeLoggedHistoryEvents()
+        {
+            // ReportCalculator ignores TimeLogged (11), TimeEntryEdited (12)
+            // and TimeEntryDeleted (13) - every scorecard field is identical
+            // before and after seeding them on top of an otherwise-ordinary
+            // completed task (f11 "F09: ReportCalculator ignores all five new
+            // events").
+            var member = await CreateUserAndLoginAsync("Member");
+
+            var task = await SeedTaskAsync("Time-logged task", assigneeId: member.UserId, dueDate: new DateOnly(2026, 3, 4));
+            await SeedTrail(task.Id, member.UserId, Local(2026, 3, 2, 9, 0), Local(2026, 3, 2, 10, 0), Local(2026, 3, 3, 10, 0), Local(2026, 3, 4, 10, 0));
+
+            var before = await GetScorecardAsync(member);
+
+            var oldValue = $"501|{member.UserId}|1|90|2026-03-02";
+            var newValue = $"501|{member.UserId}|1|120|2026-03-02";
+            await SeedHistoryAsync(task.Id, TaskHistoryEvent.TimeLogged, Local(2026, 3, 2, 11, 0), null, oldValue, member.UserId, "pairing with QA");
+            await SeedHistoryAsync(task.Id, TaskHistoryEvent.TimeEntryEdited, Local(2026, 3, 2, 12, 0), oldValue, newValue, member.UserId, "pairing with QA, extended");
+            await SeedHistoryAsync(task.Id, TaskHistoryEvent.TimeEntryDeleted, Local(2026, 3, 2, 13, 0), newValue, null, member.UserId);
+
+            var after = await GetScorecardAsync(member);
+
             before.Meta.GeneratedAt = default;
             after.Meta.GeneratedAt = default;
 
