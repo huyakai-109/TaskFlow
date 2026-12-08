@@ -165,29 +165,35 @@ namespace TaskFlow.BusinessLogic.Services
                 return (TimeEntryControllerMS.Create.BeforeTaskCreated, null);
             }
 
-            var existingMinutes = await SumMinutesForDay(actorUserId, workedOn, excludeEntryId: null);
-            if (existingMinutes + minutes > TimeEntryRules.MaxMinutesPerDay)
-            {
-                return (TimeEntryControllerMS.Create.DailyLimitExceeded, null);
-            }
-
             // The entry's TaskHistory row needs the identity-generated entry
             // id, so this is the multi-aggregate-write case (dotnet-patterns.md
             // Recipe 8, precedent TaskService.Create): everything read and
             // written lives inside the retried block; concurrency/deadlock are
             // caught outside the execution strategy, never inside it.
+            //
+            // R10: the owner's own row must be LOADED before the daily-cap sum
+            // is read, so the ConcurrencyStamp's original value (what EF uses
+            // in the save's WHERE clause) is captured before the vulnerable
+            // read -- otherwise a concurrent writer could commit between our
+            // read and our save without ever being caught by the lock. Same
+            // technique as F02's capacity guard, applied to the read-then-write
+            // on the cap, and ordered correctly this time.
             TimeEntry entry;
             try
             {
                 var strategy = unitOfWork.DbContext.Database.CreateExecutionStrategy();
-                entry = await strategy.ExecuteAsync((Kind: kind, Minutes: minutes, WorkedOn: workedOn, Note: requestDto.Note), async (_, state, _) =>
+                var (errorCode, created) = await strategy.ExecuteAsync((Kind: kind, Minutes: minutes, WorkedOn: workedOn, Note: requestDto.Note), async (_, state, _) =>
                 {
                     unitOfWork.DbContext.ChangeTracker.Clear();
 
-                    // R10: the owner's own row is bumped as an optimistic lock
-                    // guarding the daily-cap read-then-write, same technique as
-                    // F02's capacity ConcurrencyStamp bump on the assignee.
                     var owner = await unitOfWork.GetRepository<User>().FindById(actorUserId);
+
+                    var existingMinutes = await SumMinutesForDay(actorUserId, state.WorkedOn, excludeEntryId: null);
+                    if (existingMinutes + state.Minutes > TimeEntryRules.MaxMinutesPerDay)
+                    {
+                        return (TimeEntryControllerMS.Create.DailyLimitExceeded, (TimeEntry?)null);
+                    }
+
                     owner!.ConcurrencyStamp = Guid.NewGuid().ToString();
 
                     var newEntry = new TimeEntry
@@ -219,8 +225,15 @@ namespace TaskFlow.BusinessLogic.Services
 
                     await transaction.CommitAsync();
 
-                    return newEntry;
+                    return (string.Empty, (TimeEntry?)newEntry);
                 }, verifySucceeded: null, cancellationToken: default);
+
+                if (!string.IsNullOrEmpty(errorCode))
+                {
+                    return (errorCode, null);
+                }
+
+                entry = created!;
             }
             catch (DbUpdateConcurrencyException)
             {
@@ -287,6 +300,12 @@ namespace TaskFlow.BusinessLogic.Services
                 return (TimeEntryControllerMS.Update.BeforeTaskCreated, null);
             }
 
+            // R10: same as Create -- the owner's own row must be LOADED
+            // (capturing the ConcurrencyStamp's original value) before the
+            // daily-cap sum is read, so a concurrent writer's commit between
+            // our read and our save is caught by the optimistic lock.
+            var owner = await unitOfWork.GetRepository<User>().FindById(entry.UserId);
+
             var existingMinutes = await SumMinutesForDay(entry.UserId, workedOn, excludeEntryId: entry.Id);
             if (existingMinutes + minutes > TimeEntryRules.MaxMinutesPerDay)
             {
@@ -302,10 +321,6 @@ namespace TaskFlow.BusinessLogic.Services
 
             var newValue = BuildEntryValue(entry);
 
-            // R10: same owner-row bump as Create, guarding this edit's
-            // read-then-write against another concurrent create/edit/delete
-            // for the same owner and day.
-            var owner = await unitOfWork.GetRepository<User>().FindById(entry.UserId);
             owner!.ConcurrencyStamp = Guid.NewGuid().ToString();
 
             var history = new TaskHistory
