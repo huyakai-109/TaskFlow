@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 
-import { describeError, describeErrorCode } from '../../api/errorMessages'
+import { describeError, describeErrorCode, describeMarkDoneRefusal } from '../../api/errorMessages'
 import type { TaskPriority, TaskStatus } from '../../api/types'
 import { AssignAndMoveDialog } from '../../shared/components/AssignAndMoveDialog'
 import { Button } from '../../shared/components/Button'
@@ -12,16 +12,23 @@ import { useAssignAndMoveTaskMutation } from '../../shared/hooks/useAssignAndMov
 import { useAssignTaskMutation } from '../../shared/hooks/useAssignTaskMutation'
 import { useAuthSession } from '../../shared/hooks/useAuthSession'
 import { useBoardQuery } from '../../shared/hooks/useBoardQuery'
+import { useFinishReviewMutation } from '../../shared/hooks/useFinishReviewMutation'
 import { useMoveTaskMutation } from '../../shared/hooks/useMoveTaskMutation'
+import { useStepOffReviewMutation } from '../../shared/hooks/useStepOffReviewMutation'
+import { useTakeReviewMutation } from '../../shared/hooks/useTakeReviewMutation'
+import { useUsersQuery } from '../../shared/hooks/useUsersQuery'
 import { isTypingTarget } from '../../shared/lib/isTypingTarget'
 import { STATUS_LABELS } from '../../shared/lib/statusLabels'
 import { getTaskActionView } from '../../shared/lib/taskActions'
+import { userLabel } from '../../shared/lib/userLabel'
 
 import { AssigneePickerDialog } from './components/AssigneePickerDialog'
 import { EditTaskDialog } from './components/EditTaskDialog'
 import { HistoryTimeline } from './components/HistoryTimeline'
 import { PropertiesPanel } from './components/PropertiesPanel'
 import { ReopenDialog } from './components/ReopenDialog'
+import { StepOffReviewDialog } from './components/StepOffReviewDialog'
+import { TimeLogPanel } from './components/TimeLogPanel'
 import { WorkflowStrip } from './components/WorkflowStrip'
 import { useReopenTaskMutation } from './hooks/useReopenTaskMutation'
 import { useTaskHistoryQuery } from './hooks/useTaskHistoryQuery'
@@ -52,6 +59,7 @@ export function TaskDetailPage() {
   const taskId = Number(id)
   const taskQuery = useTaskQuery(taskId)
   const historyQuery = useTaskHistoryQuery(taskId)
+  const usersQuery = useUsersQuery()
   const { userId } = useAuthSession()
   // `J`/`K` previous/next task, `⌘↵` primary action (`docs/design/SPEC.md`
   // §5.3/§6 point 7, built 2026-11-11). Board data, already cached by
@@ -65,6 +73,8 @@ export function TaskDetailPage() {
   )
   const [toastMessage, setToastMessage] = useState<string | null>(null)
   const [reopenOpen, setReopenOpen] = useState(false)
+  const [stepOffReviewOpen, setStepOffReviewOpen] = useState(false)
+  const [stepOffReviewErrorMessage, setStepOffReviewErrorMessage] = useState<string | null>(null)
   const [editOpen, setEditOpen] = useState(false)
   const [assigneePickerOpen, setAssigneePickerOpen] = useState(false)
   const [priorityError, setPriorityError] = useState<string | null>(null)
@@ -89,6 +99,17 @@ export function TaskDetailPage() {
         return
       }
 
+      // A1 (docs/design/SPEC.md §12.1 "Review codes") — the Review→Done
+      // `ActorNotAssignee` refusal gets its own copy naming the holder,
+      // chosen here rather than the generic map entry; every other move's
+      // `ActorNotAssignee` keeps the dialog below with its generic text.
+      if (code === 'Task.Move.ActorNotAssignee' && variables.toStatus === 'Done' && taskQuery.data?.status === 'Review') {
+        const current = taskQuery.data
+        const holderRoster = current.assignee === null ? null : (usersQuery.data?.find((user) => user.id === current.assignee!.id) ?? null)
+        setToastMessage(describeMarkDoneRefusal(current.assignee === null ? null : userLabel(holderRoster ?? current.assignee)))
+        return
+      }
+
       setRefusal({ code, taskTitle: variables.taskTitle, message })
     },
   })
@@ -108,6 +129,26 @@ export function TaskDetailPage() {
 
   const reopenMutation = useReopenTaskMutation({
     onRefused: (code) => setToastMessage(describeErrorCode(code)),
+  })
+
+  const takeReviewMutation = useTakeReviewMutation({
+    onRefused: (code) => setToastMessage(describeErrorCode(code)),
+  })
+
+  const finishReviewMutation = useFinishReviewMutation({
+    onRefused: (code) => setToastMessage(describeErrorCode(code)),
+  })
+
+  const stepOffReviewMutation = useStepOffReviewMutation({
+    onRefused: (code, message) => {
+      if (code === 'Task.StepOffReview.ReasonRequired') {
+        setStepOffReviewErrorMessage(describeErrorCode(code))
+        return
+      }
+
+      setStepOffReviewOpen(false)
+      setToastMessage(describeErrorCode(code, message))
+    },
   })
 
   const priorityMutation = useUpdatePriorityMutation({
@@ -163,11 +204,29 @@ export function TaskDetailPage() {
       }
 
       if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
-        const firstMove = task.allowedTransitions.find((t) => t.operation === 'Move')
-
-        if (firstMove !== undefined) {
+        // A1 one-primary rule (`WorkflowStrip`, SPEC §12): Take review >
+        // Finish review > the forward move (Mark Done included — it's just
+        // the forward move out of Review). Review→InProgress (send back) is
+        // the one backward move and is never bound to `⌘↵`.
+        if (task.canTakeReview) {
           event.preventDefault()
-          moveMutation.mutate({ taskId: task.id, toStatus: firstMove.status, version: task.version, taskTitle: task.title })
+          takeReviewMutation.mutate({ taskId: task.id, version: task.version })
+          return
+        }
+
+        if (task.canFinishReview) {
+          event.preventDefault()
+          finishReviewMutation.mutate({ taskId: task.id, version: task.version })
+          return
+        }
+
+        const forwardMove = task.allowedTransitions.find(
+          (t) => t.operation === 'Move' && !(task.status === 'Review' && t.status === 'InProgress'),
+        )
+
+        if (forwardMove !== undefined) {
+          event.preventDefault()
+          moveMutation.mutate({ taskId: task.id, toStatus: forwardMove.status, version: task.version, taskTitle: task.title })
         }
 
         return
@@ -195,7 +254,7 @@ export function TaskDetailPage() {
 
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [taskQuery.data, boardQuery.data, moveMutation, navigate])
+  }, [taskQuery.data, boardQuery.data, moveMutation, takeReviewMutation, finishReviewMutation, navigate])
 
   if (taskQuery.isPending) {
     return (
@@ -216,6 +275,12 @@ export function TaskDetailPage() {
 
   const task = taskQuery.data
   const { moves, reopen, showTakeOver } = getTaskActionView(task)
+  const reviewerRoster = task.reviewer === null ? null : (usersQuery.data?.find((user) => user.id === task.reviewer!.id) ?? null)
+  const reviewerName = task.reviewer === null ? null : userLabel(reviewerRoster ?? task.reviewer)
+  const isCallerReviewer = task.reviewer !== null && task.reviewer.id === userId
+  const isCallerHolder = task.assignee !== null && task.assignee.id === userId
+  const holderRoster = task.assignee === null ? null : (usersQuery.data?.find((user) => user.id === task.assignee!.id) ?? null)
+  const holderName = task.assignee === null ? null : userLabel(holderRoster ?? task.assignee)
 
   function handlePriorityChange(priority: TaskPriority) {
     setPriorityError(null)
@@ -278,7 +343,27 @@ export function TaskDetailPage() {
                 assignMutation.mutate({ taskId: task.id, assigneeId: userId, version: task.version })
               }
             }}
+            canTakeReview={task.canTakeReview}
+            isTakeReviewPending={takeReviewMutation.isPending}
+            onTakeReview={() => takeReviewMutation.mutate({ taskId: task.id, version: task.version })}
+            canFinishReview={task.canFinishReview}
+            isFinishReviewPending={finishReviewMutation.isPending}
+            onFinishReview={() => finishReviewMutation.mutate({ taskId: task.id, version: task.version })}
+            canStepOffReview={task.canStepOffReview}
+            isCallerReviewer={isCallerReviewer}
+            isCallerHolder={isCallerHolder}
+            isReviewFinished={task.reviewCompletedAt !== null}
+            isStepOffReviewPending={stepOffReviewMutation.isPending}
+            onStepOffReview={() => stepOffReviewMutation.mutate({ taskId: task.id, version: task.version })}
+            onStepOffReviewRequested={() => {
+              setStepOffReviewErrorMessage(null)
+              setStepOffReviewOpen(true)
+            }}
+            reviewerName={reviewerName}
+            holderName={holderName}
           />
+
+          <TimeLogPanel taskId={task.id} taskCreatedAt={task.createdAt} onNotify={setToastMessage} />
 
           <section aria-labelledby="activity-heading" className="flex flex-col gap-[var(--space-4)]">
             <div className="flex flex-wrap items-center justify-between gap-[var(--space-2)]">
@@ -325,6 +410,22 @@ export function TaskDetailPage() {
             reopenMutation.mutate(
               { taskId: task.id, reason, version: task.version },
               { onSuccess: () => setReopenOpen(false) },
+            )
+          }}
+        />
+      )}
+
+      {stepOffReviewOpen && task.reviewer !== null && (
+        <StepOffReviewDialog
+          reviewerName={reviewerName ?? task.reviewer.userName}
+          isFinished={task.reviewCompletedAt !== null}
+          isPending={stepOffReviewMutation.isPending}
+          errorMessage={stepOffReviewErrorMessage}
+          onCancel={() => setStepOffReviewOpen(false)}
+          onSubmit={(reason) => {
+            stepOffReviewMutation.mutate(
+              { taskId: task.id, version: task.version, reason },
+              { onSuccess: () => setStepOffReviewOpen(false) },
             )
           }}
         />

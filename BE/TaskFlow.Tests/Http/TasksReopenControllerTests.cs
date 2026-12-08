@@ -47,7 +47,7 @@ namespace TaskFlow.Tests.Http
 
         public Task InitializeAsync()
         {
-            return _dbFixture.ResetTablesAsync("TaskNotifications", "TaskHistories", "Tasks");
+            return _dbFixture.ResetTablesAsync("TimeEntries", "TaskNotifications", "TaskHistories", "Tasks");
         }
 
         public Task DisposeAsync() => Task.CompletedTask;
@@ -287,9 +287,30 @@ namespace TaskFlow.Tests.Http
             // only be done by the assignee.
             current = await MoveAsync(assignee.Client, current.Id, TaskWorkflowStatus.InProgress, current.Version);
             current = await MoveAsync(assignee.Client, current.Id, TaskWorkflowStatus.Review, current.Version);
-            current = await MoveAsync(closer.Client, current.Id, TaskWorkflowStatus.Done, current.Version);
+
+            // ADR 0010 / f11 Amendment A1: closer takes the review and
+            // finishes it; the holder (assignee) performs the Done move.
+            var taken = await TakeReviewAsync(closer.Client, current.Id, current.Version);
+            var finished = await FinishReviewAsync(closer.Client, current.Id, taken.Version);
+            current = await MoveAsync(assignee.Client, current.Id, TaskWorkflowStatus.Done, finished.Version);
 
             return (current, assignee.UserId, assignee.Client);
+        }
+
+        private async Task<TaskDetailRes> TakeReviewAsync(HttpClient client, long id, Guid version)
+        {
+            var response = await client.PutAsJsonAsync($"api/v1/tasks/{id}/take-review", new { version });
+            var body = await response.Content.ReadFromJsonAsync<ResultRes<TaskDetailRes>>(JsonOptions);
+            Assert.True(response.IsSuccessStatusCode && body!.Success, $"take review failed: {body?.ErrorCode}");
+            return body!.Result!;
+        }
+
+        private async Task<TaskDetailRes> FinishReviewAsync(HttpClient client, long id, Guid version)
+        {
+            var response = await client.PutAsJsonAsync($"api/v1/tasks/{id}/finish-review", new { version });
+            var body = await response.Content.ReadFromJsonAsync<ResultRes<TaskDetailRes>>(JsonOptions);
+            Assert.True(response.IsSuccessStatusCode && body!.Success, $"finish review failed: {body?.ErrorCode}");
+            return body!.Result!;
         }
 
         private async Task<(HttpClient Client, long UserId)> CreateAuthenticatedClientAsync(string? role)

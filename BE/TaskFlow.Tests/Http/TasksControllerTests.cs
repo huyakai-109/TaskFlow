@@ -47,7 +47,7 @@ namespace TaskFlow.Tests.Http
             // migration-seeded admin and other tests' fixtures within the same
             // shared "mydb_test" database (DatabaseCollection runs serially).
             // Each test below creates its own uniquely-named user instead.
-            return _dbFixture.ResetTablesAsync("TaskHistories", "TaskNotifications", "Tasks");
+            return _dbFixture.ResetTablesAsync("TimeEntries", "TaskHistories", "TaskNotifications", "Tasks");
         }
 
         public Task DisposeAsync() => Task.CompletedTask;

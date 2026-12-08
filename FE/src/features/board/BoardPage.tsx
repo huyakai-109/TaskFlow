@@ -17,6 +17,7 @@ import { useAuthSession } from '../../shared/hooks/useAuthSession'
 import { useBoardQuery } from '../../shared/hooks/useBoardQuery'
 import { useMoveTaskMutation } from '../../shared/hooks/useMoveTaskMutation'
 import { useOverdueTasksQuery } from '../../shared/hooks/useOverdueTasksQuery'
+import { useTakeReviewMutation } from '../../shared/hooks/useTakeReviewMutation'
 import { PresenceStack } from '../../shared/components/PresenceStack'
 import { STATUS_LABELS } from '../../shared/lib/statusLabels'
 
@@ -206,6 +207,11 @@ export function BoardPage() {
   // (now `shared/`) as the task-detail picker and its own "Take over" button.
   const takeOverMutation = useAssignTaskMutation({
     onRefused: (code, message) => setToastMessage(describeErrorCode(code, message)),
+  })
+
+  // f11 R1 — the board card menu's "Take review" entry; same shape as "Take over" above.
+  const takeReviewMutation = useTakeReviewMutation({
+    onRefused: (code) => setToastMessage(describeErrorCode(code)),
   })
 
   /**
@@ -437,6 +443,7 @@ export function BoardPage() {
                         takeOverMutation.mutate({ taskId, assigneeId: userId, version })
                       }
                     }}
+                    onTakeReview={(taskId, version) => takeReviewMutation.mutate({ taskId, version })}
                   />
                 )
               })}

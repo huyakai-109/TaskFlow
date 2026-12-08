@@ -20,7 +20,7 @@ namespace TaskFlow.Tests.DataAccess
 
         public Task InitializeAsync()
         {
-            return _fixture.ResetTablesAsync("TaskNotifications", "TaskHistories", "Tasks");
+            return _fixture.ResetTablesAsync("TimeEntries", "TaskNotifications", "TaskHistories", "Tasks");
         }
 
         public Task DisposeAsync() => Task.CompletedTask;

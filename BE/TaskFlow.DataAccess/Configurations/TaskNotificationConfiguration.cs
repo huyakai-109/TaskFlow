@@ -8,6 +8,8 @@ namespace TaskFlow.DataAccess.Configurations
     {
         public void Configure(EntityTypeBuilder<TaskNotification> builder)
         {
+            builder.Property(n => n.Reason).HasMaxLength(500);
+
             builder
                 .HasOne<Entities.User>()
                 .WithMany()

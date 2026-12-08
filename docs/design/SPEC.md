@@ -323,3 +323,96 @@ Visible only with `ExportReports`. Fetched with the bearer token (`fetchAuthenti
 
 ### 11.9 Removed with Activity
 `FE/src/features/activity/` (page, filter bar, row, hook and its test), `FE/src/api/activity.ts`, the `ActivityEntry`/cursor types in `FE/src/api/types.ts`, the three `Activity.GetList.*` entries in `FE/src/api/errorMessages.ts`, the Activity nav item, icon and breadcrumb. The Task detail "Activity" timeline (per-task F04 history) is **not** this feature and stays.
+
+
+## 12. Review ownership, time log, bell events (F11, added 2026-11-23)
+
+Contract: [docs/features/f11-review-and-time-log.md](../features/f11-review-and-time-log.md); [ADR 0009](../adr/0009-review-ownership-and-time-logging.md). **Supersedes §10.1** (a Reviewer field is now shown) and the §5.8/§10.12 subtitle "Anyone except the assignee can review." Where this section and f11 differ, f11 wins on data, this section on presentation. Tokens only (teal accent §10.18), light and dark through `var()`; every button is the shared `Button` (`FE/src/shared/components/Button.tsx`) — `primary` only for the one main action of a surface, `secondary` for row actions, `ghost` for tertiary, `danger` for delete confirmations.
+
+**Amendment A1 (2026-11-26, ADR 0010):** Finish review / Mark Done / Step off review. **One primary per surface:** precedence Take review > Finish review > Mark Done > the forward move; every other move is `secondary`; Step off is `ghost`. A surface may have no primary. `⌘↵` binds to the surface's primary, if any.
+
+### 12.1 Task detail
+- **Properties panel (approved mock pass, 2026-11-26):** implements `docs/design/mocks/f11-ui-mock.html` ("PROPERTIES PANEL") as the visual target. Column widths 340–360px (was 260–300) so dates and names never wrap at the panel's own width; stacks under content at 390 (unchanged). 96px label column, 40px rows, one line each, hairline separators between rows (`border-t`, not a gap) — replaces the earlier plain-gap stack.
+  - **Every "people" row — Assignee, Reviewer, Created — shares one shape: `[avatar 20] name` then trailing info**, never a row of its own without an avatar. Only a row's own text truncates (ellipsis + `title`); the avatar and name never reflow onto separate lines.
+  - **Assignee**: avatar 20 + name, one line. Locked (Review/Done): name stays plain text (not the picker button) plus a small lock icon after it, `aria-label`/`title` "Locked while in Review" (Review only reads "in Review"; Done reads "Locked while Done").
+  - **Reviewer** under Assignee: reuses the board card's avatar-ring indicator (`ReviewerAvatar`, in `shared/components/`, size 20 to match the Assignee avatar) instead of a filled text chip, followed by the name and a short status word *immediately after the name* — never colour alone (ring style + badge shape + the word all carry the state). The status word is prefixed with "· " (the same separator the Created row uses between name and date), and the name itself never carries `flex-1` — a stretched name used to shove the status word to the row's far right edge instead of right after the text (bug fix):
+    - Review, no reviewer: empty dashed-ring slot + **"Needs a reviewer"** (`warning`, no "· " prefix — there is no preceding name).
+    - reviewer set, `reviewCompletedAt` null: warning ring + name + **"· in review"** (`warning`).
+    - `reviewCompletedAt` set: success ring + name + **"· reviewed"** (`success`).
+    - "(deactivated)" muted suffix stays, next to the name. `—` when the task is outside Review (unchanged).
+  - **Created**: creator's avatar (new — it had none before) + name + muted **"· {date}"** (e.g. "Huy Truong · Nov 5, 2026"), the same name-then-"· "-trailing-info shape as Reviewer. `Updated` stays date-only (no actor is tracked for it).
+- **Workflow card actions** (server flags only):
+  - `canTakeReview` → **Take review** (`primary`, `⌘↵`). Helper: "You'll be the only one who can finish or send it back."
+  - Reviewer, not finished (`canFinishReview`) → **Finish review** (`primary`, `⌘↵`), helper "{holder} will be told they can mark it Done." · **Send back for rework** (`secondary`, from `allowedTransitions` InProgress) · **Step off review** (`ghost`, no dialog, no reason).
+  - Reviewer, finished → line "You finished this review — {holder} can mark it Done." + **Send back for rework** (`secondary`). No primary.
+  - Holder, finished (`allowedTransitions` has Done) → line "Reviewed by {name} — you can mark it Done" + **Mark Done** (`primary`, `⌘↵`).
+  - Holder, not finished → line "In review by {name}" or "Waiting for someone to take the review". No action.
+  - `canStepOffReview` and caller ≠ reviewer (Manager/Admin) → **Step off review…** (`secondary`) opening a dialog: title "Step {name} off this review?", body when finished "Their finished review will be discarded and the task will need a new reviewer.", required textarea "Reason" (≤ 500, counter, server `validates` under the field), buttons **Step off review** (`primary`) / Cancel `Esc`.
+  - Move labels: Review→Done "Mark Done"; Review→InProgress "Send back for rework". The old "Approve", "Send back" and "Move to Done" labels are retired.
+- **Time log panel** (below Workflow, above Activity), card radius 14. **Approved visual target: `docs/design/mocks/f11-timelog-mock.html`** (panel, Log time / Edit / Delete dialogs, 390 row wrap, dark and light); the bullets below are its behaviour:
+  - Header "Time log" + totals line "Work 2h · Review 45m · Total 2h 45m" (zero → `0m`, never blank); expandable "By person" list (avatar 20, name, `Work 2h · Review 0m`, "(deactivated)" suffix).
+  - **Log time** (`secondary`, shown iff `canLogWork || canLogReview`) opens a dialog (§4 Dialog spec, title "Log time"):
+    - Kind segmented control (Work / Review). Only the allowed kinds are enabled; a disabled option shows a visible reason, "Only people who held this task can log work" or "Only someone who reviewed this task can log review time".
+    - **Time spent**: one text input with a visible label "Time spent", `placeholder="e.g. 1.5, 1h30, 90m"`, `inputMode="text"`, `autoComplete="off"`, `maxLength={16}`, and helper text "Hours (1.5), hours and minutes (1h30) or minutes (90m)." Parsing follows f11 **R8a**. When the text parses, a muted line under the input reads "Logs {formatDuration(minutes)}" (e.g. "Logs 1h 30m"), in an `aria-live="polite"` region, so `1.5` is visibly confirmed as 1h 30m. Validation errors show under the field (`aria-invalid`, `aria-describedby`) on blur and on submit, never while typing:
+      - `Client.TimeEntry.Duration.Required` — "Enter the time spent."
+      - `Client.TimeEntry.Duration.Unparseable` — "Enter time like 1.5, 1h30 or 90m."
+      - `Client.TimeEntry.Duration.OutOfRange` — "Enter between {min}m and {formatDuration(max)}." (from `limits`, today "Enter between 1m and 16h.")
+      - `Client.TimeEntry.Duration.BareHoursTooLarge` — "{n} hours is over the {formatDuration(max)} limit. For minutes, type {n}m."
+      These are client-side checks only. A server `Request.Validation.Failed` on `minutes` (which should not happen after a client pass) shows its `validates` message under the same field.
+    - Date input (`max = today`, `min = max(today − maxBackdateDays, created date)`).
+    - Note textarea (≤ 500, counter).
+    - Submit **Log time** (`primary`): blocked while the duration does not parse, disabled with a spinner while in flight, and input kept on failure. The request body carries only the integer `minutes` produced by the parser. Server codes are mapped to the copy below.
+  - **Edit entry** (overflow → Edit) opens the same dialog titled "Edit time entry". Kind is shown read-only as its chip (immutable, f11 R11). Time spent is pre-filled with `formatDuration(entry.minutes)` (`1h 30m`, `2h`, `45m`), and date and note with their stored values. Submit **Save** (`primary`) sends `minutes`, `workedOn`, `note`, `version`.
+  - Entry list (paged 20, "Show more" `secondary`): row = avatar, name, kind chip (Work = `accent-soft`/`accent-ink` text "Work"; Review = `column` bg/`text` "Review"), duration, date `20 Nov`, note (2-line clamp, expandable), and for `canEdit`/`canDelete` an overflow menu (Edit / Delete). Delete confirms with a `danger` dialog "Delete this entry? It stays in the activity log." Empty: dashed card "No time logged yet."
+  - Error copy: `FutureDate` "You can't log time for a future date." · `TooOld` "You can only log time for the last 30 days." · `BeforeTaskCreated` "That date is before this task was created." · `DailyLimitExceeded` "That would take you over 16 hours on {date}." · `NotHolder` "Only people who have held this task can log work on it." · `NotReviewer` "Only someone who reviewed this task can log review time." · `StatusNotAllowed` "Work can't be logged while the task is in Backlog." · `EditWindowClosed` "Entries can only be changed for 7 days." · `NotOwner` "You can only change your own entries." · `Conflict` "Someone changed this meanwhile — refreshed, try again."
+  - Review codes:
+    - `Task.TakeReview.AlreadyTaken` "{name} is already reviewing this." · `.ActorIsAssignee` "You can't review your own task." · `.Conflict`/`.NotInReview` "This task changed — refreshed."
+    - `Task.FinishReview.NoReviewer` "Take the review first." · `.NotReviewer` "Only {reviewer} can finish this review." · `.AlreadyFinished` "This review is already finished." · `.Conflict`/`.NotInReview` "This task changed — refreshed."
+    - `Task.StepOffReview.AlreadyFinished` "You've already finished this review. To change your verdict, send it back for rework." · `.NotPermitted` "Only the reviewer or a manager can step someone off this review." · `.ReasonRequired` "Give a reason." · `.NoReviewer`/`.Conflict`/`.NotInReview` "This task changed — refreshed."
+    - `Task.Move.ReviewerRequired` "Take the review first." · `Task.Move.ActorNotReviewer` "Only {reviewer} can send this back." · `Task.Move.ReviewNotFinished` "The review isn't finished yet." · `Task.Move.ActorNotAssignee` on a Review→Done attempt: "Only {holder} can mark this Done." (other moves keep the existing copy).
+
+### 12.2 Board card
+- Review column: one reviewer indicator after the assignee avatar, same slot, 18px (matches the assignee avatar) — **no chip text at any width** (revised 2026-11-26: the earlier text-chip design, hidden below 170px, read as too wordy and its label collided with the card's own corner badge at 1440px). Three states, `ReviewerAvatar`:
+  - no reviewer → an empty circle slot (no image/initials), dashed `--color-text-muted` ring, eye-off corner badge. `aria-label` "Needs a reviewer".
+  - in review → reviewer's avatar, solid `--color-warning` ring, eye corner badge. `aria-label` "In review by {name}" (append " (deactivated)" for a deactivated reviewer).
+  - finished → reviewer's avatar, solid `--color-success` ring, check corner badge. `aria-label` "Review finished by {name}" (append " (deactivated)" for a deactivated reviewer).
+  State is never colour alone: badge shape and ring style (dashed/solid) both change with it too. The accessible name doubles as a tooltip, shown on hover and keyboard focus, dismissible with Esc.
+  The card action (§10.11, `CardMoveAction`) offers **Take review** when `canTakeReview` and **Mark Done** when `allowedTransitions` has Done; drag Review→Done follows `allowedTransitions` (D10) unchanged.
+  The board card uses this avatar-ring indicator; the Properties panel and My tasks follow the approved mock instead (`docs/design/mocks/f11-ui-mock.html`, §12.1/§12.3).
+- Done column: unchanged (`Locked · date`). Showing "Approved by {reviewer}" is out of scope (COMING-SOON B6 stays).
+
+### 12.3 My tasks
+Every row in every section (In progress, Up next, Ready for you to review, Your reviews, Your work in review) follows the approved mock's row shape (`docs/design/mocks/f11-ui-mock.html`, "ROW"), replacing the two-line layout from the previous pass (that "fix" — actions on their own full-width line below the title — made every row tall and its text cramped). **The overflow menu below reopens a question Part A had settled the other way** ("no overflow menu, as approved in Part A," `docs/prompts/f11-frontend-lead.md`) — the user re-approved it after review, given a real overlap bug the plain-button layout could not otherwise fix cleanly:
+- **Row = a 3-column grid `[avatar 32 | title + one meta line | actions]`**, actions on the *same* line as the title (not below it), column gap 12px, row padding 12/16, `min-height` 64px (not a fixed height — a row with no room for its actions on one line wraps its own actions onto a second line rather than squeezing the title, see below). No priority icon in the row (dropped — the mock doesn't carry one; priority still shows in the Board card and the task-detail Properties panel).
+- **Title**: `{title} #{id}` (id muted, smaller), one line, truncates. **Meta**: one muted 12px line, 4px below the title, parts joined with " · " — an overdue part ("Overdue 11d") in the danger colour, else a plain due date ("Due Nov 30") or nothing when there's no due date; "Assigned to {name}" appended the same way for the Review sections (the other sections are always the viewer's own task and skip it).
+- **Actions column** is `auto`-sized and anchored to the grid's end — never `flex-1` — so it can never squeeze the title column to nothing (the "title squeezed to one letter, buttons overlapping it" bug this pass fixes). A long status chip next to a button is capped and wraps onto its own second action-line rather than reclaiming title width. Below `sm` (390, phone) the grid drops to 2 columns and the actions cell spans both on its own second row — the mock's row targets a ~980px two-column layout, not a 390px single column, and one line at that width leaves too little room for a title next to even one action.
+- **In progress / Up next**: unchanged compact single button (Submit for review / Start), from `allowedTransitions`, `secondary`.
+- **Ready for you to review** reads `GET /tasks?reviewQueue=true` (server-paged, first 5 + total; "see all" → Board), not the board cache filter — the "may not be complete" note is dropped for this section only. Each row: **Take review** (`primary`). Subtitle: "Unclaimed reviews — take one and it's yours."
+- **Your reviews**: unfinished rows → **Finish review** (`primary`) + a "⋯" **overflow menu** ("More actions") with "Send back for rework" and "Step off review" — replaces the earlier three look-alike buttons (two buttons plus Finish review all fighting for the same line; the mock's own proposal, reverted once already after Gate 1b, now reinstated because it's what actually fits). Finished rows → chip "Finished · waiting for {holder}" (`success`) + the same menu with "Send back for rework" only (no Step off — a reviewer who already finished can't step off, ADR 0010). Empty: "You're not reviewing anything." The menu follows the same accessible popover pattern already used twice in this codebase (`CardMoveAction`, `SortMenu`): `role="menu"`/`"menuitem"`, arrow-key roving focus, Esc closes and returns focus to the trigger — pulled into one generic `OverflowMenu` (`shared/components/`) for this, its first use outside a move list.
+- **Your work in review**: chip "Waiting for a reviewer" / "In review by {name}" (`warning`) / "Reviewed by {name} — ready for Done" (`success` — was incorrectly the same `warning` colour as the other two states before this pass). Finished rows also get **Mark Done** (`secondary`, the row action) from `allowedTransitions`, next to the chip.
+
+### 12.4 Bell
+- Row text (actor = `userLabel`, title in quotes, bold if unread):
+  - ReturnedForRework — "“{title}” was sent back for rework by {actor}" (unchanged)
+  - Assigned — "{actor} assigned you “{title}”"
+  - Reopened — "{actor} reopened “{title}”" + second line, muted, 2-line clamp: "Reason: {reason}"
+  - ReviewTaken — "{actor} is reviewing “{title}”"
+  - ReviewCompleted — "{actor} finished reviewing "{title}" — you can mark it Done" (A1; the em dash is literal)
+  - unknown future value — "“{title}” was updated"
+- **Pinned review-queue row** at the top of the panel when the caller holds `ReviewTasks` and the queue count > 0: icon + "{n} task(s) waiting for review" → link `/my-tasks`. Not a notification row: no unread dot, not marked read, **not in the badge**. Count from `useReviewQueueQuery` (`['board','review-queue']`, `length=1`, `refetchInterval 30_000`).
+- Empty states: no rows and no queue → "You're all caught up." · no rows but queue > 0 → only the pinned row + "No other notifications."
+- Badge: unread stored notifications only (unchanged F06 D4).
+
+### 12.5 Accessibility
+Every action is a real `<button>` with a visible label; icon-only reviewer badge/chip carry `aria-label`. Dialogs use `useDialogA11y` (focus in, Esc, focus return). Success/failure announced through the existing `MoveToast` live region. Kind and status chips always carry text. Touch targets ≥ 44 px at 390. Numbers in totals right-aligned in the by-person list. Review chips always carry icon + text; colour is never the only signal. `success` on `success-surface` must meet 4.5:1 in light and dark (verify with the token values). Mark Done / Finish review results are announced via `MoveToast`.
+
+### 12.6 Widths
+- **390:** properties panel stacks under content; Time log rows wrap (name + duration on line 1, date + note on line 2); dialog full-width minus 16 px; board shows one column (tab bar, §3) and the card's Take review is in its action menu. Workflow card actions wrap, primary first, every target ≥ 44 px. My tasks rows stay on one line (the approved My tasks mock, §12.3); only at 390, where the one-line row does not fit, they use the two-row layout with the actions on a second row. The board card's Mark Done sits in its action menu.
+- **768:** two-column task detail collapses to one; My tasks sections stacked.
+- **1440:** layout as §10.10; My tasks shows four sections in the existing 3-column grid (Review sections stacked in column 3).
+- **768 / 1440 (A1):** unchanged layout. Verify the three review chips in light and dark at all three widths.
+
+Verify light and dark at each width.
+
+### 12.7 Token addition (A1)
+`--color-success-surface`: light `#e8f5ee`, dark `#16301f` (proposed; contrast to be verified, needs Q6 sign-off). Added to all three token blocks of `tokens.css` (light `:root`, `@media (prefers-color-scheme: dark)`, `:root[data-theme='dark']`) and mapped in `global.css` `@theme inline` as `success-surface`, following the existing token-mapping mechanism (§9).

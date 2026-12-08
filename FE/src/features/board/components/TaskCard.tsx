@@ -10,6 +10,7 @@ import { chipBase, DueChip, OverdueChip } from '../../../shared/components/DueDa
 import { PriorityIcon } from '../../../shared/components/PriorityIcon'
 import { useUsersQuery } from '../../../shared/hooks/useUsersQuery'
 import { dueDateFormatter } from '../../../shared/lib/dueDate'
+import { ReviewerAvatar } from '../../../shared/components/ReviewerAvatar'
 import { userLabel } from '../../../shared/lib/userLabel'
 
 function LockIcon() {
@@ -39,6 +40,8 @@ interface TaskCardProps {
   onMove: (taskId: number, toStatus: TaskStatus, version: string) => void
   /** Revision R2 "Take over" — rendered strictly from `task.canTakeOver` (`CardMoveAction`'s `takeOver` prop). */
   onTakeOver: (taskId: number, version: string) => void
+  /** f11 R1 "Take review" — rendered strictly from `task.canTakeReview` (`CardMoveAction`'s `takeReview` prop). */
+  onTakeReview: (taskId: number, version: string) => void
 }
 
 /**
@@ -49,11 +52,13 @@ interface TaskCardProps {
  * shortcut, not a second way to reach the same action for keyboard users, who
  * use the buttons instead.
  */
-export function TaskCard({ task, onMove, onTakeOver }: TaskCardProps) {
+export function TaskCard({ task, onMove, onTakeOver, onTakeReview }: TaskCardProps) {
   const moves = task.allowedTransitions.filter((t) => t.operation === 'Move')
   const usersQuery = useUsersQuery()
   const assigneeId = task.assignee?.id
   const assigneeRoster = assigneeId === undefined ? null : (usersQuery.data?.find((user) => user.id === assigneeId) ?? null)
+  const reviewerId = task.reviewer?.id
+  const reviewerRoster = reviewerId === undefined ? null : (usersQuery.data?.find((user) => user.id === reviewerId) ?? null)
   const { setNodeRef, setActivatorNodeRef, listeners, attributes, transform, isDragging } = useDraggable({
     id: `task-${task.id}`,
     data: { task },
@@ -115,6 +120,7 @@ export function TaskCard({ task, onMove, onTakeOver }: TaskCardProps) {
           moves={moves}
           onMove={(status) => onMove(task.id, status, task.version)}
           takeOver={task.canTakeOver ? { onSelect: () => onTakeOver(task.id, task.version) } : undefined}
+          takeReview={task.canTakeReview ? { onSelect: () => onTakeReview(task.id, task.version) } : undefined}
         />
         {task.assignee !== null && (
           // shortcut: fixed 18px instead of the old 16/20px container-query
@@ -130,6 +136,28 @@ export function TaskCard({ task, onMove, onTakeOver }: TaskCardProps) {
               size={18}
             />
           </span>
+        )}
+        {/*
+         * f11 SPEC §12.2, revised 2026-11-26 — Review column only, three
+         * states (A1), shown as an avatar ring + corner badge, never chip
+         * text (too wordy at this width, and the old label collided with
+         * the card's corner badge at 1440px — see `ReviewerAvatar` for the
+         * full state table and the "never colour alone" rationale).
+         */}
+        {task.status === 'Review' && (
+          <ReviewerAvatar
+            reviewer={
+              task.reviewer === null
+                ? null
+                : {
+                    id: task.reviewer.id,
+                    name: userLabel(reviewerRoster ?? task.reviewer),
+                    avatarUrl: reviewerRoster?.avatarUrl ?? null,
+                    isDeactivated: reviewerRoster?.isActive === false,
+                  }
+            }
+            isCompleted={task.reviewCompletedAt !== null}
+          />
         )}
       </div>
       {/*

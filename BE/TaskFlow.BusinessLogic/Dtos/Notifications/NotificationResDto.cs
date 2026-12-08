@@ -22,6 +22,10 @@ namespace TaskFlow.BusinessLogic.Dtos.Notifications
         public NotificationTaskResDto Task { get; set; } = null!;
 
         public NotificationActorResDto? Actor { get; set; }
+
+        // ADR 0009 / f11 R14: carries the reopen reason; null for every
+        // other event, including legacy ReturnedForRework rows (AC22).
+        public string? Reason { get; set; }
     }
 
     public class NotificationTaskResDto

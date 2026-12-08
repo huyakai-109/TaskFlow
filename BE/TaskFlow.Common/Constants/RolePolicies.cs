@@ -32,6 +32,9 @@
                 // appended at the end (seed ids are positional) -> 16, 17.
                 Permissions.Reports.ViewReports,
                 Permissions.Reports.ExportReports,
+
+                // ADR 0009 / f11 M2: appended at the end -> 18.
+                Permissions.Tasks.ReviewTasks,
             ];
         }
 
@@ -61,6 +64,9 @@
                 // Appended at the end -> 1015, 1016.
                 Permissions.Reports.ViewReports,
                 Permissions.Reports.ExportReports,
+
+                // ADR 0009 / f11 M2: appended at the end -> 1017.
+                Permissions.Tasks.ReviewTasks,
             ];
         }
 
@@ -77,6 +83,9 @@
                 Permissions.Tasks.UpdateTasks,
                 Permissions.Tasks.MoveTasks,
                 Permissions.Tasks.AssignTasks,
+
+                // ADR 0009 / f11 M2: appended at the end -> 2006.
+                Permissions.Tasks.ReviewTasks,
             ];
         }
     }

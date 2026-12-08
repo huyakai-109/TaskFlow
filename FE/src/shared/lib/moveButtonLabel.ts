@@ -25,5 +25,15 @@ export function moveButtonLabel(status: TaskStatus, move: AllowedTransition): st
     return 'Start'
   }
 
+  // A1 (docs/design/SPEC.md §12.1 "Move labels") — the old "Approve"/"Send
+  // back"/"Move to Done" labels for these two edges are retired.
+  if (status === 'Review' && move.status === 'Done') {
+    return 'Mark Done'
+  }
+
+  if (status === 'Review' && move.status === 'InProgress') {
+    return 'Send back for rework'
+  }
+
   return `Move to ${STATUS_LABELS[move.status]}`
 }

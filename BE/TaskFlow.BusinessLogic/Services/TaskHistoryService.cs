@@ -40,64 +40,76 @@ namespace TaskFlow.BusinessLogic.Services
             }
 
             var histories = await unitOfWork.GetRepository<TaskHistory>().QueryAll();
-            var users = unitOfWork.DbContext.Set<User>().IgnoreQueryFilters().AsNoTracking();
 
             var query =
                 from h in histories
                 where h.TaskId == taskId
-                join u in users on h.ActorUserId equals (long?)u.Id into actorJoin
-                from actor in actorJoin.DefaultIfEmpty()
                 orderby h.CreatedAt, h.Id
-                select new TaskHistoryRow { History = h, ActorName = actor != null ? actor.UserName : null };
+                select h;
 
-            var page = await Pagination<TaskHistoryRow>.CreateAsync(query, start, length);
+            var page = await Pagination<TaskHistory>.CreateAsync(query, start, length);
 
-            // AssigneeChanged's FromValue/ToValue are user ids as text (T2);
-            // resolving them to a display name for the message needs a
-            // second batch lookup, since the actor join above only resolves
-            // the acting user, not the assignees named in the entry's values.
-            var assigneeIds = new List<long>();
+            // ADR 0010 / f11 Amendment A1 "Names" (Issue 2 + Issue 3): one
+            // batched Users lookup covering the actor ids plus every id
+            // parsed from AssigneeChanged From/To, ReviewTaken To,
+            // ReviewCompleted To, and ReviewSteppedOff From - no per-row
+            // query, resolved as PersonNameHelper.Label (DisplayName trimmed
+            // non-blank, else UserName), in memory (not relying on SQL
+            // translation of IsNullOrWhiteSpace).
+            var ids = new List<long>();
             foreach (var row in page.Items)
             {
-                if (row.History.Event != TaskHistoryEvent.AssigneeChanged)
+                if (row.ActorUserId.HasValue)
                 {
-                    continue;
+                    ids.Add(row.ActorUserId.Value);
                 }
 
-                if (long.TryParse(row.History.FromValue, out var fromId))
+                switch (row.Event)
                 {
-                    assigneeIds.Add(fromId);
-                }
+                    case TaskHistoryEvent.AssigneeChanged:
+                        if (long.TryParse(row.FromValue, out var fromAssigneeId))
+                        {
+                            ids.Add(fromAssigneeId);
+                        }
 
-                if (long.TryParse(row.History.ToValue, out var toId))
-                {
-                    assigneeIds.Add(toId);
+                        if (long.TryParse(row.ToValue, out var toAssigneeId))
+                        {
+                            ids.Add(toAssigneeId);
+                        }
+
+                        break;
+                    case TaskHistoryEvent.ReviewTaken:
+                    case TaskHistoryEvent.ReviewCompleted:
+                        if (long.TryParse(row.ToValue, out var reviewerToId))
+                        {
+                            ids.Add(reviewerToId);
+                        }
+
+                        break;
+                    case TaskHistoryEvent.ReviewSteppedOff:
+                        if (long.TryParse(row.FromValue, out var reviewerFromId))
+                        {
+                            ids.Add(reviewerFromId);
+                        }
+
+                        break;
                 }
             }
 
-            var assigneeNames = new Dictionary<long, string?>();
-            if (assigneeIds.Count > 0)
+            var labels = new Dictionary<long, string>();
+            if (ids.Count > 0)
             {
-                var distinctIds = assigneeIds.Distinct().ToList();
-                assigneeNames = await unitOfWork.DbContext.Set<User>()
+                var distinctIds = ids.Distinct().ToList();
+                var users = await unitOfWork.DbContext.Set<User>()
                     .IgnoreQueryFilters()
                     .AsNoTracking()
                     .Where(u => distinctIds.Contains(u.Id))
-                    .ToDictionaryAsync(u => u.Id, u => u.UserName);
+                    .Select(u => new { u.Id, u.UserName, u.DisplayName })
+                    .ToListAsync();
+                labels = users.ToDictionary(u => u.Id, u => PersonNameHelper.Label(u.DisplayName, u.UserName));
             }
 
-            var items = page.Items.Select(row =>
-            {
-                string? fromAssigneeName = null;
-                string? toAssigneeName = null;
-                if (row.History.Event == TaskHistoryEvent.AssigneeChanged)
-                {
-                    fromAssigneeName = long.TryParse(row.History.FromValue, out var fromId) && assigneeNames.TryGetValue(fromId, out var fromName) ? fromName : null;
-                    toAssigneeName = long.TryParse(row.History.ToValue, out var toId) && assigneeNames.TryGetValue(toId, out var toName) ? toName : null;
-                }
-
-                return BuildDto(row.History, row.ActorName, fromAssigneeName, toAssigneeName);
-            }).ToList();
+            var items = page.Items.Select(history => BuildDto(history, labels)).ToList();
 
             return (string.Empty, new Pagination<TaskHistoryResDto>
             {
@@ -109,9 +121,35 @@ namespace TaskFlow.BusinessLogic.Services
             });
         }
 
-        private TaskHistoryResDto BuildDto(TaskHistory history, string? actorName, string? fromAssigneeName, string? toAssigneeName)
+        private TaskHistoryResDto BuildDto(TaskHistory history, Dictionary<long, string> labels)
         {
             var occurredAtLocal = history.CreatedAt.ToTimezone(_timeZone);
+            var actorName = history.ActorUserId.HasValue && labels.TryGetValue(history.ActorUserId.Value, out var resolvedActorName) ? resolvedActorName : null;
+
+            string? fromAssigneeName = null;
+            string? toAssigneeName = null;
+            string? reviewerName = null;
+            var isSelfStepOff = false;
+
+            switch (history.Event)
+            {
+                case TaskHistoryEvent.AssigneeChanged:
+                    fromAssigneeName = long.TryParse(history.FromValue, out var fromId) && labels.TryGetValue(fromId, out var fromName) ? fromName : null;
+                    toAssigneeName = long.TryParse(history.ToValue, out var toId) && labels.TryGetValue(toId, out var toName) ? toName : null;
+                    break;
+                case TaskHistoryEvent.ReviewTaken:
+                case TaskHistoryEvent.ReviewCompleted:
+                    toAssigneeName = long.TryParse(history.ToValue, out var reviewerToId) && labels.TryGetValue(reviewerToId, out var reviewerToName) ? reviewerToName : null;
+                    break;
+                case TaskHistoryEvent.ReviewSteppedOff:
+                    if (long.TryParse(history.FromValue, out var reviewerFromId))
+                    {
+                        reviewerName = labels.TryGetValue(reviewerFromId, out var reviewerFromName) ? reviewerFromName : null;
+                        isSelfStepOff = history.ActorUserId.HasValue && history.ActorUserId.Value == reviewerFromId;
+                    }
+
+                    break;
+            }
 
             return new TaskHistoryResDto
             {
@@ -125,16 +163,8 @@ namespace TaskFlow.BusinessLogic.Services
                 Reason = history.Reason,
                 OccurredAt = history.CreatedAt,
                 OccurredAtLocal = occurredAtLocal,
-                Message = TaskHistoryMessages.Build(history.Event, actorName, history.FromValue, history.ToValue, history.Reason, fromAssigneeName, toAssigneeName),
+                Message = TaskHistoryMessages.Build(history.Event, actorName, history.FromValue, history.ToValue, history.Reason, fromAssigneeName, toAssigneeName, isSelfStepOff, reviewerName),
             };
-        }
-
-        // Join projection shape only - not returned past this service.
-        private class TaskHistoryRow
-        {
-            public TaskHistory History { get; set; } = null!;
-
-            public string? ActorName { get; set; }
         }
     }
 }

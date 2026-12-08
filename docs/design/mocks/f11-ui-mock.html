@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>F11 UI mock: My tasks review rows + properties panel</title>
+<style>
+:root{
+  --bg:#101114; --card:#1b1d22; --raised:#23262d; --border:#2c2f37; --text:#e8e9ec; --muted:#9aa0ab;
+  --accent:#39b3a2; --on-accent:#0b1f1c; --warn:#f0a35a; --warn-bg:#3a2a16; --ok:#4ade80; --ok-bg:#12301f; --danger:#f87171; --danger-bg:#3a1b1b;
+}
+:root[data-theme="light"]{
+  --bg:#f6f7f9; --card:#ffffff; --raised:#f0f2f5; --border:#dfe2e8; --text:#1b1d22; --muted:#5d6470;
+  --accent:#2f7f74; --on-accent:#ffffff; --warn:#9a5a00; --warn-bg:#fdf0dc; --ok:#17803d; --ok-bg:#dff5e6; --danger:#c0392b; --danger-bg:#fbe5e2;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/20px system-ui,Segoe UI,Roboto,sans-serif;padding:24px}
+h1{font-size:18px;margin:0 0 4px} p.note{color:var(--muted);margin:0 0 20px;max-width:760px}
+.bar{display:flex;gap:8px;margin-bottom:20px}
+.bar button{background:var(--raised);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:6px 12px;cursor:pointer}
+.grid{display:grid;grid-template-columns:minmax(0,520px) 360px;gap:32px;align-items:start}
+@media (max-width:980px){.grid{grid-template-columns:1fr}}
+h2{font-size:12px;font-weight:600;color:var(--muted);text-transform:none;margin:24px 0 8px;letter-spacing:.02em}
+h2:first-of-type{margin-top:0}
+h2 span{font-weight:400;margin-left:4px}
+/* ROW: 3 columns, 64px min height, actions on the same line */
+.row{display:grid;grid-template-columns:32px minmax(0,1fr) auto;align-items:center;column-gap:12px;
+  min-height:64px;padding:12px 16px;background:var(--card);border:1px solid var(--border);border-radius:12px;margin-bottom:8px}
+.row .ttl{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .ttl small{font-weight:400;color:var(--muted);margin-left:6px;font-size:12px}
+.row .meta{font-size:12px;line-height:16px;color:var(--muted);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .meta b{font-weight:500;color:var(--danger)}
+.row .meta i{font-style:normal;margin:0 6px;opacity:.6}
+.act{display:flex;align-items:center;gap:8px;flex-shrink:0}
+.btn{border-radius:8px;padding:6px 12px;font:600 13px/20px inherit;cursor:pointer;border:1px solid var(--border);background:var(--raised);color:var(--text);white-space:nowrap}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.icon{width:32px;height:32px;padding:0;display:grid;place-items:center}
+.chip{border-radius:999px;padding:2px 10px;font-size:12px;line-height:20px;white-space:nowrap;font-weight:500}
+.chip.warn{background:var(--warn-bg);color:var(--warn)} .chip.ok{background:var(--ok-bg);color:var(--ok)}
+.av{width:32px;height:32px;border-radius:50%;background:linear-gradient(135deg,#7c8cf8,#c084fc);display:grid;place-items:center;font-size:12px;font-weight:700;color:#fff}
+.av.s{width:20px;height:20px;font-size:9px}
+.av.ring-warn{box-shadow:0 0 0 2px var(--card),0 0 0 4px var(--warn)} .av.ring-ok{box-shadow:0 0 0 2px var(--card),0 0 0 4px var(--ok)}
+.av.dash{background:transparent;border:2px dashed var(--muted);color:var(--muted)}
+.menu{position:relative}
+.menu .pop{position:absolute;right:0;top:36px;z-index:2;min-width:200px;background:var(--raised);border:1px solid var(--border);border-radius:10px;padding:4px;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.menu .pop div{padding:8px 12px;border-radius:6px;font-size:13px}
+.menu .pop div:hover{background:var(--card)}
+.menu .pop .mute{color:var(--muted)}
+/* PROPERTIES PANEL */
+.panel{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:8px 16px}
+.prop{display:grid;grid-template-columns:96px minmax(0,1fr);align-items:center;min-height:40px;column-gap:12px}
+.prop+.prop{border-top:1px solid color-mix(in srgb,var(--border) 55%,transparent)}
+.prop .l{color:var(--muted);font-size:13px}
+.prop .v{display:flex;align-items:center;gap:8px;min-width:0}
+.prop .v .name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.prop .v .sub{color:var(--muted);font-size:13px;white-space:nowrap}
+.prop .v .sub.warn{color:var(--warn)} .prop .v .sub.ok{color:var(--ok)}
+.lock{color:var(--muted);font-size:12px}
+h3{font-size:12px;color:var(--muted);margin:20px 0 8px;font-weight:600}
+</style>
+</head>
+<body>
+<h1>F11 mock: My tasks review rows + properties panel</h1>
+<p class="note">Proposal only. Row = avatar | title + one meta line | actions on the SAME line (one primary, the rest in a menu). Fixed 64px row, 12/16 padding, 4px between title and meta. Properties = 96px label column, 40px rows, one line each.</p>
+<div class="bar"><button onclick="document.documentElement.dataset.theme='dark'">Dark</button><button onclick="document.documentElement.dataset.theme='light'">Light</button></div>
+
+<div class="grid">
+<section>
+  <h2>In progress <span>2</span></h2>
+  <div class="row"><div class="av">S</div><div><div class="ttl">Learn redis<small>#7</small></div><div class="meta"><b>Overdue 10d</b></div></div><div class="act"><button class="btn">Submit for review</button></div></div>
+
+  <h2>Ready for you to review <span>1</span></h2>
+  <div class="row"><div class="av" style="background:linear-gradient(135deg,#f59e0b,#ef4444)">D</div><div><div class="ttl">cap-4<small>#13</small></div><div class="meta"><b>Overdue 1d</b><i>·</i>Assigned to Dario</div></div><div class="act"><button class="btn primary">Take review</button></div></div>
+
+  <h2>Your reviews <span>2</span></h2>
+  <div class="row"><div class="av" style="background:linear-gradient(135deg,#f59e0b,#ef4444)">D</div><div><div class="ttl">Học C#<small>#4</small></div><div class="meta"><b>Overdue 11d</b><i>·</i>Assigned to Dario</div></div>
+    <div class="act"><button class="btn primary">Finish review</button>
+      <div class="menu"><button class="btn icon" aria-label="More actions">⋯</button>
+        <div class="pop"><div>Send back for rework</div><div class="mute">Step off review</div></div></div></div></div>
+  <div class="row"><div class="av" style="background:linear-gradient(135deg,#f59e0b,#ef4444)">D</div><div><div class="ttl">cap-4<small>#13</small></div><div class="meta">Assigned to Dario</div></div>
+    <div class="act"><span class="chip ok">✓ Finished · waiting for Dario</span><button class="btn icon" aria-label="More actions">⋯</button></div></div>
+
+  <h2>Your work in review <span>2</span></h2>
+  <div class="row"><div class="av">S</div><div><div class="ttl">Anthropic course<small>#5</small></div><div class="meta">Due Nov 30</div></div><div class="act"><span class="chip warn">In review by Dario</span></div></div>
+  <div class="row"><div class="av">S</div><div><div class="ttl">Learn .net<small>#6</small></div><div class="meta">Due Dec 31</div></div><div class="act"><span class="chip warn">Waiting for a reviewer</span></div></div>
+</section>
+
+<aside>
+  <div class="panel">
+    <div class="prop"><div class="l">Status</div><div class="v">Review</div></div>
+    <div class="prop"><div class="l">Priority</div><div class="v"><span style="color:var(--danger)">▲</span> Urgent</div></div>
+    <div class="prop"><div class="l">Assignee</div><div class="v"><div class="av s" style="background:linear-gradient(135deg,#f59e0b,#ef4444)">D</div><span class="name">Dario</span><span class="lock" title="Locked while in Review">🔒</span></div></div>
+    <div class="prop"><div class="l">Reviewer</div><div class="v"><div class="av s ring-warn">S</div><span class="name">Sam</span><span class="sub warn">· in review</span></div></div>
+    <div class="prop"><div class="l">Due date</div><div class="v">2026-11-15 <span style="color:var(--danger);font-weight:600">Overdue</span></div></div>
+    <div class="prop"><div class="l">Created</div><div class="v"><div class="av s" style="background:linear-gradient(135deg,#38bdf8,#6366f1)">H</div><span class="name">Huy Truong</span><span class="sub">· Nov 5, 2026</span></div></div>
+    <div class="prop"><div class="l">Updated</div><div class="v">Nov 26, 2026</div></div>
+  </div>
+  <h3>Other Reviewer states</h3>
+  <div class="panel">
+    <div class="prop"><div class="l">Reviewer</div><div class="v"><div class="av s dash">?</div><span class="sub warn">Needs a reviewer</span></div></div>
+    <div class="prop"><div class="l">Reviewer</div><div class="v"><div class="av s ring-ok">S</div><span class="name">Sam</span><span class="sub ok">· reviewed</span></div></div>
+    <div class="prop"><div class="l">Reviewer</div><div class="v"><div class="av s ring-warn">N</div><span class="name">Nguyen Thi Minh Chau</span><span class="sub warn">· in review</span></div></div>
+  </div>
+</aside>
+</div>
+</body>
+</html>

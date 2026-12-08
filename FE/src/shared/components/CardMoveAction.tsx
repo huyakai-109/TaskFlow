@@ -27,6 +27,8 @@ interface CardMoveActionProps {
    * they pass no `takeOver` prop and render exactly as before.
    */
   takeOver?: { onSelect: () => void }
+  /** f11 R1 — merged in the same way as `takeOver`; a task's `canTakeOver` and `canTakeReview` are never both true (different statuses), so the two never collide in the same list. */
+  takeReview?: { onSelect: () => void }
 }
 
 interface ActionItem {
@@ -53,7 +55,7 @@ interface ActionItem {
  * not reach into a feature, and this control carries no board-specific
  * assumption to begin with.
  */
-export function CardMoveAction({ taskId, taskTitle, taskStatus, moves, onMove, takeOver }: CardMoveActionProps) {
+export function CardMoveAction({ taskId, taskTitle, taskStatus, moves, onMove, takeOver, takeReview }: CardMoveActionProps) {
   const [open, setOpen] = useState(false)
   const [activeIndex, setActiveIndex] = useState(0)
   const containerRef = useRef<HTMLDivElement>(null)
@@ -69,6 +71,10 @@ export function CardMoveAction({ taskId, taskTitle, taskStatus, moves, onMove, t
 
   if (takeOver !== undefined) {
     items.push({ key: 'take-over', label: 'Take over', ariaLabel: `Take over #${taskId}`, onSelect: takeOver.onSelect })
+  }
+
+  if (takeReview !== undefined) {
+    items.push({ key: 'take-review', label: 'Take review', ariaLabel: `Take review #${taskId}`, onSelect: takeReview.onSelect })
   }
 
   useEffect(() => {

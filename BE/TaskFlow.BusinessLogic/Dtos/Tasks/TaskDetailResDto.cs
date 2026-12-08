@@ -18,6 +18,29 @@ namespace TaskFlow.BusinessLogic.Dtos.Tasks
 
         public string? AssigneeUserName { get; set; }
 
+        // ADR 0009 / f11 R1, R5: set only by Take review; null outside
+        // Review/Done (R7: no backfill, so legacy Done tasks read null too).
+        public long? ReviewerId { get; set; }
+
+        public string? ReviewerUserName { get; set; }
+
+        // ADR 0010 / f11 Amendment A1: set only by Finish review; null
+        // outside Review/Done. Set implies ReviewerId set (R5(c)).
+        public DateTimeOffset? ReviewCompletedAt { get; set; }
+
+        // f11 "Shapes": Review, no reviewer, caller != assignee, caller
+        // holds ReviewTasks.
+        public bool CanTakeReview { get; set; }
+
+        // ADR 0010 / f11 Amendment A1 "Shapes": Review, caller = reviewer,
+        // not finished, caller holds ReviewTasks.
+        public bool CanFinishReview { get; set; }
+
+        // ADR 0010 / f11 Amendment A1 "Shapes": Review, reviewer set,
+        // (caller = reviewer and not finished) or (caller != reviewer and
+        // AssignAnyone). Renamed from CanReleaseReview.
+        public bool CanStepOffReview { get; set; }
+
         public DateOnly? DueDate { get; set; }
 
         public bool IsOverdue { get; set; }

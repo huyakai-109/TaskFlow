@@ -32,7 +32,7 @@ export function useColumnPagesQuery(
     queryFn: ({ pageParam, signal }) => {
       const pageNumber = pageParam as number
       const start = (pageNumber - 1) * (pageSize ?? 0) + 1
-      return getTaskPage(status, start, pageSize ?? 0, sort, signal)
+      return getTaskPage({ status, start, length: pageSize ?? 0, sort }, signal)
     },
     initialPageParam: 2,
     getNextPageParam: (lastPage) => {

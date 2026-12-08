@@ -164,6 +164,23 @@ export interface TaskSummary {
   canTakeOver: boolean
   /** Caller holds `AssignAnyone` and status is not `Review`/`Done`. */
   canAssignOthers: boolean
+  /**
+   * f11 ADR 0009 (+3 fields, additive); A1 (ADR 0010) adds `reviewCompletedAt`
+   * and `canFinishReview`, and renames `canReleaseReview` to
+   * `canStepOffReview`. `reviewer` is `AssigneeRes`-shaped, same as
+   * `assignee` — display name resolved from `GET /users` the same way.
+   * `canTakeReview`/`canFinishReview`/`canStepOffReview` are server flags,
+   * never re-derived client-side (f11 "Shapes"). "Mark Done" has no
+   * dedicated flag — it is offered iff `allowedTransitions` contains `Done`.
+   */
+  reviewer: Assignee | null
+  /** A1 — set only once the reviewer has finished (`FinishReview`); implies `reviewer` is set. */
+  reviewCompletedAt: string | null
+  canTakeReview: boolean
+  /** A1 — Review, caller = reviewer, not yet finished, `ReviewTasks`. */
+  canFinishReview: boolean
+  /** A1, renamed from `canReleaseReview`. */
+  canStepOffReview: boolean
 }
 
 /** `BoardColumnRes` — always present for all five statuses, even when empty. */
@@ -186,7 +203,12 @@ export interface TaskDetail extends TaskSummary {
   updatedAt: string
 }
 
-/** `TaskHistoryEvent` enum, wire names (`f01-workflow.md` T1). */
+/**
+ * `TaskHistoryEvent` enum, wire names (`f01-workflow.md` T1). f11 adds
+ * `ReviewTaken`/`ReviewSteppedOff` (Gate 1); A1 renames `ReviewReleased` to
+ * `ReviewSteppedOff` (int 10 unchanged, unreleased so no client break) and
+ * adds `ReviewCompleted` (14).
+ */
 export type TaskHistoryEvent =
   | 'Created'
   | 'StatusChanged'
@@ -196,6 +218,12 @@ export type TaskHistoryEvent =
   | 'Reopened'
   | 'OverdueMarked'
   | 'Deleted'
+  | 'ReviewTaken'
+  | 'ReviewSteppedOff'
+  | 'ReviewCompleted'
+  | 'TimeLogged'
+  | 'TimeEntryEdited'
+  | 'TimeEntryDeleted'
 
 /**
  * `TaskHistoryRes` — one append-only entry (F04). `message` is already a
@@ -217,10 +245,17 @@ export interface TaskHistoryEntry {
   message: string
 }
 
-/** `TaskNotificationEvent` enum — `ReturnedForRework` is the only MVP value (F01 D7). */
-export type TaskNotificationEvent = 'ReturnedForRework'
+/**
+ * `TaskNotificationEvent` enum — `ReturnedForRework` was the only MVP value
+ * (F01 D7); f11 R14 adds `Assigned`/`Reopened`/`ReviewTaken` (Gate 1), A1
+ * adds `ReviewCompleted`. A value this union does not yet know about is
+ * still valid wire data (a future event added server-side before the client
+ * catches up) — callers must fall back to generic copy for anything outside
+ * this list, never assume exhaustiveness.
+ */
+export type TaskNotificationEvent = 'ReturnedForRework' | 'Assigned' | 'Reopened' | 'ReviewTaken' | 'ReviewCompleted'
 
-/** `NotificationRes` — R2-2 (f06-notification-history.md) adds `task`/`actor`, additive. */
+/** `NotificationRes` — R2-2 (f06-notification-history.md) adds `task`/`actor`, additive; f11 adds `reason` (additive). */
 export interface TaskNotification {
   id: number
   taskId: number
@@ -229,8 +264,10 @@ export interface TaskNotification {
   readAt: string | null
   createdAt: string
   task: { id: number; title: string }
-  /** The user who sent the task back; `null` for a legacy row (no backfill, F06 AC8). */
+  /** The user who sent the task back/assigned/reopened/took the review; `null` for a legacy row (no backfill, F06 AC8). */
   actor: { id: number; userName: string } | null
+  /** f11 R14 — set only for `Reopened`, `null` otherwise, including every legacy row (AC22). */
+  reason: string | null
 }
 
 /**
@@ -365,4 +402,60 @@ export interface ReportTask {
   dueDate: string | null
   cycleTimeSeconds: number | null
   leadTimeSeconds: number | null
+}
+
+/** `TimeEntryKind` wire names (f11 R8). */
+export type TimeEntryKind = 'Work' | 'Review'
+
+/** `TimeEntryRes.user` / `TimeSummaryRes.byUser[].user` (f11 "Shapes"). Deactivated and deleted users stay listed with `isActive: false` (R13). */
+export interface TimeEntryUser {
+  id: number
+  userName: string
+  displayName: string | null
+  isActive: boolean
+}
+
+/** `TimeEntryRes` — `canEdit`/`canDelete` are server flags (owner and inside the 7-day window), never re-derived. */
+export interface TimeEntry {
+  id: number
+  taskId: number
+  kind: TimeEntryKind
+  minutes: number
+  /** `yyyy-MM-dd`, a local date in the workflow zone. */
+  workedOn: string
+  note: string | null
+  user: TimeEntryUser
+  createdAt: string
+  updatedAt: string
+  version: string
+  canEdit: boolean
+  canDelete: boolean
+}
+
+export interface TimeLimits {
+  minMinutesPerEntry: number
+  maxMinutesPerEntry: number
+  maxMinutesPerDay: number
+  maxBackdateDays: number
+  editWindowDays: number
+  noteMaxLength: number
+}
+
+export interface TimeSummaryByUser {
+  user: TimeEntryUser
+  workMinutes: number
+  reviewMinutes: number
+}
+
+/** `TimeSummaryRes` — `today` is the server's local date; `canLogWork`/`canLogReview` decide which kinds the dialog enables. */
+export interface TimeSummary {
+  taskId: number
+  workMinutes: number
+  reviewMinutes: number
+  totalMinutes: number
+  byUser: TimeSummaryByUser[]
+  canLogWork: boolean
+  canLogReview: boolean
+  today: string
+  limits: TimeLimits
 }

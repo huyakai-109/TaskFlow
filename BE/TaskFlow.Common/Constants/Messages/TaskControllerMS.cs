@@ -41,7 +41,62 @@ namespace TaskFlow.Common.Constants.Messages
             public const string ActorNotAssignee = "Task.Move.ActorNotAssignee";
             public const string AssigneeRequired = "Task.Move.AssigneeRequired";
             public const string CapacityReached = "Task.Move.CapacityReached";
+
+            // ADR 0009 / f11 R2: leaving Review (both edges) additionally
+            // requires a reviewer to be set, and the caller to be it - no
+            // role override. Checked after ActorIsAssignee (D5), before
+            // AssigneeRequired/capacity.
+            public const string ReviewerRequired = "Task.Move.ReviewerRequired";
+            public const string ActorNotReviewer = "Task.Move.ActorNotReviewer";
+
+            // ADR 0010 / f11 Amendment A1: Review->Done additionally requires
+            // the reviewer to have finished (RequiresReviewCompleted),
+            // checked after ReviewerRequired/ActorNotReviewer and before the
+            // ActorMustBeAssignee block below.
+            public const string ReviewNotFinished = "Task.Move.ReviewNotFinished";
             public const string Exception = "Task.Move.Exception";
+        }
+
+        // ADR 0009 / f11 R1: validation order NotFound -> Conflict ->
+        // NotInReview -> AlreadyTaken -> ActorIsAssignee.
+        public struct TakeReview
+        {
+            public const string NotFound = "Task.TakeReview.NotFound";
+            public const string Conflict = "Task.TakeReview.Conflict";
+            public const string NotInReview = "Task.TakeReview.NotInReview";
+            public const string AlreadyTaken = "Task.TakeReview.AlreadyTaken";
+            public const string ActorIsAssignee = "Task.TakeReview.ActorIsAssignee";
+            public const string Exception = "Task.TakeReview.Exception";
+        }
+
+        // ADR 0010 / f11 Amendment A1: Finish review. Validation order
+        // NotFound -> Conflict -> NotInReview -> NoReviewer -> NotReviewer ->
+        // AlreadyFinished.
+        public struct FinishReview
+        {
+            public const string NotFound = "Task.FinishReview.NotFound";
+            public const string Conflict = "Task.FinishReview.Conflict";
+            public const string NotInReview = "Task.FinishReview.NotInReview";
+            public const string NoReviewer = "Task.FinishReview.NoReviewer";
+            public const string NotReviewer = "Task.FinishReview.NotReviewer";
+            public const string AlreadyFinished = "Task.FinishReview.AlreadyFinished";
+            public const string Exception = "Task.FinishReview.Exception";
+        }
+
+        // ADR 0010 / f11 Amendment A1: renamed from ReleaseReview (unreleased,
+        // so no client break). Validation order NotFound -> Conflict ->
+        // NotInReview -> NoReviewer -> NotPermitted -> AlreadyFinished ->
+        // ReasonRequired.
+        public struct StepOffReview
+        {
+            public const string NotFound = "Task.StepOffReview.NotFound";
+            public const string Conflict = "Task.StepOffReview.Conflict";
+            public const string NotInReview = "Task.StepOffReview.NotInReview";
+            public const string NoReviewer = "Task.StepOffReview.NoReviewer";
+            public const string NotPermitted = "Task.StepOffReview.NotPermitted";
+            public const string AlreadyFinished = "Task.StepOffReview.AlreadyFinished";
+            public const string ReasonRequired = "Task.StepOffReview.ReasonRequired";
+            public const string Exception = "Task.StepOffReview.Exception";
         }
 
         // f02-capacity.md Technical contract T4 [SIGN-OFF]: the envelope's

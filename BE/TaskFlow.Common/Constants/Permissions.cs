@@ -21,6 +21,7 @@
             Users.ManageUsers,
             Reports.ViewReports,
             Reports.ExportReports,
+            Tasks.ReviewTasks,
         ];
 
         /// <summary>
@@ -63,6 +64,10 @@
             // yourself, both Manager/Admin only.
             public const string PlanTasks = "PlanTasks";
             public const string AssignAnyone = "AssignAnyone";
+
+            // ADR 0009 / f11 R1, R15: gates Take review and the derived
+            // review queue. Seeded to all three roles - M2.
+            public const string ReviewTasks = "ReviewTasks";
         }
 
         // Round 2 (f08-accounts-profile.md, ADR 0006): account administration

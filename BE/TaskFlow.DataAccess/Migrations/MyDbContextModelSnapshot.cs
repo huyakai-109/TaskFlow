@@ -369,6 +369,17 @@ namespace TaskFlow.DataAccess.Migrations
                         },
                         new
                         {
+                            Id = 18,
+                            ClaimType = "RolePolicy",
+                            ClaimValue = "ReviewTasks",
+                            CreatedAt = new DateTimeOffset(new DateTime(2024, 7, 12, 0, 0, 0, 0, DateTimeKind.Unspecified).AddTicks(8363), new TimeSpan(0, 0, 0, 0, 0)),
+                            CreatedBy = 1L,
+                            RoleId = 1L,
+                            UpdatedAt = new DateTimeOffset(new DateTime(2024, 7, 12, 0, 0, 0, 0, DateTimeKind.Unspecified).AddTicks(8363), new TimeSpan(0, 0, 0, 0, 0)),
+                            UpdatedBy = 1L
+                        },
+                        new
+                        {
                             Id = 1001,
                             ClaimType = "RolePolicy",
                             ClaimValue = "ViewMembers",
@@ -545,6 +556,17 @@ namespace TaskFlow.DataAccess.Migrations
                         },
                         new
                         {
+                            Id = 1017,
+                            ClaimType = "RolePolicy",
+                            ClaimValue = "ReviewTasks",
+                            CreatedAt = new DateTimeOffset(new DateTime(2024, 7, 12, 0, 0, 0, 0, DateTimeKind.Unspecified).AddTicks(8363), new TimeSpan(0, 0, 0, 0, 0)),
+                            CreatedBy = 1L,
+                            RoleId = 3L,
+                            UpdatedAt = new DateTimeOffset(new DateTime(2024, 7, 12, 0, 0, 0, 0, DateTimeKind.Unspecified).AddTicks(8363), new TimeSpan(0, 0, 0, 0, 0)),
+                            UpdatedBy = 1L
+                        },
+                        new
+                        {
                             Id = 2001,
                             ClaimType = "RolePolicy",
                             ClaimValue = "ViewTasks",
@@ -592,6 +614,17 @@ namespace TaskFlow.DataAccess.Migrations
                             Id = 2005,
                             ClaimType = "RolePolicy",
                             ClaimValue = "AssignTasks",
+                            CreatedAt = new DateTimeOffset(new DateTime(2024, 7, 12, 0, 0, 0, 0, DateTimeKind.Unspecified).AddTicks(8363), new TimeSpan(0, 0, 0, 0, 0)),
+                            CreatedBy = 1L,
+                            RoleId = 4L,
+                            UpdatedAt = new DateTimeOffset(new DateTime(2024, 7, 12, 0, 0, 0, 0, DateTimeKind.Unspecified).AddTicks(8363), new TimeSpan(0, 0, 0, 0, 0)),
+                            UpdatedBy = 1L
+                        },
+                        new
+                        {
+                            Id = 2006,
+                            ClaimType = "RolePolicy",
+                            ClaimValue = "ReviewTasks",
                             CreatedAt = new DateTimeOffset(new DateTime(2024, 7, 12, 0, 0, 0, 0, DateTimeKind.Unspecified).AddTicks(8363), new TimeSpan(0, 0, 0, 0, 0)),
                             CreatedBy = 1L,
                             RoleId = 4L,
@@ -691,6 +724,12 @@ namespace TaskFlow.DataAccess.Migrations
                     b.Property<int>("Priority")
                         .HasColumnType("int");
 
+                    b.Property<DateTimeOffset?>("ReviewCompletedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<long?>("ReviewerId")
+                        .HasColumnType("bigint");
+
                     b.Property<int>("Status")
                         .HasColumnType("int");
 
@@ -712,6 +751,8 @@ namespace TaskFlow.DataAccess.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("AssigneeId");
+
+                    b.HasIndex("ReviewerId");
 
                     b.HasIndex("IsDeleted", "AssigneeId", "Status")
                         .HasDatabaseName("IX_Tasks_IsDeleted_AssigneeId_Status");
@@ -754,6 +795,10 @@ namespace TaskFlow.DataAccess.Migrations
                     b.Property<DateTimeOffset?>("ReadAt")
                         .HasColumnType("datetime(6)");
 
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)");
+
                     b.Property<long>("RecipientUserId")
                         .HasColumnType("bigint");
 
@@ -776,6 +821,70 @@ namespace TaskFlow.DataAccess.Migrations
                         .HasDatabaseName("IX_TaskNotifications_RecipientUserId_IsRead_CreatedAt_Id");
 
                     b.ToTable("TaskNotifications");
+                });
+
+            modelBuilder.Entity("TaskFlow.DataAccess.Entities.TimeEntry", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<long>("CreatedBy")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Minutes")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)");
+
+                    b.Property<long>("TaskId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<long>("UpdatedBy")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("UserId")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("char(36)");
+
+                    b.Property<DateOnly>("WorkedOn")
+                        .HasColumnType("date");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TaskId");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("IsDeleted", "TaskId", "WorkedOn")
+                        .HasDatabaseName("IX_TimeEntries_IsDeleted_TaskId_WorkedOn");
+
+                    b.HasIndex("IsDeleted", "UserId", "WorkedOn")
+                        .HasDatabaseName("IX_TimeEntries_IsDeleted_UserId_WorkedOn");
+
+                    b.ToTable("TimeEntries", t =>
+                        {
+                            t.HasCheckConstraint("CK_TimeEntries_Minutes", "Minutes BETWEEN 1 AND 960");
+                        });
                 });
 
             modelBuilder.Entity("TaskFlow.DataAccess.Entities.User", b =>
@@ -1086,6 +1195,11 @@ namespace TaskFlow.DataAccess.Migrations
                         .WithMany()
                         .HasForeignKey("AssigneeId")
                         .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("TaskFlow.DataAccess.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("ReviewerId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("TaskFlow.DataAccess.Entities.TaskNotification", b =>
@@ -1104,6 +1218,21 @@ namespace TaskFlow.DataAccess.Migrations
                     b.HasOne("TaskFlow.DataAccess.Entities.TaskItem", null)
                         .WithMany()
                         .HasForeignKey("TaskId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("TaskFlow.DataAccess.Entities.TimeEntry", b =>
+                {
+                    b.HasOne("TaskFlow.DataAccess.Entities.TaskItem", null)
+                        .WithMany()
+                        .HasForeignKey("TaskId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("TaskFlow.DataAccess.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

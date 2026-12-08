@@ -24,6 +24,18 @@ namespace TaskFlow.DataAccess.Entities
 
         public long? AssigneeId { get; set; }
 
+        // ADR 0009 / f11 R1, R5: set only by Take review; non-null only in
+        // Review/Done; never equal to AssigneeId while in Review (assignment
+        // is locked there - A3). No backfill (R7).
+        public long? ReviewerId { get; set; }
+
+        // ADR 0010 / f11 Amendment A1: set only by Finish review; invariant
+        // ReviewCompletedAt != null => ReviewerId != null && Status in
+        // {Review, Done} (R5(c), enforced in TaskService - no DB check
+        // constraint). Cleared by Send back, Step off and Reopen; kept by
+        // Review->Done.
+        public DateTimeOffset? ReviewCompletedAt { get; set; }
+
         public DateOnly? DueDate { get; set; }
 
         public DateTimeOffset? CompletedAt { get; set; }

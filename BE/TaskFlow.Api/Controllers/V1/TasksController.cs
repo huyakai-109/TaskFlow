@@ -204,7 +204,7 @@ namespace TaskFlow.Api.Controllers.V1
                 var actorUserId = this.User.Claims.GetUserId();
                 var callerPermissions = this.User.Claims.GetUserRoleClaims();
 
-                var page = await taskService.GetList(request.Status, request.IsOverdue, request.AssigneeId, request.Start, request.Length, actorUserId, callerPermissions, request.Sort);
+                var page = await taskService.GetList(request.Status, request.IsOverdue, request.AssigneeId, request.ReviewQueue, request.ReviewerId, request.Start, request.Length, actorUserId, callerPermissions, request.Sort);
 
                 response.Success = true;
                 response.Result = Mapper.Map<List<TaskSummaryRes>>(page.Items);
@@ -356,6 +356,114 @@ namespace TaskFlow.Api.Controllers.V1
             {
                 response.ErrorCode = TaskControllerMS.Assign.Exception;
                 Logger.LogError(ex, "Assign task {Id} failed", id);
+                return InternalServerError(response);
+            }
+        }
+
+        // ADR 0009 / f11 R1: between Assign and Delete (f11-backend-lead.md
+        // "Placement in TasksController.cs") - keeps clear of
+        // chore/f01-trim-data's hunks in Create/Update/Reopen.
+        [HttpPut]
+        [Route("{id:long}/take-review")]
+        [Authorize(Policy = Permissions.Tasks.ReviewTasks)]
+        [ProducesResponseType(typeof(ResultRes<TaskDetailRes>), StatusCodes.Status200OK)]
+        public async Task<IActionResult> TakeReview([FromRoute] long id, TaskTakeReviewReq request)
+        {
+            var response = new ResultRes<TaskDetailRes>();
+
+            try
+            {
+                var actorUserId = this.User.Claims.GetUserId();
+                var callerPermissions = this.User.Claims.GetUserRoleClaims();
+
+                var (errorCode, task) = await taskService.TakeReview(id, Mapper.Map<TaskTakeReviewReqDto>(request), actorUserId, callerPermissions);
+
+                if (!string.IsNullOrEmpty(errorCode))
+                {
+                    response.ErrorCode = errorCode;
+                    return BadRequest(response);
+                }
+
+                response.Success = true;
+                response.Result = Mapper.Map<TaskDetailRes>(task);
+                return Ok(response);
+            }
+            catch (Exception ex)
+            {
+                response.ErrorCode = TaskControllerMS.TakeReview.Exception;
+                Logger.LogError(ex, "Take review of task {Id} failed", id);
+                return InternalServerError(response);
+            }
+        }
+
+        // ADR 0010 / f11 Amendment A1: between TakeReview and StepOffReview
+        // (f11-backend-lead.md "Placement in TasksController.cs").
+        [HttpPut]
+        [Route("{id:long}/finish-review")]
+        [Authorize(Policy = Permissions.Tasks.ReviewTasks)]
+        [ProducesResponseType(typeof(ResultRes<TaskDetailRes>), StatusCodes.Status200OK)]
+        public async Task<IActionResult> FinishReview([FromRoute] long id, TaskFinishReviewReq request)
+        {
+            var response = new ResultRes<TaskDetailRes>();
+
+            try
+            {
+                var actorUserId = this.User.Claims.GetUserId();
+                var callerPermissions = this.User.Claims.GetUserRoleClaims();
+
+                var (errorCode, task) = await taskService.FinishReview(id, Mapper.Map<TaskFinishReviewReqDto>(request), actorUserId, callerPermissions);
+
+                if (!string.IsNullOrEmpty(errorCode))
+                {
+                    response.ErrorCode = errorCode;
+                    return BadRequest(response);
+                }
+
+                response.Success = true;
+                response.Result = Mapper.Map<TaskDetailRes>(task);
+                return Ok(response);
+            }
+            catch (Exception ex)
+            {
+                response.ErrorCode = TaskControllerMS.FinishReview.Exception;
+                Logger.LogError(ex, "Finish review of task {Id} failed", id);
+                return InternalServerError(response);
+            }
+        }
+
+        // f11 contradiction 8: chore/f01-trim-data is not in this branch (user-
+        // confirmed), so this action follows main - no TrimData() call, unlike
+        // Reopen would if that branch had landed. ADR 0010 / f11 Amendment A1:
+        // renamed from ReleaseReview (route and codes - unreleased, no break).
+        [HttpPut]
+        [Route("{id:long}/step-off-review")]
+        [Authorize(Policy = Permissions.Tasks.ReviewTasks)]
+        [ProducesResponseType(typeof(ResultRes<TaskDetailRes>), StatusCodes.Status200OK)]
+        public async Task<IActionResult> StepOffReview([FromRoute] long id, TaskStepOffReviewReq request)
+        {
+            var response = new ResultRes<TaskDetailRes>();
+
+            try
+            {
+                var actorUserId = this.User.Claims.GetUserId();
+                var callerPermissions = this.User.Claims.GetUserRoleClaims();
+
+                var (errorCode, task) = await taskService.StepOffReview(id, Mapper.Map<TaskStepOffReviewReqDto>(request), actorUserId, callerPermissions);
+
+                if (!string.IsNullOrEmpty(errorCode))
+                {
+                    response.ErrorCode = errorCode;
+                    return BadRequest(response);
+                }
+
+                response.Success = true;
+                response.Result = Mapper.Map<TaskDetailRes>(task);
+                return Ok(response);
+            }
+            catch (Exception ex)
+            {
+                response.ErrorCode = TaskControllerMS.StepOffReview.Exception;
+                Logger.LogError(ex, "Step off review of task {Id} failed", id);
                 return InternalServerError(response);
             }
         }

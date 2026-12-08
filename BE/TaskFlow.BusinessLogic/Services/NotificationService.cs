@@ -165,6 +165,7 @@ namespace TaskFlow.BusinessLogic.Services
                 CreatedAt = notification.CreatedAt,
                 Task = new NotificationTaskResDto { Id = row.TaskId, Title = row.TaskTitle },
                 Actor = actor,
+                Reason = notification.Reason,
             };
         }
 

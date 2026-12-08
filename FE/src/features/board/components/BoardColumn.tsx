@@ -25,6 +25,7 @@ interface BoardColumnProps {
   isMobileHidden: boolean
   onMove: (taskId: number, toStatus: TaskStatus, version: string) => void
   onTakeOver: (taskId: number, version: string) => void
+  onTakeReview: (taskId: number, version: string) => void
 }
 
 /**
@@ -46,6 +47,7 @@ export function BoardColumn({
   isMobileHidden,
   onMove,
   onTakeOver,
+  onTakeReview,
 }: BoardColumnProps) {
   const { setNodeRef, isOver } = useDroppable({ id: status, disabled: !isDropTarget })
   const totalItems = pagination?.totalItems ?? items.length
@@ -89,7 +91,9 @@ export function BoardColumn({
       {items.length === 0 ? (
         <p className="mt-[var(--space-2)] text-[length:var(--font-size-sm)] text-text-muted">No tasks</p>
       ) : (
-        items.map((task) => <TaskCard key={task.id} task={task} onMove={onMove} onTakeOver={onTakeOver} />)
+        items.map((task) => (
+          <TaskCard key={task.id} task={task} onMove={onMove} onTakeOver={onTakeOver} onTakeReview={onTakeReview} />
+        ))
       )}
       {hasMore && (
         <Button type="button" className="mt-[var(--space-2)]" loading={isLoadingMore} onClick={onLoadMore}>

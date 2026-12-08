@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>F11 UI mock: Time log panel + dialogs</title>
+<style>
+:root{
+  --bg:#101114; --card:#1b1d22; --raised:#23262d; --border:#2c2f37; --text:#e8e9ec; --muted:#9aa0ab;
+  --accent:#39b3a2; --on-accent:#0b1f1c; --accent-soft:#12302c; --accent-ink:#6ee0cf;
+  --warn:#f0a35a; --warn-bg:#3a2a16; --ok:#4ade80; --ok-bg:#12301f; --danger:#f87171; --danger-bg:#3a1b1b;
+}
+:root[data-theme="light"]{
+  --bg:#f6f7f9; --card:#ffffff; --raised:#f0f2f5; --border:#dfe2e8; --text:#1b1d22; --muted:#5d6470;
+  --accent:#2f7f74; --on-accent:#ffffff; --accent-soft:#dcefec; --accent-ink:#1f5f56;
+  --warn:#9a5a00; --warn-bg:#fdf0dc; --ok:#17803d; --ok-bg:#dff5e6; --danger:#c0392b; --danger-bg:#fbe5e2;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/20px system-ui,Segoe UI,Roboto,sans-serif;padding:24px}
+h1{font-size:18px;margin:0 0 4px} p.note{color:var(--muted);margin:0 0 16px;max-width:780px}
+.bar{display:flex;gap:8px;margin-bottom:20px;flex-wrap:wrap}
+.bar button{background:var(--raised);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:6px 12px;cursor:pointer}
+h2{font-size:12px;font-weight:600;color:var(--muted);margin:28px 0 8px;letter-spacing:.02em}
+.wrap{display:grid;grid-template-columns:minmax(0,720px) minmax(0,420px);gap:32px;align-items:start}
+@media (max-width:1100px){.wrap{grid-template-columns:1fr}}
+.panel{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:16px}
+.head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.head h3{margin:0;font-size:15px;line-height:24px}
+.totals{color:var(--muted);font-size:13px;margin-top:2px}
+.totals b{color:var(--text);font-weight:600}
+.btn{border-radius:8px;padding:6px 12px;font:600 13px/20px inherit;cursor:pointer;border:1px solid var(--border);background:var(--raised);color:var(--text);white-space:nowrap}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.btn.danger{background:var(--danger);border-color:var(--danger);color:#fff}
+.btn.icon{width:32px;height:32px;padding:0;display:grid;place-items:center}
+.btn:disabled,.btn.off{opacity:.5;cursor:not-allowed}
+.by{margin-top:12px;border-top:1px solid color-mix(in srgb,var(--border) 55%,transparent);padding-top:8px}
+.by summary{cursor:pointer;color:var(--muted);font-size:13px;list-style:none}
+.by summary::before{content:"▸ ";} .by[open] summary::before{content:"▾ ";}
+.p{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:8px;align-items:center;min-height:32px;font-size:13px}
+.p .n{white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .p .t{color:var(--muted)}
+.av{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;color:#fff;background:linear-gradient(135deg,#7c8cf8,#c084fc)}
+.av.s{width:20px;height:20px;font-size:9px}
+.d{background:linear-gradient(135deg,#f59e0b,#ef4444)} .h{background:linear-gradient(135deg,#38bdf8,#6366f1)}
+.list{margin-top:12px}
+.entry{display:grid;grid-template-columns:32px minmax(0,1fr) auto;column-gap:12px;align-items:start;padding:12px 0;border-top:1px solid color-mix(in srgb,var(--border) 55%,transparent)}
+.entry:first-child{border-top:0}
+.line1{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}
+.line1 .who{font-weight:600} .line1 .dur{font-weight:600}
+.chip{border-radius:999px;padding:0 8px;font-size:12px;line-height:20px;font-weight:500;white-space:nowrap}
+.chip.work{background:var(--accent-soft);color:var(--accent-ink)} .chip.rev{background:var(--raised);color:var(--text);border:1px solid var(--border)}
+.line2{color:var(--muted);font-size:12px;line-height:16px;margin-top:4px}
+.line2 .note{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:4px;color:var(--text);opacity:.85;font-size:13px;line-height:18px}
+.more{display:block;margin:8px auto 0}
+.empty{border:1px dashed var(--border);border-radius:12px;padding:20px;text-align:center;color:var(--muted)}
+.menu{position:relative}
+.pop{position:absolute;right:0;top:36px;z-index:2;min-width:140px;background:var(--raised);border:1px solid var(--border);border-radius:10px;padding:4px;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.pop div{padding:8px 12px;border-radius:6px;font-size:13px} .pop .dg{color:var(--danger)}
+.dlg{width:100%;max-width:440px;background:var(--card);border:1px solid var(--border);border-radius:16px;padding:20px;box-shadow:0 20px 50px rgba(0,0,0,.4)}
+.dlg h4{margin:0 0 16px;font-size:16px;line-height:24px}
+.f{margin-bottom:14px} .f label{display:block;font-size:13px;font-weight:600;margin-bottom:6px}
+.inp{width:100%;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:8px 12px;font:14px/20px system-ui,Segoe UI,Roboto,sans-serif}
+.inp.bad{border-color:var(--danger)}
+.help{color:var(--muted);font-size:12px;line-height:16px;margin-top:6px}
+.logs{color:var(--ok);font-size:12px;line-height:16px;margin-top:6px}
+.err{color:var(--danger);font-size:12px;line-height:16px;margin-top:6px}
+.seg{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--border);border-radius:10px;padding:3px;gap:3px;background:var(--bg)}
+.seg div{padding:6px 10px;text-align:center;border-radius:8px;font-weight:600;font-size:13px;color:var(--muted)}
+.seg .on{background:var(--accent-soft);color:var(--accent-ink)}
+.seg .dis{opacity:.55}
+.reason{color:var(--warn);font-size:12px;line-height:16px;margin-top:6px}
+.count{float:right;color:var(--muted);font-weight:400;font-size:12px}
+.act{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
+.stack{display:grid;gap:24px}
+.narrow{max-width:390px}
+.narrow .entry{grid-template-columns:32px minmax(0,1fr) auto}
+</style>
+</head>
+<body>
+<h1>F11 mock: Time log panel, Log time dialog, Edit, Delete</h1>
+<p class="note">Proposal for Part B, derived from SPEC §12 (lines 352 to 367). Panel sits below Workflow and above Activity. Same tokens as the approved My tasks / properties mock. Entry row = avatar | who + kind chip + duration on line 1, date + note under it | overflow menu only on your own editable rows. Dialog shows the live "Logs 1h 30m" confirmation, and errors only on blur or submit.</p>
+<div class="bar"><button onclick="document.documentElement.dataset.theme='dark'">Dark</button><button onclick="document.documentElement.dataset.theme='light'">Light</button></div>
+
+<div class="wrap">
+<section>
+  <h2>Time log panel (populated)</h2>
+  <div class="panel">
+    <div class="head">
+      <div><h3>Time log</h3><div class="totals">Work <b>2h</b> · Review <b>45m</b> · Total <b>2h 45m</b></div></div>
+      <button class="btn">Log time</button>
+    </div>
+    <details class="by" open>
+      <summary>By person</summary>
+      <div class="p"><div class="av s d">D</div><div class="n">Dario</div><div class="t">Work 2h · Review 0m</div></div>
+      <div class="p"><div class="av s">S</div><div class="n">Sam</div><div class="t">Work 0m · Review 45m</div></div>
+    </details>
+    <div class="list">
+      <div class="entry"><div class="av">S</div>
+        <div><div class="line1"><span class="who">Sam</span><span class="chip rev">Review</span><span class="dur">45m</span></div>
+          <div class="line2">26 Nov<div class="note">Went through the controller changes and left comments on the validation order.</div></div></div>
+        <div class="menu"><button class="btn icon" aria-label="More actions">⋯</button>
+          <div class="pop"><div>Edit</div><div class="dg">Delete</div></div></div></div>
+      <div class="entry"><div class="av d">D</div>
+        <div><div class="line1"><span class="who">Dario</span><span class="chip work">Work</span><span class="dur">1h 30m</span></div>
+          <div class="line2">24 Nov</div></div><div></div></div>
+      <div class="entry"><div class="av d">D</div>
+        <div><div class="line1"><span class="who">Dario</span><span class="chip work">Work</span><span class="dur">30m</span></div>
+          <div class="line2">20 Nov<div class="note">Initial spike.</div></div></div><div></div></div>
+    </div>
+    <button class="btn more">Show more</button>
+  </div>
+
+  <h2>Empty, and a viewer who cannot log</h2>
+  <div class="panel">
+    <div class="head"><div><h3>Time log</h3><div class="totals">Work <b>0m</b> · Review <b>0m</b> · Total <b>0m</b></div></div></div>
+    <div class="list"><div class="empty">No time logged yet.</div></div>
+  </div>
+
+  <h2>390px (rows wrap: name + duration on line 1, date + note on line 2)</h2>
+  <div class="panel narrow">
+    <div class="head"><div><h3>Time log</h3><div class="totals">Work <b>2h</b> · Review <b>45m</b> · Total <b>2h 45m</b></div></div><button class="btn">Log time</button></div>
+    <div class="list">
+      <div class="entry"><div class="av s">S</div>
+        <div><div class="line1"><span class="who">Sam</span><span class="chip rev">Review</span><span class="dur">45m</span></div>
+          <div class="line2">26 Nov · Went through the controller changes and left comments</div></div>
+        <div class="menu"><button class="btn icon" aria-label="More actions">⋯</button></div></div>
+    </div>
+  </div>
+</section>
+
+<aside class="stack">
+  <div><h2>Log time dialog (default, parsed)</h2>
+    <div class="dlg"><h4>Log time</h4>
+      <div class="f"><label>Kind</label><div class="seg"><div class="on">Work</div><div class="dis">Review</div></div>
+        <div class="reason">Only someone who reviewed this task can log review time</div></div>
+      <div class="f"><label>Time spent</label><input class="inp" value="1.5" aria-label="Time spent"><div class="logs">Logs 1h 30m</div><div class="help">Hours (1.5), hours and minutes (1h30) or minutes (90m).</div></div>
+      <div class="f"><label>Date</label><input class="inp" value="2026-11-27" type="text"></div>
+      <div class="f"><label>Note <span class="count">0 / 500</span></label><textarea class="inp" rows="3" placeholder="Optional"></textarea></div>
+      <div class="act"><button class="btn">Cancel</button><button class="btn primary">Log time</button></div></div></div>
+
+  <div><h2>Validation (shown on blur or submit)</h2>
+    <div class="dlg"><h4>Log time</h4>
+      <div class="f"><label>Time spent</label><input class="inp bad" value="20" aria-invalid="true"><div class="err">20 hours is over the 16h limit. For minutes, type 20m.</div></div>
+      <div class="f"><label>Date</label><input class="inp bad" value="2026-12-05"><div class="err">You can't log time for a future date.</div></div>
+      <div class="act"><button class="btn">Cancel</button><button class="btn primary off" disabled>Log time</button></div></div></div>
+
+  <div><h2>Edit entry (kind read-only)</h2>
+    <div class="dlg"><h4>Edit time entry</h4>
+      <div class="f"><label>Kind</label><span class="chip rev">Review</span></div>
+      <div class="f"><label>Time spent</label><input class="inp" value="45m"><div class="logs">Logs 45m</div></div>
+      <div class="f"><label>Date</label><input class="inp" value="2026-11-26"></div>
+      <div class="f"><label>Note <span class="count">78 / 500</span></label><textarea class="inp" rows="2">Went through the controller changes and left comments on the validation order.</textarea></div>
+      <div class="act"><button class="btn">Cancel</button><button class="btn primary">Save</button></div></div></div>
+
+  <div><h2>Delete confirmation</h2>
+    <div class="dlg"><h4>Delete this entry?</h4>
+      <p style="margin:0;color:var(--muted)">It stays in the activity log.</p>
+      <div class="act"><button class="btn">Cancel</button><button class="btn danger">Delete</button></div></div></div>
+</aside>
+</div>
+</body>
+</html>

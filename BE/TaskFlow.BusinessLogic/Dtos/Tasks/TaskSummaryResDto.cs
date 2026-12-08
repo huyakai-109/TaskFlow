@@ -17,6 +17,21 @@ namespace TaskFlow.BusinessLogic.Dtos.Tasks
 
         public string? AssigneeUserName { get; set; }
 
+        // ADR 0009 / f11 R1, R5 - same shape as the detail read.
+        public long? ReviewerId { get; set; }
+
+        public string? ReviewerUserName { get; set; }
+
+        // ADR 0010 / f11 Amendment A1 - same shape as the detail read.
+        public DateTimeOffset? ReviewCompletedAt { get; set; }
+
+        public bool CanTakeReview { get; set; }
+
+        public bool CanFinishReview { get; set; }
+
+        // Renamed from CanReleaseReview.
+        public bool CanStepOffReview { get; set; }
+
         public DateOnly? DueDate { get; set; }
 
         public bool IsOverdue { get; set; }

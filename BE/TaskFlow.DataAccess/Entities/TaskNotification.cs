@@ -28,5 +28,9 @@ namespace TaskFlow.DataAccess.Entities
         public bool IsRead { get; set; }
 
         public DateTimeOffset? ReadAt { get; set; }
+
+        // ADR 0009 / f11 R14: carries the reopen reason, copied from the
+        // immutable TaskHistory row; null for every other event.
+        public string? Reason { get; set; }
     }
 }

@@ -39,7 +39,7 @@ namespace TaskFlow.Tests.Http
             _dbFixture = dbFixture;
         }
 
-        public Task InitializeAsync() => _dbFixture.ResetTablesAsync("TaskNotifications", "TaskHistories", "Tasks");
+        public Task InitializeAsync() => _dbFixture.ResetTablesAsync("TimeEntries", "TaskNotifications", "TaskHistories", "Tasks");
 
         public Task DisposeAsync() => Task.CompletedTask;
 
