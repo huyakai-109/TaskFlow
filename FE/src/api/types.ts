@@ -221,6 +221,9 @@ export type TaskHistoryEvent =
   | 'ReviewTaken'
   | 'ReviewSteppedOff'
   | 'ReviewCompleted'
+  | 'TimeLogged'
+  | 'TimeEntryEdited'
+  | 'TimeEntryDeleted'
 
 /**
  * `TaskHistoryRes` — one append-only entry (F04). `message` is already a
@@ -399,4 +402,60 @@ export interface ReportTask {
   dueDate: string | null
   cycleTimeSeconds: number | null
   leadTimeSeconds: number | null
+}
+
+/** `TimeEntryKind` wire names (f11 R8). */
+export type TimeEntryKind = 'Work' | 'Review'
+
+/** `TimeEntryRes.user` / `TimeSummaryRes.byUser[].user` (f11 "Shapes"). Deactivated and deleted users stay listed with `isActive: false` (R13). */
+export interface TimeEntryUser {
+  id: number
+  userName: string
+  displayName: string | null
+  isActive: boolean
+}
+
+/** `TimeEntryRes` — `canEdit`/`canDelete` are server flags (owner and inside the 7-day window), never re-derived. */
+export interface TimeEntry {
+  id: number
+  taskId: number
+  kind: TimeEntryKind
+  minutes: number
+  /** `yyyy-MM-dd`, a local date in the workflow zone. */
+  workedOn: string
+  note: string | null
+  user: TimeEntryUser
+  createdAt: string
+  updatedAt: string
+  version: string
+  canEdit: boolean
+  canDelete: boolean
+}
+
+export interface TimeLimits {
+  minMinutesPerEntry: number
+  maxMinutesPerEntry: number
+  maxMinutesPerDay: number
+  maxBackdateDays: number
+  editWindowDays: number
+  noteMaxLength: number
+}
+
+export interface TimeSummaryByUser {
+  user: TimeEntryUser
+  workMinutes: number
+  reviewMinutes: number
+}
+
+/** `TimeSummaryRes` — `today` is the server's local date; `canLogWork`/`canLogReview` decide which kinds the dialog enables. */
+export interface TimeSummary {
+  taskId: number
+  workMinutes: number
+  reviewMinutes: number
+  totalMinutes: number
+  byUser: TimeSummaryByUser[]
+  canLogWork: boolean
+  canLogReview: boolean
+  today: string
+  limits: TimeLimits
 }

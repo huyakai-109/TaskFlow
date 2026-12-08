@@ -1,9 +1,12 @@
+import clsx from 'clsx'
 import { useEffect, useRef, useState } from 'react'
 
 export interface OverflowMenuItem {
   key: string
   label: string
   onSelect: () => void
+  /** `danger` colours a destructive item (Delete); the menu still opens a confirmation. */
+  tone?: 'danger'
 }
 
 interface OverflowMenuProps {
@@ -109,7 +112,10 @@ export function OverflowMenu({ items, label = 'More actions' }: OverflowMenuProp
                   itemRefs.current[index] = el
                 }}
                 tabIndex={activeIndex === index ? 0 : -1}
-                className="flex w-full cursor-pointer items-center rounded-sm border-0 bg-transparent px-[var(--space-2)] py-[var(--space-2)] text-left text-[length:var(--font-size-sm)] text-text hover:bg-accent-soft hover:text-accent-ink"
+                className={clsx(
+                  'flex w-full cursor-pointer items-center rounded-sm border-0 bg-transparent px-[var(--space-2)] py-[var(--space-2)] text-left text-[length:var(--font-size-sm)] hover:bg-accent-soft',
+                  item.tone === 'danger' ? 'text-danger' : 'text-text hover:text-accent-ink',
+                )}
                 onClick={() => {
                   setOpen(false)
                   triggerRef.current?.focus()

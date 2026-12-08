@@ -28,6 +28,7 @@ import { HistoryTimeline } from './components/HistoryTimeline'
 import { PropertiesPanel } from './components/PropertiesPanel'
 import { ReopenDialog } from './components/ReopenDialog'
 import { StepOffReviewDialog } from './components/StepOffReviewDialog'
+import { TimeLogPanel } from './components/TimeLogPanel'
 import { WorkflowStrip } from './components/WorkflowStrip'
 import { useReopenTaskMutation } from './hooks/useReopenTaskMutation'
 import { useTaskHistoryQuery } from './hooks/useTaskHistoryQuery'
@@ -361,6 +362,8 @@ export function TaskDetailPage() {
             reviewerName={reviewerName}
             holderName={holderName}
           />
+
+          <TimeLogPanel taskId={task.id} taskCreatedAt={task.createdAt} onNotify={setToastMessage} />
 
           <section aria-labelledby="activity-heading" className="flex flex-col gap-[var(--space-4)]">
             <div className="flex flex-wrap items-center justify-between gap-[var(--space-2)]">
