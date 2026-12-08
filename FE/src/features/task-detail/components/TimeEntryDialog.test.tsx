@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { StrictMode, useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '../../../api/client'
@@ -81,6 +82,8 @@ describe('TimeEntryDialog (f11 R8, R8a)', () => {
     ['17', '17 hours is over the 16h limit. For minutes, type 17m.'],
   ])('renders the copy for %j on blur', (text, copy) => {
     const { input } = renderDialog()
+    // Type something first so clearing it is a real edit (an untouched empty field does not report on blur).
+    fireEvent.change(input, { target: { value: 'x' } })
     fireEvent.change(input, { target: { value: text } })
     fireEvent.blur(input)
     expect(screen.getByText(copy)).toBeTruthy()
@@ -163,5 +166,82 @@ describe('TimeEntryDialog (f11 R8, R8a)', () => {
     expect(describeErrorCode('TimeEntry.Create.BeforeTaskCreated')).toBe('That date is before this task was created.')
     expect(describeErrorCode('TimeEntry.Create.StatusNotAllowed')).toBe("Work can't be logged while the task is in Backlog.")
     expect(describeErrorCode('TimeEntry.Update.NotOwner')).toBe('You can only change your own entries.')
+  })
+})
+
+// The live bug: the page opens the dialog from a "Log time" button. In dev,
+// React StrictMode runs `useDialogA11y`'s mount effect, its cleanup (which
+// returns focus to the opener, blurring the input) and the effect again, so the
+// input receives a real blur before the user has touched it. A real browser does
+// the same: jsdom dispatches focusout on `focus()` moves, so this reproduces it.
+function Opener({ mode = 'create' as 'create' | 'edit' }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        open dialog
+      </button>
+      {open && (
+        <TimeEntryDialog
+          mode={mode}
+          summary={summary()}
+          taskCreatedDate="2026-11-01"
+          entry={mode === 'edit' ? entry : undefined}
+          isPending={false}
+          error={null}
+          onCancel={() => setOpen(false)}
+          onSubmit={() => {}}
+        />
+      )}
+    </>
+  )
+}
+
+function openDialog(mode: 'create' | 'edit') {
+  render(
+    <StrictMode>
+      <Opener mode={mode} />
+    </StrictMode>,
+  )
+  const opener = screen.getByRole('button', { name: 'open dialog' })
+  opener.focus()
+  fireEvent.click(opener)
+  return screen.getByLabelText('Time spent') as HTMLInputElement
+}
+
+describe('TimeEntryDialog open state', () => {
+  it('shows no error on open (Log time), survives an untouched focus/blur, and is clean after Cancel and reopen', () => {
+    let input = openDialog('create')
+    expect(screen.queryByText('Enter the time spent.')).toBeNull()
+    expect(input.getAttribute('aria-invalid')).not.toBe('true')
+
+    // Untouched field: tabbing through it is not an error; submit still reports it.
+    input.focus()
+    input.blur()
+    expect(screen.queryByText('Enter the time spent.')).toBeNull()
+    expect(input.getAttribute('aria-invalid')).not.toBe('true')
+
+    // After the user interacts, a real blur reports.
+    fireEvent.change(input, { target: { value: '' } })
+    fireEvent.change(input, { target: { value: 'x' } })
+    fireEvent.change(input, { target: { value: '' } })
+    fireEvent.blur(input)
+    expect(screen.getByText('Enter the time spent.')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    fireEvent.click(screen.getByRole('button', { name: 'open dialog' }))
+    input = screen.getByLabelText('Time spent') as HTMLInputElement
+    expect(screen.queryByText('Enter the time spent.')).toBeNull()
+    expect(input.getAttribute('aria-invalid')).not.toBe('true')
+    expect(input.value).toBe('')
+  })
+
+  it('shows no error on open in the Edit dialog either', () => {
+    const input = openDialog('edit')
+    expect(input.value).toBe('1h 30m')
+    input.focus()
+    input.blur()
+    expect(screen.queryByText(/Enter /)).toBeNull()
+    expect(input.getAttribute('aria-invalid')).not.toBe('true')
   })
 })

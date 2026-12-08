@@ -79,6 +79,8 @@ export function TimeEntryDialog({ mode, summary, taskCreatedDate, entry, isPendi
   const [durationText, setDurationText] = useState(entry === undefined ? '' : formatDuration(entry.minutes))
   const [workedOn, setWorkedOn] = useState(entry?.workedOn ?? summary.today)
   const [note, setNote] = useState(entry?.note ?? '')
+  // `touched` needs a real interaction: a blur the user did not cause (focus moving on open, StrictMode's effect replay returning focus to the opener) must not count.
+  const [durationDirty, setDurationDirty] = useState(false)
   const [durationTouched, setDurationTouched] = useState(false)
   const [submitted, setSubmitted] = useState(false)
 
@@ -218,8 +220,15 @@ export function TimeEntryDialog({ mode, summary, taskCreatedDate, entry, isPendi
             aria-invalid={showDurationError || serverMinutesError !== null || undefined}
             aria-describedby={durationDescribedBy}
             className={clsx(inputClass, showDurationError || serverMinutesError !== null ? 'border-danger' : 'border-border')}
-            onChange={(event) => setDurationText(event.target.value)}
-            onBlur={() => setDurationTouched(true)}
+            onChange={(event) => {
+              setDurationDirty(true)
+              setDurationText(event.target.value)
+            }}
+            onBlur={() => {
+              if (durationDirty) {
+                setDurationTouched(true)
+              }
+            }}
           />
           <div id={`${ids}-duration-logs`} aria-live="polite" className="min-h-4 text-[length:var(--font-size-xs)] leading-4 text-success">
             {parsed.ok ? `Logs ${formatDuration(parsed.minutes)}` : ''}
