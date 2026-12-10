@@ -16,18 +16,18 @@ namespace TaskFlow.DataAccess.Configurations
                 .WithMany(role => role.RoleClaims)
                 .HasForeignKey(roleClaim => roleClaim.RoleId);
 
-            // Each role owns a fixed id block, so appending a permission to one role never renumbers another role's seed rows.
-            SeedRole(builder, RolePolicies.Admin.Id, 1, RolePolicies.Admin.AllowedPermissions);
-            SeedRole(builder, RolePolicies.Manager.Id, 1001, RolePolicies.Manager.AllowedPermissions);
-            SeedRole(builder, RolePolicies.Member.Id, 2001, RolePolicies.Member.AllowedPermissions);
+            // Each row's id is fixed in RolePolicies.<Role>.SeededClaims, so removing a permission
+            // deletes only its own row and never renumbers another (f12 §8.1).
+            SeedRole(builder, RolePolicies.Admin.Id, RolePolicies.Admin.SeededClaims);
+            SeedRole(builder, RolePolicies.Manager.Id, RolePolicies.Manager.SeededClaims);
+            SeedRole(builder, RolePolicies.Member.Id, RolePolicies.Member.SeededClaims);
         }
 
-        private static void SeedRole(EntityTypeBuilder<RoleClaim> builder, long roleId, int firstId, string[] permissions)
+        private static void SeedRole(EntityTypeBuilder<RoleClaim> builder, long roleId, (int Id, string Permission)[] claims)
         {
-            var id = firstId;
-            foreach (var claimValue in permissions)
+            foreach (var (id, claimValue) in claims)
             {
-                builder.HasData([CreateRoleClaim(id++, roleId, claimValue)]);
+                builder.HasData([CreateRoleClaim(id, roleId, claimValue)]);
             }
         }
 
