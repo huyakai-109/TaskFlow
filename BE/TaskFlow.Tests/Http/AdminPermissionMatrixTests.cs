@@ -69,7 +69,9 @@ namespace TaskFlow.Tests.Http
 
             // f12 R3: account administration (ManageUsers).
             "POST api/v{version:apiVersion}/users",
+            "GET api/v{version:apiVersion}/users/accounts",
             "GET api/v{version:apiVersion}/users/{id:long}",
+            "PUT api/v{version:apiVersion}/users/{id:long}/unlock",
             "PUT api/v{version:apiVersion}/users/{id:long}/role",
             "PUT api/v{version:apiVersion}/users/{id:long}/deactivate",
             "PUT api/v{version:apiVersion}/users/{id:long}/activate",
@@ -191,6 +193,8 @@ namespace TaskFlow.Tests.Http
             var member = await CreateUserAndLoginAsync("Member");
 
             Assert.Equal(HttpStatusCode.OK, (await admin.Client.GetAsync($"api/v1/users/{member.UserId}")).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await admin.Client.GetAsync("api/v1/users/accounts")).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await admin.Client.PutAsync($"api/v1/users/{member.UserId}/unlock", null)).StatusCode);
         }
 
         [Fact]

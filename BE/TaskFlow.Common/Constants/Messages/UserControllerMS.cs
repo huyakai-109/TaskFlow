@@ -68,6 +68,20 @@ namespace TaskFlow.Common.Constants.Messages
         }
 
         // f10-read-models-and-sort.md Section 5.
+        // f12 G1: GET users/accounts (Admin's account list with lockout state).
+        public struct Accounts
+        {
+            public const string Exception = "User.Accounts.Exception";
+        }
+
+        // f12 G2: PUT users/{id}/unlock (clears the lockout, keeps the password).
+        public struct Unlock
+        {
+            public const string NotFound = "User.Unlock.NotFound";
+            public const string Conflict = "User.Unlock.Conflict";
+            public const string Exception = "User.Unlock.Exception";
+        }
+
         public struct Workload
         {
             public const string Exception = "User.Workload.Exception";
