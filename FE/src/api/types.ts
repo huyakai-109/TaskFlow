@@ -101,6 +101,9 @@ export interface UserAdmin {
   deactivatedAt: string | null
   mustChangePassword: boolean
   isLockedOut: boolean
+  /** End of the current lockout (UTC ISO); null unless `isLockedOut` (f12 G1). */
+  lockoutEnd: string | null
+  accessFailedCount: number
   createdAt: string
   avatarUrl: string | null
 }

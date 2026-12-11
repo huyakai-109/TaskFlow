@@ -18,6 +18,11 @@ namespace TaskFlow.Api.Models.Responses.Users
 
         public bool IsLockedOut { get; set; }
 
+        // f12 G1: end of the current lockout (UTC), null when not locked out.
+        public DateTimeOffset? LockoutEnd { get; set; }
+
+        public int AccessFailedCount { get; set; }
+
         public DateTimeOffset CreatedAt { get; set; }
 
         public string? AvatarUrl { get; set; }

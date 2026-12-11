@@ -3,7 +3,6 @@ using AutoMapper;
 using TaskFlow.Api.Models.Responses.Base;
 using TaskFlow.Api.Models.Responses.Workflow;
 using TaskFlow.BusinessLogic.Services;
-using TaskFlow.Common.Constants;
 using TaskFlow.Common.Constants.Messages;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -21,7 +20,7 @@ namespace TaskFlow.Api.Controllers.V1
     {
         [HttpGet]
         [Route("")]
-        [Authorize(Policy = Permissions.Tasks.ViewTasks)]
+        [Authorize]
         [ProducesResponseType(typeof(ResultRes<WorkflowRes>), StatusCodes.Status200OK)]
         public async Task<IActionResult> Get()
         {

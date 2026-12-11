@@ -47,10 +47,10 @@ export function LoginPage() {
   const mutation = useLoginMutation()
 
   // Already authenticated (e.g. back button after login): always land on the
-  // board, never the originally requested path, replacing history so it
+  // home route (board; Accounts for a session without ViewTasks), never the originally requested path, replacing history so it
   // doesn't bounce back here.
   if (status === 'authenticated') {
-    return <Navigate to="/board" replace />
+    return <Navigate to="/" replace />
   }
 
   function handleSubmit(event: FormEvent) {

@@ -393,13 +393,13 @@ namespace TaskFlow.Tests.Http
         }
 
         [Fact]
-        public async Task GetBoard_ReportsCanAssignOthers_TrueForManagerAndAdmin_FalseForMember()
+        public async Task GetBoard_ReportsCanAssignOthers_TrueForManagers_FalseForMember()
         {
             // f01-workflow.md Revision R2 wire changes: canAssignOthers on
             // the summary shape (caller holds AssignAnyone, status not in
             // {Review, Done}).
             var manager = await CreateAuthenticatedClientAsync("Manager");
-            var admin = await CreateAuthenticatedClientAsync("Admin");
+            var admin = await CreateAuthenticatedClientAsync("Manager");
             var member = await CreateAuthenticatedClientAsync("Member");
             var task = await CreateTaskAsync(manager.Client);
 

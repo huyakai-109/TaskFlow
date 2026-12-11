@@ -19,6 +19,10 @@ namespace TaskFlow.BusinessLogic.Services
 
         Task<(string ErrorCode, UserAdminResDto? User)> GetDetail(long id);
 
+        Task<List<UserAdminResDto>> GetAccounts();
+
+        Task<(string ErrorCode, UserAdminResDto? User)> Unlock(long id);
+
         Task<(string ErrorCode, UserCreatedResDto? Result)> Create(UserCreateReqDto requestDto);
 
         Task<(string ErrorCode, UserAdminResDto? User)> ChangeRole(long id, AccountRole role);
@@ -103,6 +107,70 @@ namespace TaskFlow.BusinessLogic.Services
             if (user == null)
             {
                 return (UserControllerMS.Get.NotFound, null);
+            }
+
+            var dto = await BuildAdminDto(user);
+            return (string.Empty, dto);
+        }
+
+        // f12 G1: every non-deleted account with its lockout state, ordered by
+        // userName. One query (no per-user role or lockout lookups); the role is
+        // the lowest RoleId, as in GetList.
+        public async Task<List<UserAdminResDto>> GetAccounts()
+        {
+            var users = await unitOfWork.GetRepository<User>().QueryAll();
+            var userRoles = await unitOfWork.GetRepository<UserRole>().QueryAll();
+            var roles = await unitOfWork.GetRepository<Role>().QueryAll();
+
+            var query =
+                from u in users
+                join ur in userRoles on u.Id equals ur.UserId into urg
+                from ur in urg.DefaultIfEmpty()
+                join r in roles on ur.RoleId equals r.Id into rg
+                from r in rg.DefaultIfEmpty()
+                select new { User = u, RoleId = (long?)r.Id, RoleName = r.Name };
+
+            var rows = await query.ToListAsync();
+            var now = DateTimeHelper.GetDtOffset();
+
+            return rows
+                .GroupBy(r => r.User.Id)
+                .Select(g =>
+                {
+                    var first = g.OrderBy(x => x.RoleId).First();
+                    return ToAdminDto(first.User, first.RoleName, IsLockedOutAt(first.User, now));
+                })
+                .OrderBy(dto => dto.UserName, StringComparer.Ordinal)
+                .ToList();
+        }
+
+        // f12 G2: clears LockoutEnd and AccessFailedCount only - never the
+        // password, MustChangePassword, refresh tokens or SecurityStamp.
+        // Idempotent: nothing to clear means no write and a success reply.
+        public async Task<(string ErrorCode, UserAdminResDto? User)> Unlock(long id)
+        {
+            var user = await unitOfWork.GetRepository<User>().FindById(id);
+            if (user == null)
+            {
+                return (UserControllerMS.Unlock.NotFound, null);
+            }
+
+            if (!user.LockoutEnd.HasValue && user.AccessFailedCount == 0)
+            {
+                var unchangedDto = await BuildAdminDto(user);
+                return (string.Empty, unchangedDto);
+            }
+
+            user.LockoutEnd = null;
+            user.AccessFailedCount = 0;
+
+            try
+            {
+                await unitOfWork.SaveChanges();
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                return (UserControllerMS.Unlock.Conflict, null);
             }
 
             var dto = await BuildAdminDto(user);
@@ -390,6 +458,16 @@ namespace TaskFlow.BusinessLogic.Services
             roleName ??= await CurrentRoleName(user.Id);
             var isLockedOut = await userManager.IsLockedOutAsync(user);
 
+            return ToAdminDto(user, roleName, isLockedOut);
+        }
+
+        // Identity's own rule (UserManager.IsLockedOutAsync): lockout enabled and
+        // LockoutEnd not yet passed. Used where the list cannot call it per user.
+        private static bool IsLockedOutAt(User user, DateTimeOffset now) =>
+            user.LockoutEnabled && user.LockoutEnd.HasValue && user.LockoutEnd.Value >= now;
+
+        private static UserAdminResDto ToAdminDto(User user, string? roleName, bool isLockedOut)
+        {
             return new UserAdminResDto
             {
                 Id = user.Id,
@@ -400,6 +478,8 @@ namespace TaskFlow.BusinessLogic.Services
                 DeactivatedAt = user.DeactivatedAt,
                 MustChangePassword = user.MustChangePassword,
                 IsLockedOut = isLockedOut,
+                LockoutEnd = isLockedOut ? user.LockoutEnd : null,
+                AccessFailedCount = user.AccessFailedCount,
                 CreatedAt = user.CreatedAt,
                 AvatarUrl = AvatarKeyHelper.BuildUrl(user.Id, user.AvatarObjectKey),
             };

@@ -70,6 +70,32 @@ namespace TaskFlow.Api.Controllers.V1
             }
         }
 
+        // f12 G1: Admin's account list. Unlike GET users (the task-user picker,
+        // ViewTasks), it carries lockout state and is ManageUsers only.
+        [HttpGet]
+        [Route("accounts")]
+        [Authorize(Policy = Permissions.Users.ManageUsers)]
+        [ProducesResponseType(typeof(ResultRes<List<UserAdminRes>>), StatusCodes.Status200OK)]
+        public async Task<IActionResult> GetAccounts()
+        {
+            var response = new ResultRes<List<UserAdminRes>>();
+
+            try
+            {
+                var accounts = await userService.GetAccounts();
+
+                response.Success = true;
+                response.Result = Mapper.Map<List<UserAdminRes>>(accounts);
+                return Ok(response);
+            }
+            catch (Exception ex)
+            {
+                response.ErrorCode = UserControllerMS.Accounts.Exception;
+                Logger.LogError(ex, "Get account list failed");
+                return InternalServerError(response);
+            }
+        }
+
         [HttpGet]
         [Route("{id:long}")]
         [Authorize(Policy = Permissions.Users.ManageUsers)]
@@ -230,6 +256,37 @@ namespace TaskFlow.Api.Controllers.V1
             }
         }
 
+        // f12 G2: clears the lockout and the failed-attempt count; the password,
+        // MustChangePassword and the user's sessions are left as they are.
+        [HttpPut]
+        [Route("{id:long}/unlock")]
+        [Authorize(Policy = Permissions.Users.ManageUsers)]
+        [ProducesResponseType(typeof(ResultRes<UserAdminRes>), StatusCodes.Status200OK)]
+        public async Task<IActionResult> Unlock([FromRoute] long id)
+        {
+            var response = new ResultRes<UserAdminRes>();
+
+            try
+            {
+                var (errorCode, user) = await userService.Unlock(id);
+                if (!string.IsNullOrEmpty(errorCode))
+                {
+                    response.ErrorCode = errorCode;
+                    return BadRequest(response);
+                }
+
+                response.Success = true;
+                response.Result = Mapper.Map<UserAdminRes>(user);
+                return Ok(response);
+            }
+            catch (Exception ex)
+            {
+                response.ErrorCode = UserControllerMS.Unlock.Exception;
+                Logger.LogError(ex, "Unlock user {Id} failed", id);
+                return InternalServerError(response);
+            }
+        }
+
         [HttpPut]
         [Route("{id:long}/password-reset")]
         [Authorize(Policy = Permissions.Users.ManageUsers)]
@@ -294,7 +351,9 @@ namespace TaskFlow.Api.Controllers.V1
         // support avoids re-downloading an unchanged avatar.
         [HttpGet]
         [Route("{id:long}/avatar")]
-        [Authorize(Policy = Permissions.Tasks.ViewTasks)]
+        // f12 R4: any signed-in user (Admin keeps its own avatar). PR2 adds the
+        // shares-a-project visibility rule; until then every user may read any avatar, as before.
+        [Authorize]
         public async Task<IActionResult> GetAvatar([FromRoute] long id, CancellationToken cancellationToken)
         {
             var response = new ExecutionRes();

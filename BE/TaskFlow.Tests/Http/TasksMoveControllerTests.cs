@@ -126,12 +126,13 @@ namespace TaskFlow.Tests.Http
         }
 
         [Fact]
-        public async Task Move_Refuses_InProgressToReview_WhenMovedBySomeoneOtherThanTheAssignee_EvenAdmin()
+        public async Task Move_Refuses_InProgressToReview_WhenMovedBySomeoneOtherThanTheAssignee_EvenAManager()
         {
-            // D11, AC3b: no role, including Admin, bypasses holder-only.
+            // D11, AC3b: no role, including a second Manager, bypasses holder-only
+            // (f12 PR1: Admin has no task access any more).
             var mover = await CreateAuthenticatedClientAsync("Manager");
             var assignee = await CreateAuthenticatedClientAsync("Member");
-            var admin = await CreateAuthenticatedClientAsync("Admin");
+            var admin = await CreateAuthenticatedClientAsync("Manager");
             var task = await CreateTaskAsync(mover.Client, assignee.UserId);
             var atTodo = await MoveAsync(mover.Client, task.Id, TaskWorkflowStatus.Todo, task.Version);
             var atInProgress = await MoveAsync(assignee.Client, task.Id, TaskWorkflowStatus.InProgress, atTodo.Version);
@@ -771,10 +772,11 @@ namespace TaskFlow.Tests.Http
         }
 
         [Fact]
-        public async Task Move_Refuses_Admin_SameAsAnyOtherCaller_NoRoleBypassesTheLimit()
+        public async Task Move_Refuses_Manager_SameAsAnyOtherCaller_NoRoleBypassesTheLimit()
         {
-            // AC6/D4: no role, including Admin, bypasses the limit.
-            var admin = await CreateAuthenticatedClientAsync("Admin");
+            // AC6/D4: no role, including Manager, bypasses the limit
+            // (f12 PR1: Admin has no task access any more).
+            var admin = await CreateAuthenticatedClientAsync("Manager");
             for (var i = 0; i < 3; i++)
             {
                 await CreateInProgressTaskAsync(admin.Client, admin);

@@ -1,10 +1,12 @@
 import { lazy, Suspense } from 'react'
-import { createBrowserRouter, Navigate } from 'react-router-dom'
+import { createBrowserRouter } from 'react-router-dom'
 
 import { AppLayout } from './AppLayout'
+import { HomeRedirect } from './HomeRedirect'
 import { ReportsIndexRedirect } from './ReportsIndexRedirect'
 import { RequireAuth } from './RequireAuth'
 import { RequirePermission } from './RequirePermission'
+import { RequireTaskAccess } from './RequireTaskAccess'
 import { AccountsPage } from '../features/accounts/AccountsPage'
 import { BoardPage } from '../features/board/BoardPage'
 import { ReportsSkeleton } from '../features/reports/components/ReportsSkeleton'
@@ -39,11 +41,7 @@ export const router = createBrowserRouter([
       {
         element: <AppLayout />,
         children: [
-          { index: true, element: <Navigate to="/board" replace /> },
-          { path: 'board', element: <BoardPage /> },
-          { path: 'my-tasks', element: <MyTasksPage /> },
-          { path: 'overdue', element: <OverdueListPage /> },
-          { path: 'team-capacity', element: <TeamCapacityPage /> },
+          { index: true, element: <HomeRedirect /> },
           { path: 'profile', element: <ProfilePage /> },
           {
             path: 'accounts',
@@ -53,43 +51,52 @@ export const router = createBrowserRouter([
               </RequirePermission>
             ),
           },
-          // F09 Reports (`f09-reports.md` §11.1): `/reports` redirects by
-          // permission, `/reports/me` is open to everyone, `/reports/team`
-          // and `/reports/members/:userId` are gated — `/activity` is gone,
-          // with no redirect (falls to `*`, the Inbox precedent, Q5).
-          { path: 'reports', element: <ReportsIndexRedirect /> },
           {
-            path: 'reports/me',
-            element: (
-              <Suspense fallback={<ReportsSkeleton />}>
-                <ReportsPage />
-              </Suspense>
-            ),
-            errorElement: <ReportsErrorBoundary />,
+            element: <RequireTaskAccess />,
+            children: [
+              { path: 'board', element: <BoardPage /> },
+              { path: 'my-tasks', element: <MyTasksPage /> },
+              { path: 'overdue', element: <OverdueListPage /> },
+              { path: 'team-capacity', element: <TeamCapacityPage /> },
+              // F09 Reports (`f09-reports.md` §11.1): `/reports` redirects by
+              // permission, `/reports/me` is open to everyone, `/reports/team`
+              // and `/reports/members/:userId` are gated — `/activity` is gone,
+              // with no redirect (falls to `*`, the Inbox precedent, Q5).
+              { path: 'reports', element: <ReportsIndexRedirect /> },
+              {
+                path: 'reports/me',
+                element: (
+                  <Suspense fallback={<ReportsSkeleton />}>
+                    <ReportsPage />
+                  </Suspense>
+                ),
+                errorElement: <ReportsErrorBoundary />,
+              },
+              {
+                path: 'reports/team',
+                element: (
+                  <RequirePermission permission="ViewReports">
+                    <Suspense fallback={<ReportsSkeleton />}>
+                      <ReportsPage />
+                    </Suspense>
+                  </RequirePermission>
+                ),
+                errorElement: <ReportsErrorBoundary />,
+              },
+              {
+                path: 'reports/members/:userId',
+                element: (
+                  <RequirePermission permission="ViewReports">
+                    <Suspense fallback={<ReportsSkeleton />}>
+                      <ReportsPage />
+                    </Suspense>
+                  </RequirePermission>
+                ),
+                errorElement: <ReportsErrorBoundary />,
+              },
+              { path: 'tasks/:id', element: <TaskDetailPage /> },
+            ],
           },
-          {
-            path: 'reports/team',
-            element: (
-              <RequirePermission permission="ViewReports">
-                <Suspense fallback={<ReportsSkeleton />}>
-                  <ReportsPage />
-                </Suspense>
-              </RequirePermission>
-            ),
-            errorElement: <ReportsErrorBoundary />,
-          },
-          {
-            path: 'reports/members/:userId',
-            element: (
-              <RequirePermission permission="ViewReports">
-                <Suspense fallback={<ReportsSkeleton />}>
-                  <ReportsPage />
-                </Suspense>
-              </RequirePermission>
-            ),
-            errorElement: <ReportsErrorBoundary />,
-          },
-          { path: 'tasks/:id', element: <TaskDetailPage /> },
           { path: '*', element: <NotFoundPage /> },
         ],
       },
