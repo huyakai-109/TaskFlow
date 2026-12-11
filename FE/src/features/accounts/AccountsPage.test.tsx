@@ -5,10 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../../api/client'
 import type { ExecutionRes, UserAdmin } from '../../api/types'
 
-const { getAccounts, unlockUser, deactivateUser, useAuthSession } = vi.hoisted(() => ({
+const { getAccounts, unlockUser, deactivateUser, activateUser, changeUserRole, useAuthSession } = vi.hoisted(() => ({
   getAccounts: vi.fn(),
   unlockUser: vi.fn(),
   deactivateUser: vi.fn(),
+  activateUser: vi.fn(),
+  changeUserRole: vi.fn(),
   useAuthSession: vi.fn(),
 }))
 
@@ -16,8 +18,8 @@ vi.mock('../../api/users', () => ({
   getAccounts,
   unlockUser,
   deactivateUser,
-  activateUser: vi.fn(),
-  changeUserRole: vi.fn(),
+  activateUser,
+  changeUserRole,
   createUser: vi.fn(),
   resetUserPassword: vi.fn(),
 }))
@@ -193,5 +195,43 @@ describe('AccountsPage — existing actions', () => {
     expect(own.title).toBe('You cannot deactivate your own account')
     expect((within(row('dario')).getByRole('button', { name: 'Deactivate' }) as HTMLButtonElement).disabled).toBe(false)
     expect(within(row('olduser')).getByRole('button', { name: 'Reactivate' })).not.toBeNull()
+  })
+})
+
+describe('AccountsPage — failed role change and deactivate/reactivate refresh the list', () => {
+  it('refetches GET users/accounts after a failed role change and shows the existing copy', async () => {
+    changeUserRole.mockRejectedValue(apiError(400, 'User.ChangeRole.Conflict'))
+    const { invalidate } = renderPage()
+    await screen.findByText('@dario')
+
+    fireEvent.change(within(row('dario')).getByRole('combobox'), { target: { value: 'Manager' } })
+
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/refreshing it now/i))
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['accounts'] })
+    await waitFor(() => expect(getAccounts).toHaveBeenCalledTimes(2))
+  })
+
+  it('refetches the list after a failed deactivate', async () => {
+    deactivateUser.mockRejectedValue(apiError(400, 'User.Deactivate.Conflict'))
+    const { invalidate } = renderPage()
+    await screen.findByText('@dario')
+
+    fireEvent.click(within(row('dario')).getByRole('button', { name: 'Deactivate' }))
+
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/refreshing it now/i))
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['accounts'] })
+    await waitFor(() => expect(getAccounts).toHaveBeenCalledTimes(2))
+  })
+
+  it('refetches the list after a failed reactivate', async () => {
+    activateUser.mockRejectedValue(apiError(400, 'User.Activate.Conflict'))
+    const { invalidate } = renderPage()
+    await screen.findByText('@olduser')
+
+    fireEvent.click(within(row('olduser')).getByRole('button', { name: 'Reactivate' }))
+
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/refreshing it now/i))
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['accounts'] })
+    await waitFor(() => expect(getAccounts).toHaveBeenCalledTimes(2))
   })
 })

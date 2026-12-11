@@ -14,6 +14,12 @@ function useInvalidateUsers() {
   }
 }
 
+/** On a failed change the row on screen may be stale (the error copy says the list is refreshing), so refetch the accounts list. */
+function useRefetchAccountsOnError() {
+  const queryClient = useQueryClient()
+  return () => void queryClient.invalidateQueries({ queryKey: ACCOUNTS_QUERY_KEY })
+}
+
 export function useCreateUserMutation() {
   const invalidate = useInvalidateUsers()
   return useMutation({
@@ -24,25 +30,31 @@ export function useCreateUserMutation() {
 
 export function useChangeUserRoleMutation() {
   const invalidate = useInvalidateUsers()
+  const refetchOnError = useRefetchAccountsOnError()
   return useMutation({
     mutationFn: ({ id, role }: { id: number; role: AccountRole }) => changeUserRole(id, role),
     onSuccess: invalidate,
+    onError: refetchOnError,
   })
 }
 
 export function useDeactivateUserMutation() {
   const invalidate = useInvalidateUsers()
+  const refetchOnError = useRefetchAccountsOnError()
   return useMutation({
     mutationFn: (id: number) => deactivateUser(id),
     onSuccess: invalidate,
+    onError: refetchOnError,
   })
 }
 
 export function useActivateUserMutation() {
   const invalidate = useInvalidateUsers()
+  const refetchOnError = useRefetchAccountsOnError()
   return useMutation({
     mutationFn: (id: number) => activateUser(id),
     onSuccess: invalidate,
+    onError: refetchOnError,
   })
 }
 
