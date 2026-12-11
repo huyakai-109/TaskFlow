@@ -1,12 +1,17 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 
-import { activateUser, changeUserRole, createUser, deactivateUser, resetUserPassword } from '../../../api/users'
+import { activateUser, changeUserRole, createUser, deactivateUser, resetUserPassword, unlockUser } from '../../../api/users'
 import type { AccountRole } from '../../../api/types'
 
-/** Every mutation here invalidates `['users']` on success — the same roster `GET /users` feeds this table, the assignee pickers and every avatar lookup. */
+import { ACCOUNTS_QUERY_KEY } from './useAccountsQuery'
+
+/** Every mutation here invalidates `['accounts']` (the Admin list, f12) and `['users']` (the task-side roster: pickers, avatar lookups) on success. */
 function useInvalidateUsers() {
   const queryClient = useQueryClient()
-  return () => void queryClient.invalidateQueries({ queryKey: ['users'] })
+  return () => {
+    void queryClient.invalidateQueries({ queryKey: ACCOUNTS_QUERY_KEY })
+    void queryClient.invalidateQueries({ queryKey: ['users'] })
+  }
 }
 
 export function useCreateUserMutation() {
@@ -45,5 +50,16 @@ export function useActivateUserMutation() {
 export function useResetUserPasswordMutation() {
   return useMutation({
     mutationFn: (id: number) => resetUserPassword(id),
+  })
+}
+
+/** `PUT /users/{id}/unlock` (f12 G2). Also refetches the list on a failure: a Conflict/NotFound means the row on screen is stale. */
+export function useUnlockUserMutation() {
+  const queryClient = useQueryClient()
+  const invalidate = useInvalidateUsers()
+  return useMutation({
+    mutationFn: (id: number) => unlockUser(id),
+    onSuccess: invalidate,
+    onError: () => void queryClient.invalidateQueries({ queryKey: ACCOUNTS_QUERY_KEY }),
   })
 }

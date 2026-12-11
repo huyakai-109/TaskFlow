@@ -46,3 +46,18 @@ describe('describeErrorCode', () => {
     expect(describeErrorCode(null)).toBe('Something went wrong. Try again.')
   })
 })
+
+describe('f12 account unlock codes', () => {
+  it('maps NotFound, Conflict and Exception to their own copy, and the Conflict copy says the list was refreshed', () => {
+    const notFound = describeErrorCode('User.Unlock.NotFound')
+    const conflict = describeErrorCode('User.Unlock.Conflict')
+    const exception = describeErrorCode('User.Unlock.Exception')
+
+    expect(notFound).toMatch(/no longer exists/i)
+    expect(conflict).toMatch(/someone else changed this account/i)
+    expect(conflict).toMatch(/refreshed/i)
+    expect(exception).toMatch(/could not be unlocked/i)
+    expect(new Set([notFound, conflict, exception]).size).toBe(3)
+    expect(describeErrorCode('User.Accounts.Exception')).toMatch(/account list could not be loaded/i)
+  })
+})

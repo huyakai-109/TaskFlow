@@ -28,6 +28,27 @@ export interface CreatedUser {
   temporaryPassword: string
 }
 
+/**
+ * `GET api/v1/users/accounts` (f12 G1, `ManageUsers`): every non-deleted
+ * account, deactivated ones included, with lockout state, ordered by
+ * userName. Admin cannot call `GET /users` (the task-side roster).
+ */
+export async function getAccounts(signal?: AbortSignal): Promise<UserAdmin[]> {
+  const envelope = await request<ResultRes<UserAdmin[]>>('/users/accounts', { signal })
+  return envelope.result ?? []
+}
+
+/** `PUT api/v1/users/{id}/unlock` (f12 G2): clears the lockout and failed-attempt count, keeps the password. */
+export async function unlockUser(id: number): Promise<UserAdmin> {
+  const envelope = await request<ResultRes<UserAdmin>>(`/users/${id}/unlock`, { method: 'PUT' })
+
+  if (envelope.result == null) {
+    throw new Error(`PUT /users/${id}/unlock returned no result`)
+  }
+
+  return envelope.result
+}
+
 export async function getUserDetail(id: number, signal?: AbortSignal): Promise<UserAdmin> {
   const envelope = await request<ResultRes<UserAdmin>>(`/users/${id}`, { signal })
 

@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>F12 UI mock: Admin Accounts page (PR1)</title>
+<style>
+:root{
+  --bg:#101114; --card:#1b1d22; --raised:#23262d; --border:#2c2f37; --text:#e8e9ec; --muted:#9aa0ab;
+  --accent:#39b3a2; --on-accent:#0b1f1c; --accent-soft:#12302c; --accent-ink:#6ee0cf;
+  --warn:#f0a35a; --warn-bg:#3a2a16; --ok:#4ade80; --ok-bg:#12301f; --danger:#f87171; --danger-bg:#3a1b1b;
+}
+:root[data-theme="light"]{
+  --bg:#f6f7f9; --card:#ffffff; --raised:#f0f2f5; --border:#dfe2e8; --text:#1b1d22; --muted:#5d6470;
+  --accent:#2f7f74; --on-accent:#ffffff; --accent-soft:#dcefec; --accent-ink:#1f5f56;
+  --warn:#9a5a00; --warn-bg:#fdf0dc; --ok:#17803d; --ok-bg:#dff5e6; --danger:#c0392b; --danger-bg:#fbe5e2;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/20px system-ui,Segoe UI,Roboto,sans-serif;padding:24px}
+h1{font-size:18px;margin:0 0 4px} p.note{color:var(--muted);margin:0 0 16px;max-width:820px}
+.bar{display:flex;gap:8px;margin-bottom:20px;flex-wrap:wrap}
+.bar button{background:var(--raised);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:6px 12px;cursor:pointer}
+h2{font-size:12px;font-weight:600;color:var(--muted);margin:28px 0 8px;letter-spacing:.02em}
+/* APP SHELL (Admin): sidebar shows only Accounts, topbar has no search/New task/bell */
+.shell{display:grid;grid-template-columns:200px minmax(0,1fr);border:1px solid var(--border);border-radius:14px;overflow:hidden;background:var(--bg);max-width:1100px}
+.side{background:var(--card);border-right:1px solid var(--border);padding:16px 12px;display:flex;flex-direction:column;min-height:520px}
+.brand{display:flex;align-items:center;gap:8px;font-weight:700;margin-bottom:16px}
+.logo{width:22px;height:22px;border-radius:6px;background:var(--accent);color:var(--on-accent);display:grid;place-items:center;font-size:12px}
+.nav{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;color:var(--text)}
+.nav.on{background:var(--accent-soft);color:var(--accent-ink);font-weight:600}
+.me{margin-top:auto;display:flex;align-items:center;gap:8px;padding-top:12px;border-top:1px solid var(--border)}
+.main{display:flex;flex-direction:column;min-width:0}
+.top{height:48px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;padding:0 20px}
+.top b{font-size:14px}
+.content{padding:20px}
+.pagehead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+.pagehead h3{margin:0;font-size:22px;line-height:28px}
+.btn{border-radius:8px;padding:6px 12px;font:600 13px/20px inherit;cursor:pointer;border:1px solid var(--border);background:var(--raised);color:var(--text);white-space:nowrap}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.btn.sm{padding:3px 10px;font-size:12px}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+/* FILTER CHIPS */
+.filters{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+.f{border:1px solid var(--border);background:var(--card);border-radius:999px;padding:3px 12px;font-size:13px;color:var(--muted)}
+.f.on{background:var(--accent-soft);border-color:transparent;color:var(--accent-ink);font-weight:600}
+.f.alert{color:var(--warn)} .f.alert.on{background:var(--warn-bg);color:var(--warn)}
+/* TABLE */
+table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:14px}
+th{font-weight:500;color:var(--muted);text-align:left;padding:8px 8px 8px 0;border-bottom:1px solid var(--border);font-size:13px}
+td{padding:10px 8px 10px 0;border-bottom:1px solid var(--border);vertical-align:middle}
+.who{display:flex;align-items:center;gap:10px;min-width:0}
+.who .n{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .who .u{color:var(--muted);font-size:12px;line-height:16px}
+.av{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:700;color:#fff;background:linear-gradient(135deg,#7c8cf8,#c084fc);flex-shrink:0}
+.sel{background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:6px 8px;font:13px/20px inherit;min-width:96px}
+.badge{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:1px 10px;font-size:12px;line-height:20px;font-weight:600;white-space:nowrap}
+.badge.ok{background:var(--ok-bg);color:var(--ok)} .badge.lock{background:var(--warn-bg);color:var(--warn)} .badge.off{background:var(--danger-bg);color:var(--danger)}
+.sub{color:var(--muted);font-size:12px;line-height:16px;margin-top:4px}
+.acts{display:flex;gap:8px;flex-wrap:wrap}
+tr.lockedrow td{background:color-mix(in srgb,var(--warn-bg) 35%,transparent)}
+.toast{position:relative;margin-top:16px;display:inline-block;background:var(--raised);border:1px solid var(--border);border-radius:10px;padding:10px 14px;box-shadow:0 8px 24px rgba(0,0,0,.3)}
+/* 390 card layout */
+.phone{width:390px;max-width:100%;border:1px solid var(--border);border-radius:14px;background:var(--bg);padding:16px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:12px;margin-bottom:8px}
+.card .top2{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.card .row2{display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap}
+</style>
+</head>
+<body>
+<h1>F12 mock: Admin Accounts page (PR1)</h1>
+<p class="note">Proposal for the minimal PR1 client change. Admin lands on Accounts and sees an account-administration shell only: no My tasks/Board/Reports/Team capacity, no search, no New task, no bell (all of those 403 for Admin). New: a Locked status with "until" time and failed-attempt count, an Unlock action (keeps the password), and filter chips so a locked account is one click away. Source: GET users/accounts, PUT users/{id}/unlock.</p>
+<div class="bar"><button onclick="document.documentElement.dataset.theme='dark'">Dark</button><button onclick="document.documentElement.dataset.theme='light'">Light</button></div>
+
+<h2>1440 / 1024: Admin shell + Accounts</h2>
+<div class="shell">
+  <aside class="side">
+    <div class="brand"><span class="logo">T</span>TaskFlow</div>
+    <div class="nav on">👥 Accounts</div>
+    <div class="me"><span class="av" style="background:linear-gradient(135deg,#38bdf8,#6366f1)">A</span><div><div style="font-weight:600">Admin</div><div class="sub" style="margin:0">Admin</div></div></div>
+  </aside>
+  <div class="main">
+    <div class="top"><b>Accounts</b><span class="sub" style="margin:0">☾</span></div>
+    <div class="content">
+      <div class="pagehead"><h3>Accounts</h3><button class="btn primary">New account</button></div>
+      <div class="filters">
+        <span class="f on">All 6</span><span class="f alert">Locked 1</span><span class="f">Deactivated 1</span>
+      </div>
+      <table>
+        <colgroup><col style="width:30%"><col style="width:14%"><col style="width:24%"><col style="width:32%"></colgroup>
+        <thead><tr><th>Account</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead>
+        <tbody>
+          <tr class="lockedrow">
+            <td><div class="who"><span class="av" style="background:linear-gradient(135deg,#f59e0b,#ef4444)">MO</span><div style="min-width:0"><div class="n">Member One</div><div class="u">@member1</div></div></div></td>
+            <td><select class="sel"><option>Member</option></select></td>
+            <td><span class="badge lock">🔒 Locked until 10:15</span><div class="sub">Too many wrong passwords</div></td>
+            <td><div class="acts"><button class="btn sm primary">Unlock</button><button class="btn sm">Reset password</button><button class="btn sm">Deactivate</button></div></td>
+          </tr>
+          <tr>
+            <td><div class="who"><span class="av">SA</span><div style="min-width:0"><div class="n">Sam</div><div class="u">@sam</div></div></div></td>
+            <td><select class="sel"><option>Member</option></select></td>
+            <td><span class="badge ok">Active</span><div class="sub">2 failed sign-ins</div></td>
+            <td><div class="acts"><button class="btn sm">Reset password</button><button class="btn sm">Deactivate</button></div></td>
+          </tr>
+          <tr>
+            <td><div class="who"><span class="av" style="background:linear-gradient(135deg,#f59e0b,#ef4444)">DA</span><div style="min-width:0"><div class="n">Dario</div><div class="u">@dario</div></div></div></td>
+            <td><select class="sel"><option>Member</option></select></td>
+            <td><span class="badge ok">Active</span></td>
+            <td><div class="acts"><button class="btn sm">Reset password</button><button class="btn sm">Deactivate</button></div></td>
+          </tr>
+          <tr>
+            <td><div class="who"><span class="av" style="background:linear-gradient(135deg,#38bdf8,#6366f1)">HT</span><div style="min-width:0"><div class="n">Huy Truong</div><div class="u">@manager1</div></div></div></td>
+            <td><select class="sel"><option>Manager</option></select></td>
+            <td><span class="badge ok">Active</span></td>
+            <td><div class="acts"><button class="btn sm">Reset password</button><button class="btn sm">Deactivate</button></div></td>
+          </tr>
+          <tr>
+            <td><div class="who"><span class="av" style="background:var(--raised);color:var(--muted)">OU</span><div style="min-width:0"><div class="n" style="color:var(--muted)">Old User</div><div class="u">@olduser</div></div></div></td>
+            <td><select class="sel"><option>Member</option></select></td>
+            <td><span class="badge off">Deactivated</span></td>
+            <td><div class="acts"><button class="btn sm">Reactivate</button><button class="btn sm">Reset password</button></div></td>
+          </tr>
+          <tr>
+            <td><div class="who"><span class="av" style="background:linear-gradient(135deg,#38bdf8,#6366f1)">A</span><div style="min-width:0"><div class="n">Admin <span class="sub" style="display:inline">(you)</span></div><div class="u">@admin</div></div></div></td>
+            <td><select class="sel"><option>Admin</option></select></td>
+            <td><span class="badge ok">Active</span></td>
+            <td><div class="acts"><button class="btn sm">Reset password</button><button class="btn sm" disabled title="You cannot deactivate your own account">Deactivate</button></div></td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="toast">Unlocked @member1. They can sign in again with their current password.</div>
+    </div>
+  </div>
+</div>
+
+<h2>Empty filter state</h2>
+<div class="shell" style="max-width:700px;grid-template-columns:1fr"><div class="main"><div class="content">
+  <div class="filters"><span class="f">All 6</span><span class="f alert on">Locked 0</span><span class="f">Deactivated 1</span></div>
+  <div style="border:1px dashed var(--border);border-radius:12px;padding:20px;text-align:center;color:var(--muted)">No locked accounts.</div>
+</div></div></div>
+
+<h2>390px: rows become cards, primary action first</h2>
+<div class="phone">
+  <div class="pagehead"><h3 style="font-size:20px">Accounts</h3><button class="btn primary">New account</button></div>
+  <div class="filters"><span class="f on">All 6</span><span class="f alert">Locked 1</span><span class="f">Deactivated 1</span></div>
+  <div class="card" style="border-color:var(--warn)">
+    <div class="top2"><div class="who"><span class="av" style="background:linear-gradient(135deg,#f59e0b,#ef4444)">MO</span><div style="min-width:0"><div class="n">Member One</div><div class="u">@member1</div></div></div><select class="sel"><option>Member</option></select></div>
+    <div class="row2"><span class="badge lock">🔒 Locked until 10:15</span></div>
+    <div class="sub">Too many wrong passwords</div>
+    <div class="row2"><button class="btn sm primary">Unlock</button><button class="btn sm">Reset password</button><button class="btn sm">Deactivate</button></div>
+  </div>
+  <div class="card">
+    <div class="top2"><div class="who"><span class="av">SA</span><div style="min-width:0"><div class="n">Sam</div><div class="u">@sam</div></div></div><select class="sel"><option>Member</option></select></div>
+    <div class="row2"><span class="badge ok">Active</span><span class="sub" style="margin:0">2 failed sign-ins</span></div>
+    <div class="row2"><button class="btn sm">Reset password</button><button class="btn sm">Deactivate</button></div>
+  </div>
+</div>
+</body>
+</html>

@@ -3,6 +3,7 @@ import { useRef } from 'react'
 import type { ReactNode, RefObject } from 'react'
 import { NavLink } from 'react-router-dom'
 
+import { useAccountsQuery } from '../features/accounts/hooks/useAccountsQuery'
 import { Avatar } from '../shared/components/Avatar'
 import { useAuthSession } from '../shared/hooks/useAuthSession'
 import { useDialogA11y } from '../shared/hooks/useDialogA11y'
@@ -143,6 +144,28 @@ interface SidebarNavProps {
   onNavigate?: () => void
 }
 
+/** The "Views" block (Overdue + its count). Its own component so the overdue query only runs when it is mounted, i.e. for sessions with `ViewTasks`. */
+function ViewsNav({ collapsed, onNavigate }: SidebarNavProps) {
+  const overdueTasksQuery = useOverdueTasksQuery()
+  const overdueCount = overdueTasksQuery.data?.pages.at(-1)?.pagination?.totalItems ?? 0
+
+  return (
+    <div className="flex flex-col gap-[2px]">
+      {!collapsed && (
+        <span className="px-[var(--space-2)] text-[length:var(--font-size-2xs)] font-semibold uppercase tracking-[0.44px] text-text-muted">
+          Views
+        </span>
+      )}
+      <NavLink to="/overdue" className={navLinkClass(collapsed)} onClick={onNavigate}>
+        <span className="size-2 shrink-0 rounded-pill bg-danger" aria-hidden="true" />
+        {!collapsed && 'Overdue'}
+        <Counter count={overdueCount} collapsed={collapsed} />
+        {collapsed && <CollapsedTooltip>Overdue{overdueCount > 0 && ` (${overdueCount})`}</CollapsedTooltip>}
+      </NavLink>
+    </div>
+  )
+}
+
 /**
  * Nav links, "Views" and the signed-in-user footer — the part of the
  * sidebar shared between the desktop rail and the mobile drawer
@@ -152,50 +175,57 @@ interface SidebarNavProps {
 function SidebarNav({ collapsed, onNavigate }: SidebarNavProps) {
   const logout = useLogout()
   const { userId } = useAuthSession()
-  const overdueTasksQuery = useOverdueTasksQuery()
-  const usersQuery = useUsersQuery()
+  // f12: a session without `ViewTasks` (the Admin) gets an account-administration
+  // shell: no task nav, no Views block, and no task-side query. Its footer reads
+  // the signed-in user from the Admin list instead of the task roster.
+  const canViewTasks = useHasPermission('ViewTasks')
+  const usersQuery = useUsersQuery({ enabled: canViewTasks })
   // Item 5 (Account administration): fully hidden from the sidebar for
   // anyone without `ManageUsers` — gated on the permission embedded in the
   // token (`useHasPermission`), never a role-name string. Presentation
   // only; `RequirePermission` (router) and the server's own policy are the
   // real boundary.
   const canManageUsers = useHasPermission('ManageUsers')
+  const accountsQuery = useAccountsQuery({ enabled: !canViewTasks && canManageUsers })
 
-  const overdueCount = overdueTasksQuery.data?.pages.at(-1)?.pagination?.totalItems ?? 0
-  const currentUser = usersQuery.data?.find((user) => user.id === userId) ?? null
+  const currentUser = (canViewTasks ? usersQuery.data : accountsQuery.data)?.find((user) => user.id === userId) ?? null
 
   return (
     <>
       <nav aria-label="Primary" className="flex flex-col gap-[2px]">
-        <NavLink to="/my-tasks" className={navLinkClass(collapsed)} onClick={onNavigate}>
-          <MyTasksIcon />
-          {!collapsed && 'My tasks'}
-          {collapsed && <CollapsedTooltip>My tasks</CollapsedTooltip>}
-        </NavLink>
-        <NavLink to="/board" className={navLinkClass(collapsed)} onClick={onNavigate}>
-          <BoardIcon />
-          {!collapsed && 'Board'}
-          {collapsed && <CollapsedTooltip>Board</CollapsedTooltip>}
-        </NavLink>
-        {/*
-         * Reports takes Activity's slot (same position, no counter) —
-         * `docs/design/SPEC.md` §11.1/ADR 0008: Activity added no insight
-         * over the per-task history already on Task detail; Reports reads
-         * the same F04 trail but turns it into per-member performance
-         * figures. Visible to every role (`ViewReports` only changes what
-         * `/reports` redirects to and whether the scope picker/Export show,
-         * not whether the nav item itself renders).
-         */}
-        <NavLink to="/reports" className={navLinkClass(collapsed)} onClick={onNavigate}>
-          <ReportsIcon />
-          {!collapsed && 'Reports'}
-          {collapsed && <CollapsedTooltip>Reports</CollapsedTooltip>}
-        </NavLink>
-        <NavLink to="/team-capacity" className={navLinkClass(collapsed)} onClick={onNavigate}>
-          <TeamCapacityIcon />
-          {!collapsed && 'Team capacity'}
-          {collapsed && <CollapsedTooltip>Team capacity</CollapsedTooltip>}
-        </NavLink>
+        {canViewTasks && (
+          <>
+            <NavLink to="/my-tasks" className={navLinkClass(collapsed)} onClick={onNavigate}>
+              <MyTasksIcon />
+              {!collapsed && 'My tasks'}
+              {collapsed && <CollapsedTooltip>My tasks</CollapsedTooltip>}
+            </NavLink>
+            <NavLink to="/board" className={navLinkClass(collapsed)} onClick={onNavigate}>
+              <BoardIcon />
+              {!collapsed && 'Board'}
+              {collapsed && <CollapsedTooltip>Board</CollapsedTooltip>}
+            </NavLink>
+            {/*
+             * Reports takes Activity's slot (same position, no counter) —
+             * `docs/design/SPEC.md` §11.1/ADR 0008: Activity added no insight
+             * over the per-task history already on Task detail; Reports reads
+             * the same F04 trail but turns it into per-member performance
+             * figures. Visible to every role (`ViewReports` only changes what
+             * `/reports` redirects to and whether the scope picker/Export show,
+             * not whether the nav item itself renders).
+             */}
+            <NavLink to="/reports" className={navLinkClass(collapsed)} onClick={onNavigate}>
+              <ReportsIcon />
+              {!collapsed && 'Reports'}
+              {collapsed && <CollapsedTooltip>Reports</CollapsedTooltip>}
+            </NavLink>
+            <NavLink to="/team-capacity" className={navLinkClass(collapsed)} onClick={onNavigate}>
+              <TeamCapacityIcon />
+              {!collapsed && 'Team capacity'}
+              {collapsed && <CollapsedTooltip>Team capacity</CollapsedTooltip>}
+            </NavLink>
+          </>
+        )}
         {canManageUsers && (
           <NavLink to="/accounts" className={navLinkClass(collapsed)} onClick={onNavigate}>
             <AccountsIcon />
@@ -205,19 +235,7 @@ function SidebarNav({ collapsed, onNavigate }: SidebarNavProps) {
         )}
       </nav>
 
-      <div className="flex flex-col gap-[2px]">
-        {!collapsed && (
-          <span className="px-[var(--space-2)] text-[length:var(--font-size-2xs)] font-semibold uppercase tracking-[0.44px] text-text-muted">
-            Views
-          </span>
-        )}
-        <NavLink to="/overdue" className={navLinkClass(collapsed)} onClick={onNavigate}>
-          <span className="size-2 shrink-0 rounded-pill bg-danger" aria-hidden="true" />
-          {!collapsed && 'Overdue'}
-          <Counter count={overdueCount} collapsed={collapsed} />
-          {collapsed && <CollapsedTooltip>Overdue{overdueCount > 0 && ` (${overdueCount})`}</CollapsedTooltip>}
-        </NavLink>
-      </div>
+      {canViewTasks && <ViewsNav collapsed={collapsed} onNavigate={onNavigate} />}
 
       <div
         className={clsx(
