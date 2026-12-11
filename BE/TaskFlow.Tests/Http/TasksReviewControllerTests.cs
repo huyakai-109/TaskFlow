@@ -193,7 +193,7 @@ namespace TaskFlow.Tests.Http
             var m2 = await CreateAuthenticatedClientAsync("Member");
             var m3 = await CreateAuthenticatedClientAsync("Member");
             var mgr = await CreateAuthenticatedClientAsync("Manager");
-            var adm = await CreateAuthenticatedClientAsync("Admin");
+            var adm = await CreateAuthenticatedClientAsync("Manager");
             var task = await CreateTaskAtReviewAsync(mgr.Client, m1);
             var taken = await TakeReviewAsync(m2.Client, task.Id, task.Version);
 
@@ -623,20 +623,23 @@ namespace TaskFlow.Tests.Http
                 .Where(c => c.ClaimValue == "ReviewTasks")
                 .ToListAsync();
 
-            Assert.Contains(rows, c => c.Id == 18 && c.RoleId == 1);
+            // f12 PR1 (RemoveAdminProjectPermissions): Admin's row 18 is deleted.
+            Assert.DoesNotContain(rows, c => c.RoleId == 1);
             Assert.Contains(rows, c => c.Id == 1017 && c.RoleId == 3);
             Assert.Contains(rows, c => c.Id == 2006 && c.RoleId == 4);
         }
 
         [Fact]
-        public async Task Login_And_Refresh_Permissions_IncludeReviewTasks_ForAllThreeRoles()
+        public async Task Login_And_Refresh_Permissions_IncludeReviewTasks_ForManagerAndMember()
         {
             // AC15: asserted directly on the envelope's permissions[], for
             // both login and refresh, not just inferred from a 403/non-403
             // on some other endpoint.
             const string password = "F11ReviewTest@12345";
 
-            foreach (var role in new[] { "Admin", "Manager", "Member" })
+            // f12 PR1: Admin no longer holds ReviewTasks (only ManageUsers); its
+            // absence is asserted in AdminPermissionMatrixTests.
+            foreach (var role in new[] { "Manager", "Member" })
             {
                 var userName = $"f11perms-{role}-{Guid.NewGuid():N}";
                 long userId;

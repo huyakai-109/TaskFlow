@@ -24,10 +24,11 @@ namespace TaskFlow.Tests.DataAccess
             _fixture = fixture;
         }
 
+        // f12 PR1: Admin's task rows are deleted (RemoveAdminProjectPermissions);
+        // see RoleClaims_Admin_HasOnlyManageUsers_WithId15 below.
         [Theory]
-        [InlineData(RolePolicies.ClaimType, "Admin")]
         [InlineData(RolePolicies.ClaimType, "Manager")]
-        public async Task RoleClaims_SeedsAllTenTasksPermissions_ForAdminAndManager(string claimType, string roleName)
+        public async Task RoleClaims_SeedsAllTenTasksPermissions_ForManager(string claimType, string roleName)
         {
             await AssertTasksPermissions(claimType, roleName, expectedCount: 10, expectManagerOnly: true);
         }
@@ -43,9 +44,8 @@ namespace TaskFlow.Tests.DataAccess
         // appended at the end of each role's AllowedPermissions - never for
         // Member. ManageReports (legacy, dead for every role) is untouched.
         [Theory]
-        [InlineData("Admin", 16, 17)]
         [InlineData("Manager", 1015, 1016)]
-        public async Task RoleClaims_SeedsViewAndExportReports_ForAdminAndManager(string roleName, long viewReportsId, long exportReportsId)
+        public async Task RoleClaims_SeedsViewAndExportReports_ForManager(string roleName, long viewReportsId, long exportReportsId)
         {
             await using var context = _fixture.CreateContext();
 
@@ -76,6 +76,51 @@ namespace TaskFlow.Tests.DataAccess
                 .ToListAsync();
 
             Assert.Empty(seededClaims);
+        }
+
+        // f12 §8.1: ids are fixed per row, never positional. Expected ids are the
+        // spec's literal blocks: Admin keeps only 15, Manager 1001-1017, Member 2001-2006.
+        [Theory]
+        [InlineData("Admin", new long[] { 15 })]
+        [InlineData("Manager", new long[] { 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1012, 1013, 1014, 1015, 1016, 1017 })]
+        [InlineData("Member", new long[] { 2001, 2002, 2003, 2004, 2005, 2006 })]
+        public async Task RoleClaims_UseFixedSeedIds_MatchingRolePoliciesSeededClaims(string roleName, long[] expectedIds)
+        {
+            await using var context = _fixture.CreateContext();
+
+            var role = await context.Set<Role>().SingleAsync(r => r.Name == roleName);
+            var rows = await context.Set<RoleClaim>()
+                .Where(c => c.RoleId == role.Id)
+                .Select(c => new { c.Id, c.ClaimType, c.ClaimValue })
+                .ToListAsync();
+
+            var declared = roleName switch
+            {
+                "Admin" => RolePolicies.Admin.SeededClaims,
+                "Manager" => RolePolicies.Manager.SeededClaims,
+                _ => RolePolicies.Member.SeededClaims,
+            };
+
+            Assert.Equal(expectedIds, rows.Select(r => (long)r.Id).OrderBy(id => id));
+            Assert.All(rows, r => Assert.Equal(RolePolicies.ClaimType, r.ClaimType));
+            Assert.Equal(
+                declared.Select(c => ((long)c.Id, c.Permission)).OrderBy(c => c.Item1),
+                rows.Select(r => ((long)r.Id, r.ClaimValue!)).OrderBy(c => c.Item1));
+        }
+
+        // f12 R2 / AC1: Admin is account administration only.
+        [Fact]
+        public async Task RoleClaims_Admin_HasOnlyManageUsers_WithId15()
+        {
+            await using var context = _fixture.CreateContext();
+
+            var admin = await context.Set<Role>().SingleAsync(r => r.Name == "Admin");
+            var rows = await context.Set<RoleClaim>().Where(c => c.RoleId == admin.Id).ToListAsync();
+
+            var only = Assert.Single(rows);
+            Assert.Equal(15, only.Id);
+            Assert.Equal(Permissions.Users.ManageUsers, only.ClaimValue);
+            Assert.Equal(new[] { Permissions.Users.ManageUsers }, RolePolicies.Admin.AllowedPermissions);
         }
 
         private async Task AssertTasksPermissions(string claimType, string roleName, int expectedCount, bool expectManagerOnly)

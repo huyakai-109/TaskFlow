@@ -202,11 +202,14 @@ namespace TaskFlow.Tests.Http
         [Fact]
         public async Task GetList_ListsADeactivatedUser_AsInactive()
         {
+            // f12 PR1: GET users is the task-user picker (ViewTasks); Admin no
+            // longer holds it, so a Manager reads the list Admin changed.
             var admin = await CreateUserAndLoginAsync("Admin");
+            var manager = await CreateUserAndLoginAsync("Manager");
             var target = await CreateUserAndLoginAsync("Member");
             await admin.Client.PutAsync($"api/v1/users/{target.UserId}/deactivate", null);
 
-            var response = await admin.Client.GetAsync("api/v1/users");
+            var response = await manager.Client.GetAsync("api/v1/users");
             var body = await response.Content.ReadFromJsonAsync<ResultRes<List<UserRes>>>();
 
             var entry = Assert.Single(body!.Result!, u => u.Id == target.UserId);

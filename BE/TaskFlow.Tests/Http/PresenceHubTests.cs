@@ -76,6 +76,70 @@ namespace TaskFlow.Tests.Http
             Assert.Contains("Presence.Join.TooManyScopes", ex.Message);
         }
 
+        // f12 PR1 (R2): any signed-in user may connect, but Join needs ViewTasks.
+        // Admin's Join is refused with the not-found code, for both scope kinds.
+        [Fact]
+        public async Task Admin_CanConnect_ButJoinOfBoardAndTask_IsRefusedAsNotFound()
+        {
+            var (adminToken, _) = await LoginAndGetTokenAsync(roleName: "Admin");
+            await using var connection = BuildConnection(adminToken);
+            await connection.StartAsync();
+
+            foreach (var scope in new[] { "board", "task:1" })
+            {
+                var ex = await Assert.ThrowsAsync<Microsoft.AspNetCore.SignalR.HubException>(
+                    () => connection.InvokeAsync<List<PresenceViewerDto>>("Join", scope));
+
+                Assert.Contains("Presence.Join.NotFound", ex.Message);
+            }
+        }
+
+        // The ViewTasks check sits before the rate limiter, whose throttled
+        // branch returns the roster: flooding Join must never yield viewers.
+        [Fact]
+        public async Task Admin_JoinFlood_IsAlwaysRefused_NeverReturnsTheRosterOnTheThrottledPath()
+        {
+            var (memberToken, _) = await LoginAndGetTokenAsync(roleName: "Member");
+            await using var memberConnection = BuildConnection(memberToken);
+            await memberConnection.StartAsync();
+            await memberConnection.InvokeAsync<List<PresenceViewerDto>>("Join", "board");
+
+            var (adminToken, _) = await LoginAndGetTokenAsync(roleName: "Admin");
+            await using var adminConnection = BuildConnection(adminToken);
+            await adminConnection.StartAsync();
+
+            for (var i = 0; i < 12; i++)
+            {
+                var ex = await Assert.ThrowsAsync<Microsoft.AspNetCore.SignalR.HubException>(
+                    () => adminConnection.InvokeAsync<List<PresenceViewerDto>>("Join", "board"));
+
+                Assert.Contains("Presence.Join.NotFound", ex.Message);
+            }
+        }
+
+        // Leave returns nothing and only removes the caller's own entries, so
+        // it needs no check: Admin's Leave is a no-op and the roster is unchanged.
+        [Fact]
+        public async Task Admin_Leave_IsANoOp_AndAMembersJoinStillWorks()
+        {
+            var (memberToken, memberUserId) = await LoginAndGetTokenAsync(roleName: "Member");
+            await using var memberConnection = BuildConnection(memberToken);
+            await memberConnection.StartAsync();
+            await memberConnection.InvokeAsync<List<PresenceViewerDto>>("Join", "board");
+
+            var (adminToken, adminUserId) = await LoginAndGetTokenAsync(roleName: "Admin");
+            await using var adminConnection = BuildConnection(adminToken);
+            await adminConnection.StartAsync();
+            await adminConnection.InvokeAsync("Leave", "board");
+
+            var viewers = await memberConnection.InvokeAsync<List<PresenceViewerDto>>("Join", "task:1");
+            var boardViewers = await memberConnection.InvokeAsync<List<PresenceViewerDto>>("Join", "board");
+
+            Assert.Contains(viewers, v => v.UserId == memberUserId);
+            Assert.Contains(boardViewers, v => v.UserId == memberUserId);
+            Assert.DoesNotContain(boardViewers, v => v.UserId == adminUserId);
+        }
+
         [Fact]
         public async Task Connect_WithoutAnyToken_IsRefused()
         {

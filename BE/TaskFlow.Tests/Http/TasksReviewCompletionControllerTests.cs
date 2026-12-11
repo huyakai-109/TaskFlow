@@ -94,13 +94,13 @@ namespace TaskFlow.Tests.Http
         }
 
         [Fact]
-        public async Task FinishReview_Refuses_WhenCallerIsNotTheReviewer_ForMemberManagerAndAdmin_WritesNothing()
+        public async Task FinishReview_Refuses_WhenCallerIsNotTheReviewer_ForMemberAndTwoManagers_WritesNothing()
         {
             var m1 = await CreateAuthenticatedClientAsync("Member");
             var m2 = await CreateAuthenticatedClientAsync("Member");
             var m3 = await CreateAuthenticatedClientAsync("Member");
             var mgr = await CreateAuthenticatedClientAsync("Manager");
-            var adm = await CreateAuthenticatedClientAsync("Admin");
+            var adm = await CreateAuthenticatedClientAsync("Manager");
             var task = await CreateTaskAtReviewAsync(mgr.Client, m1);
             var taken = await TakeReviewAsync(m2.Client, task.Id, task.Version);
 
@@ -194,7 +194,7 @@ namespace TaskFlow.Tests.Http
 
             var finished = await FinishReviewAsync(m2.Client, task.Id, taken.Version);
 
-            foreach (var caller in new[] { m2, mgr, await CreateAuthenticatedClientAsync("Admin"), m3 })
+            foreach (var caller in new[] { m2, mgr, await CreateAuthenticatedClientAsync("Manager"), m3 })
             {
                 var response = await caller.Client.PutAsJsonAsync($"api/v1/tasks/{task.Id}/status", new { status = "Done", version = finished.Version });
                 var body = await response.Content.ReadFromJsonAsync<ResultRes<TaskDetailRes>>(JsonOptions);

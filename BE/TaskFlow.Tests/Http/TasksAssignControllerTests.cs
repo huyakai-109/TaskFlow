@@ -233,13 +233,13 @@ namespace TaskFlow.Tests.Http
         }
 
         [Fact]
-        public async Task Assign_Refuses_WhenAdminChangesAssignee_WhileTaskIsInReview()
+        public async Task Assign_Refuses_WhenAManagerChangesAssignee_WhileTaskIsInReview()
         {
-            // AC33: locked for every role, including Admin - not merely
-            // clearing, any assignee change at all.
+            // AC33: locked for every role, including a Manager (f12 PR1: Admin
+            // has no task access any more) - not merely clearing, any assignee change at all.
             var mover = await CreateAuthenticatedClientAsync("Manager");
             var closer = await CreateAuthenticatedClientAsync("Manager");
-            var admin = await CreateAuthenticatedClientAsync("Admin");
+            var admin = await CreateAuthenticatedClientAsync("Manager");
             var a = await CreateAuthenticatedClientAsync("Member");
             var c = await CreateAuthenticatedClientAsync("Member");
             var task = await CreateInProgressTaskAsync(mover.Client, a);

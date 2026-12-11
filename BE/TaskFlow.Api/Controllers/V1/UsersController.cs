@@ -294,7 +294,9 @@ namespace TaskFlow.Api.Controllers.V1
         // support avoids re-downloading an unchanged avatar.
         [HttpGet]
         [Route("{id:long}/avatar")]
-        [Authorize(Policy = Permissions.Tasks.ViewTasks)]
+        // f12 R4: any signed-in user (Admin keeps its own avatar). PR2 adds the
+        // shares-a-project visibility rule; until then every user may read any avatar, as before.
+        [Authorize]
         public async Task<IActionResult> GetAvatar([FromRoute] long id, CancellationToken cancellationToken)
         {
             var response = new ExecutionRes();

@@ -4,7 +4,6 @@ using TaskFlow.Api.Models.Requests.Profile;
 using TaskFlow.Api.Models.Responses.Base;
 using TaskFlow.Api.Models.Responses.Profile;
 using TaskFlow.BusinessLogic.Services;
-using TaskFlow.Common.Constants;
 using TaskFlow.Common.Constants.Messages;
 using TaskFlow.Common.Helpers;
 using Microsoft.AspNetCore.Authorization;
@@ -24,7 +23,7 @@ namespace TaskFlow.Api.Controllers.V1
     {
         [HttpGet]
         [Route("")]
-        [Authorize(Policy = Permissions.Tasks.ViewTasks)]
+        [Authorize]
         [ProducesResponseType(typeof(ResultRes<MeRes>), StatusCodes.Status200OK)]
         public async Task<IActionResult> GetMe()
         {
@@ -55,7 +54,7 @@ namespace TaskFlow.Api.Controllers.V1
 
         [HttpPut]
         [Route("")]
-        [Authorize(Policy = Permissions.Tasks.ViewTasks)]
+        [Authorize]
         [ProducesResponseType(typeof(ResultRes<MeRes>), StatusCodes.Status200OK)]
         public async Task<IActionResult> UpdateMe(ProfileUpdateReq request)
         {
@@ -86,7 +85,7 @@ namespace TaskFlow.Api.Controllers.V1
 
         [HttpPut]
         [Route("password")]
-        [Authorize(Policy = Permissions.Tasks.ViewTasks)]
+        [Authorize]
         [ProducesResponseType(typeof(ExecutionRes), StatusCodes.Status200OK)]
         public async Task<IActionResult> ChangePassword(ChangePasswordReq request)
         {
@@ -116,7 +115,7 @@ namespace TaskFlow.Api.Controllers.V1
 
         [HttpPut]
         [Route("avatar")]
-        [Authorize(Policy = Permissions.Tasks.ViewTasks)]
+        [Authorize]
         [RequestSizeLimit(2_200_000)]
         [RequestFormLimits(MultipartBodyLengthLimit = 2_097_152)]
         [ProducesResponseType(typeof(ResultRes<AvatarRes>), StatusCodes.Status200OK)]
@@ -150,7 +149,7 @@ namespace TaskFlow.Api.Controllers.V1
 
         [HttpGet]
         [Route("summary")]
-        [Authorize(Policy = Permissions.Tasks.ViewTasks)]
+        [Authorize]
         [ProducesResponseType(typeof(ResultRes<MeSummaryRes>), StatusCodes.Status200OK)]
         public async Task<IActionResult> GetSummary()
         {
@@ -176,7 +175,7 @@ namespace TaskFlow.Api.Controllers.V1
 
         [HttpDelete]
         [Route("avatar")]
-        [Authorize(Policy = Permissions.Tasks.ViewTasks)]
+        [Authorize]
         [ProducesResponseType(typeof(ExecutionRes), StatusCodes.Status200OK)]
         public async Task<IActionResult> DeleteAvatar()
         {

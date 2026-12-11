@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using TaskFlow.Api.Presence;
 using TaskFlow.Common.Constants;
+using TaskFlow.Common.Constants.Messages;
 using TaskFlow.Common.Helpers;
 using TaskFlow.DataAccess.Entities;
 using TaskFlow.Repositories.UoW;
@@ -14,7 +15,11 @@ namespace TaskFlow.Api.Hubs
     // join/leave history persisted anywhere. Task existence is not checked
     // on Join: every task is visible to every ViewTasks holder, so there is
     // no data leak in letting a bad id join a room nobody else can reach.
-    [Authorize(Policy = Permissions.Tasks.ViewTasks)]
+    // f12 PR1: the connection is open to any signed-in user (so Admin's
+    // session can still be aborted on deactivation), but Join requires
+    // ViewTasks - Admin may not see who is viewing (R2). PR2 replaces this
+    // with the per-project ForProject/ForTask check.
+    [Authorize]
     public class PresenceHub(IPresenceTracker tracker, IConnectionRateLimiter rateLimiter, IUnitOfWork unitOfWork) : Hub
     {
         private const int MaxScopesPerConnection = 4;
@@ -32,6 +37,12 @@ namespace TaskFlow.Api.Hubs
 
         public async Task<List<PresenceViewer>> Join(string scope)
         {
+            // Before the rate-limit branch: a throttled Join returns the roster.
+            if (!Context.User!.Claims.GetUserRoleClaims().Contains(Permissions.Tasks.ViewTasks))
+            {
+                throw new HubException(PresenceHubMS.Join.NotFound);
+            }
+
             if (!rateLimiter.TryConsume(Context.ConnectionId))
             {
                 return tracker.GetViewers(scope);
@@ -39,12 +50,12 @@ namespace TaskFlow.Api.Hubs
 
             if (!IsValidScope(scope))
             {
-                throw new HubException("Presence.Join.InvalidScope");
+                throw new HubException(PresenceHubMS.Join.InvalidScope);
             }
 
             if (tracker.ScopeCountForConnection(Context.ConnectionId) >= MaxScopesPerConnection)
             {
-                throw new HubException("Presence.Join.TooManyScopes");
+                throw new HubException(PresenceHubMS.Join.TooManyScopes);
             }
 
             var userId = Context.User!.Claims.GetUserId();
