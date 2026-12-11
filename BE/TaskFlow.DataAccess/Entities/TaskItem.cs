@@ -44,10 +44,10 @@ namespace TaskFlow.DataAccess.Entities
 
         public Guid Version { get; set; }
 
-        // f12 R17 / §8.2: nullable only between M1 (AddProjects) and M3
-        // (RequireTaskProjectId), which makes it NOT NULL with its FK and
-        // index once M2 has backfilled every row.
-        public long? ProjectId { get; set; }
+        // f12 R17: every task belongs to exactly one project. Added nullable
+        // by M1 (AddProjects), backfilled by M2, made NOT NULL with its FK and
+        // index by M3 (RequireTaskProjectId).
+        public long ProjectId { get; set; }
 
         public bool IsDeleted { get; set; }
     }

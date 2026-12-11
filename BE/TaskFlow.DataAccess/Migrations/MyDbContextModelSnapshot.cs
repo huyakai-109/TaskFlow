@@ -682,7 +682,7 @@ namespace TaskFlow.DataAccess.Migrations
                     b.Property<int>("Priority")
                         .HasColumnType("int");
 
-                    b.Property<long?>("ProjectId")
+                    b.Property<long>("ProjectId")
                         .HasColumnType("bigint");
 
                     b.Property<DateTimeOffset?>("ReviewCompletedAt")
@@ -720,6 +720,9 @@ namespace TaskFlow.DataAccess.Migrations
 
                     b.HasIndex("IsDeleted", "Status", "CompletedAt")
                         .HasDatabaseName("IX_Tasks_IsDeleted_Status_CompletedAt");
+
+                    b.HasIndex("ProjectId", "IsDeleted", "Status")
+                        .HasDatabaseName("IX_Tasks_ProjectId_IsDeleted_Status");
 
                     b.HasIndex("IsDeleted", "IsOverdue", "Status", "DueDate")
                         .HasDatabaseName("IX_Tasks_IsDeleted_IsOverdue_Status_DueDate");
@@ -1190,6 +1193,12 @@ namespace TaskFlow.DataAccess.Migrations
                         .WithMany()
                         .HasForeignKey("AssigneeId")
                         .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("TaskFlow.DataAccess.Entities.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
 
                     b.HasOne("TaskFlow.DataAccess.Entities.User", null)
                         .WithMany()
