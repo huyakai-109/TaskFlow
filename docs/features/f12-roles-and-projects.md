@@ -244,7 +244,7 @@ ProjectAccess { ProjectId, Role, Permissions: string[] }  // from ProjectRolePol
   - Deactivation does not touch memberships, so the project keeps its Manager row. Members keep working on tasks (all Member rights still work), but nobody can add, remove or re-role members, rename the project, plan, delete or reopen until a Manager is active again.
   - **Recovery = Admin reactivates that user** (`PUT users/{id}/activate`). Their Manager row was never removed, so the project is fully managed again on their next sign-in. The reactivated Manager can then promote someone else and, if wanted, leave.
   - There is **no Admin back door** into project data (D1). Admin never sees project names, members or tasks; it only sees a count.
-  - The count comes from `UserAdminRes` gaining `soleManagerOfProjectCount: number` (on `GET users/accounts`, `GET users/{id}` and the deactivate/activate responses). It counts the active projects where this user is the only Manager, counted as if the user were active. The count is the only project information Admin gets. It exposes no names or ids. (Q7)
+  - The count comes from `UserAdminRes` gaining `soleManagerOfProjectCount: number` (on `GET users/accounts`, `GET users/{id}` and the deactivate/activate responses). It counts the non-deleted projects where this user holds a Manager row and **no other active Manager** exists (another Manager who is deactivated or deleted does not count), whatever this user's own state. The question it answers is "nobody can manage this project". Example: project P has Managers X and Y, Y is deactivated; X's count includes P, and deactivating X leaves P orphaned. *(Amended after PR2 Gate A.)* The R10 last-Manager guard stays row-based: it counts Manager rows regardless of active state. The count is the only project information Admin gets. It exposes no names or ids. (Q7)
 
 ## 5. Impact analysis
 
@@ -416,14 +416,14 @@ PR1 → PR2 → PR3, each merged only after the previous one is on `main`. PR2 a
 | `PUT tasks/{taskInA}/assignee` `{ assigneeId: mB }` (as `MA`) | — | — | — | assignee-not-found |
 | `GET users/{mA}/avatar` (as `mB`, who shares no project) | NF | 200 | NF | 200 |
 | Presence `Join("board:A")`, `Join("task:{taskInA}")` | `Presence.Join.NotFound` | same | same + connection aborted at removal | ok |
-| **Compat (Default):** `GET tasks/board`, `POST tasks`, `GET users`, `GET users/workload`, `GET reports/scorecard` · `/team` · `/tasks` · `/export` | as `n0`: NF on each (`Project.Get.NotFound` for board/create/report routes; `GET users` and `workload` return NF too, never a list) | NF / 403 by policy | NF if removed from Default | 200 for a Default member |
+| **Compat (Default):** `GET tasks/board`, `POST tasks`, `GET users`, `GET users/workload`, `GET reports/scorecard` · `/team` · `/tasks` · `/export` | as `n0`: NF on each (`Project.Get.NotFound` for board/report routes, `GET users` and `workload`, never a list; `Task.Create.ProjectNotFound` for `POST tasks`, the same code as `POST projects/{id}/tasks` — amended after PR2 Gate A) | NF / 403 by policy | NF if removed from Default | 200 for a Default member |
 | Compat `POST tasks` with `assigneeId` of a user outside Default (as a Default Manager) | — | — | — | assignee-not-found |
 | Overdue job | flags overdue tasks in A **and** B | | | |
 
 ## 10. Acceptance criteria
 
 PR1
-- **AC1** Admin's token carries only `ManageUsers`. As Admin, `GET tasks/board`, `GET reports/team` and `GET notifications` return 403.
+- **AC1** Admin's token carries only `ManageUsers`. As Admin, `GET tasks/board`, `GET reports/team` and `GET notifications` return 403. *(Amended after PR2 Gate A, 2026-12-11: from PR2 on, those routes drop their permission policies and Admin gets the not-found response, never a 403, so Admin cannot probe: `GET tasks/board` and `GET reports/team` → 400 + `Project.Get.NotFound`, `GET notifications` → an empty list, as in §2 and the §9 leak matrix. The 403 above holds for PR1 only.)*
 - **AC2** As Admin, `GET me`, `PUT me`, `PUT me/password` and `PUT me/avatar` work.
 - **AC3** `GET users/accounts` returns every non-deleted account with `isLockedOut`, `lockoutEnd` and `accessFailedCount`. A non-Admin gets 403.
 - **AC4** After 5 wrong passwords the account is locked for 60 min, `GET users/accounts` shows it locked with its end time, and a correct password is refused as locked.
@@ -516,7 +516,7 @@ Reference: Azure DevOps. Organisation home lists the projects, and a project swi
 | Q4 | F11 daily time cap across projects? | **Global** per person, same reasoning. |
 | Q5 | Removing a member who holds work | **Decided, amended 2026-12-10:** the R11 cascade. Backlog/Todo → unassign. InProgress and Review held → back to Todo, unassigned (Review also steps the reviewer off). Reviewed Review → reviewer stepped off. Done → untouched. Every change writes history. Removal is never blocked. |
 | Q6 | Existing tasks assigned to, or reviewed by, an **Admin** (Admins become non-members) | Count them before M2. Recommended: leave them as they are (no data change). They appear as "not a member" and a Manager reassigns them. R19 applies to new writes only. |
-| Q7 | Deactivating a user who is the sole Manager of a project | **Decided, amended 2026-12-10:** allow it. The project is orphaned but intact, and recovery is reactivating that user (§4.5). The Admin UI states this in its own words (§11). No Admin back door into project data. |
+| Q7 | Deactivating a user who is the sole Manager of a project | **Decided, amended 2026-12-10:** allow it. The project is orphaned but intact, and recovery is reactivating that user (§4.5). The Admin UI states this in its own words (§11). No Admin back door into project data. "Sole Manager" means no other **active** Manager (amended after PR2 Gate A); R10's last-Manager guard stays row-based. |
 | Q8 | Promoting a project member to system Admin | Refuse while they hold memberships (R12). They must leave or be removed first. |
 | Q9 | The add-member picker searches users outside the project (org directory) | Allowed for project Managers only: 2+ characters, active non-Admin users, at most 20 results, name and avatar only. |
 | Q10 | Audit trail for membership changes | Yes: `ProjectHistories`, write-only in PR2, read view later. |
