@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using TaskFlow.Common.Constants;
 using TaskFlow.Common.Enums;
 using TaskFlow.DataAccess.DbContexts;
 using TaskFlow.DataAccess.Entities;
@@ -46,6 +47,7 @@ namespace TaskFlow.Tests.DataAccess
 
             var task = new TaskItem
             {
+                ProjectId = ProjectConstants.DefaultProjectId,
                 Title = "Daily cap guard mechanism test task",
                 Status = TaskWorkflowStatus.InProgress,
                 Priority = TaskPriority.Normal,

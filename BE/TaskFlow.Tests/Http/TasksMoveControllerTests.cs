@@ -447,15 +447,19 @@ namespace TaskFlow.Tests.Http
         }
 
         [Fact]
-        public async Task Move_Refuses_WhenCallerLacksMoveTasksPermission()
+        // f12 PR2 (Gate A Q10): a caller in no role is in no project - the
+        // task's not-found instead of 403 (R14).
+        public async Task Move_Refuses_WhenCallerIsNotAProjectMember()
         {
             var mover = await CreateAuthenticatedClientAsync("Manager");
             var task = await CreateTaskAsync(mover.Client);
             var noPermissionCaller = await CreateAuthenticatedClientAsync(role: null);
 
             var response = await noPermissionCaller.Client.PutAsJsonAsync($"api/v1/tasks/{task.Id}/status", new { status = "Todo", version = task.Version });
+            var body = await response.Content.ReadFromJsonAsync<ExecutionRes>();
 
-            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Equal(TaskControllerMS.Move.NotFound, body!.ErrorCode);
 
             // F04 AC14: no entry written, no actor recorded anywhere.
             await using var context = _dbFixture.CreateContext();
@@ -505,15 +509,14 @@ namespace TaskFlow.Tests.Http
 
             await using var contextA = _dbFixture.CreateContext();
             await using var contextB = _dbFixture.CreateContext();
-            var serviceA = new TaskService(configuration, new UnitOfWork(contextA, new HttpContextAccessor()), NullLogger<TaskService>.Instance);
-            var serviceB = new TaskService(configuration, new UnitOfWork(contextB, new HttpContextAccessor()), NullLogger<TaskService>.Instance);
+            var serviceA = TestServices.CreateTaskService(configuration, contextA);
+            var serviceB = TestServices.CreateTaskService(configuration, contextB);
 
             var moveDto = new TaskMoveReqDto { Status = TaskWorkflowStatus.InProgress, Version = atTodo.Version };
-            var permissions = new[] { Permissions.Tasks.MoveTasks };
 
             // D11: holder-only - both racing writers act as the assignee.
-            var taskA = serviceA.Move(created.Id, moveDto, assignee.UserId, permissions);
-            var taskB = serviceB.Move(created.Id, moveDto, assignee.UserId, permissions);
+            var taskA = serviceA.Move(created.Id, moveDto, assignee.UserId);
+            var taskB = serviceB.Move(created.Id, moveDto, assignee.UserId);
             await Task.WhenAll(taskA, taskB);
 
             var outcomes = new[] { await taskA, await taskB };
@@ -579,13 +582,13 @@ namespace TaskFlow.Tests.Http
 
             var configuration = _factory.Services.GetRequiredService<IConfiguration>();
             await using var context = _dbFixture.CreateContext();
-            var service = new TaskService(configuration, new UnitOfWork(context, new HttpContextAccessor()), NullLogger<TaskService>.Instance);
+            var service = TestServices.CreateTaskService(configuration, context, new GrantAllProjectAccess());
 
             const long nonExistentActorUserId = 999_999_999;
             var moveDto = new TaskMoveReqDto { Status = TaskWorkflowStatus.Todo, Version = task.Version };
 
             var thrown = await Assert.ThrowsAsync<DbUpdateException>(
-                () => service.Move(task.Id, moveDto, nonExistentActorUserId, new[] { Permissions.Tasks.MoveTasks }));
+                () => service.Move(task.Id, moveDto, nonExistentActorUserId));
 
             Assert.False(thrown is DbUpdateConcurrencyException);
         }
@@ -606,19 +609,21 @@ namespace TaskFlow.Tests.Http
             var doomed = await CreateAuthenticatedClientAsync("Member");
             var task = await CreateTaskAsync(creator.Client);
 
-            await using (var context = _dbFixture.CreateContext())
+            // f12 PR2: the membership must survive so the request reaches the
+            // write (TestUsers explains why).
+            await TestUsers.HardDeleteKeepingMembershipAsync(_dbFixture, doomed.UserId);
+            try
             {
-                context.RemoveRange(context.Set<UserRole>().Where(ur => ur.UserId == doomed.UserId));
-                context.RemoveRange(context.Set<UserToken>().Where(t => t.UserId == doomed.UserId));
-                context.Remove(await context.Set<User>().SingleAsync(u => u.Id == doomed.UserId));
-                await context.SaveChangesAsync();
+                var response = await doomed.Client.PutAsJsonAsync($"api/v1/tasks/{task.Id}/status", new { status = "Todo", version = task.Version });
+                var body = await response.Content.ReadFromJsonAsync<ResultRes<TaskDetailRes>>(JsonOptions);
+
+                Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+                Assert.Equal(TaskControllerMS.Move.Exception, body!.ErrorCode);
             }
-
-            var response = await doomed.Client.PutAsJsonAsync($"api/v1/tasks/{task.Id}/status", new { status = "Todo", version = task.Version });
-            var body = await response.Content.ReadFromJsonAsync<ResultRes<TaskDetailRes>>(JsonOptions);
-
-            Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
-            Assert.Equal(TaskControllerMS.Move.Exception, body!.ErrorCode);
+            finally
+            {
+                await TestUsers.RemoveDanglingMembershipsAsync(_dbFixture, doomed.UserId);
+            }
         }
 
         // ---- F02 capacity guard on Move (slice 3.1, f02-capacity.md Technical contract) ----
@@ -827,10 +832,11 @@ namespace TaskFlow.Tests.Http
         }
 
         [Fact]
-        public async Task Move_Refuses_WhenCallerLacksMoveTasksPermission_EvenWhenAssigneeIsAtCapacity_CountUnchanged()
+        public async Task Move_Refuses_WhenCallerIsNotAProjectMember_EvenWhenAssigneeIsAtCapacity_CountUnchanged()
         {
-            // AC16 (move) regression: a 403 must not have any side effect on
+            // AC16 (move) regression: a refusal must not have any side effect on
             // the count, even when the target is sitting exactly at the limit.
+            // f12 PR2 (Gate A Q10): the refusal is the not-found now (R14).
             var mover = await CreateAuthenticatedClientAsync("Manager");
             var assignee = await CreateAuthenticatedClientAsync("Member");
             for (var i = 0; i < 3; i++)
@@ -843,8 +849,10 @@ namespace TaskFlow.Tests.Http
 
             var noPermissionCaller = await CreateAuthenticatedClientAsync(role: null);
             var response = await noPermissionCaller.Client.PutAsJsonAsync($"api/v1/tasks/{task.Id}/status", new { status = "InProgress", version = atTodo.Version });
+            var body = await response.Content.ReadFromJsonAsync<ExecutionRes>();
 
-            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Equal(TaskControllerMS.Move.NotFound, body!.ErrorCode);
             Assert.Equal(3, await CountActiveInProgressAsync(assignee.UserId));
         }
 
@@ -900,11 +908,11 @@ namespace TaskFlow.Tests.Http
                 .Build();
 
             await using var context = _dbFixture.CreateContext();
-            var service = new TaskService(configuration, new UnitOfWork(context, new HttpContextAccessor()), NullLogger<TaskService>.Instance);
+            var service = TestServices.CreateTaskService(configuration, context);
             var moveDto = new TaskMoveReqDto { Status = TaskWorkflowStatus.InProgress, Version = atTodo.Version };
 
             // D11: the move itself must be performed as the assignee.
-            var (errorCode, _, errorMessage) = await service.Move(third.Id, moveDto, assignee.UserId, new[] { Permissions.Tasks.MoveTasks });
+            var (errorCode, _, errorMessage) = await service.Move(third.Id, moveDto, assignee.UserId);
 
             Assert.Equal(TaskControllerMS.Move.CapacityReached, errorCode);
             Assert.Contains("2 tasks in progress", errorMessage);
@@ -931,16 +939,15 @@ namespace TaskFlow.Tests.Http
             var configuration = _factory.Services.GetRequiredService<IConfiguration>();
             await using var contextA = _dbFixture.CreateContext();
             await using var contextB = _dbFixture.CreateContext();
-            var serviceA = new TaskService(configuration, new UnitOfWork(contextA, new HttpContextAccessor()), NullLogger<TaskService>.Instance);
-            var serviceB = new TaskService(configuration, new UnitOfWork(contextB, new HttpContextAccessor()), NullLogger<TaskService>.Instance);
+            var serviceA = TestServices.CreateTaskService(configuration, contextA);
+            var serviceB = TestServices.CreateTaskService(configuration, contextB);
 
-            var permissions = new[] { Permissions.Tasks.MoveTasks };
             var moveX = new TaskMoveReqDto { Status = TaskWorkflowStatus.InProgress, Version = xAtTodo.Version };
             var moveY = new TaskMoveReqDto { Status = TaskWorkflowStatus.InProgress, Version = yAtTodo.Version };
 
             // D11: both racing moves are performed as the (same) assignee.
-            var resultA = serviceA.Move(taskX.Id, moveX, assignee.UserId, permissions);
-            var resultB = serviceB.Move(taskY.Id, moveY, assignee.UserId, permissions);
+            var resultA = serviceA.Move(taskX.Id, moveX, assignee.UserId);
+            var resultB = serviceB.Move(taskY.Id, moveY, assignee.UserId);
             await Task.WhenAll(resultA, resultB);
 
             var outcomes = new[] { await resultA, await resultB };
@@ -1055,6 +1062,7 @@ namespace TaskFlow.Tests.Http
             await using var seedContext = _dbFixture.CreateContext();
             var task = new TaskItem
             {
+                ProjectId = ProjectConstants.DefaultProjectId,
                 Title = "Tie-break fixture",
                 Status = TaskWorkflowStatus.Backlog,
                 Priority = TaskPriority.Normal,
@@ -1258,6 +1266,7 @@ namespace TaskFlow.Tests.Http
                 await using var context = _dbFixture.CreateContext();
                 var roleEntity = await context.Set<Role>().SingleAsync(r => r.Name == role);
                 context.Add(new UserRole { UserId = newUserId, RoleId = roleEntity.Id });
+                await TestProjects.JoinDefaultAsync(context, newUserId, roleEntity);
                 await context.SaveChangesAsync();
             }
 

@@ -15,6 +15,10 @@ namespace TaskFlow.Common.Constants.Messages
             // Revision R2, D12: AssignTasks (all roles) covers self-assign
             // only; assigning someone else on create needs AssignAnyone.
             public const string AssigneeNotPermitted = "Task.Create.AssigneeNotPermitted";
+
+            // f12 §3: the target project is missing, or the caller is not a
+            // member of it (R14). Used by the compat POST tasks as well.
+            public const string ProjectNotFound = "Task.Create.ProjectNotFound";
             public const string Exception = "Task.Create.Exception";
         }
 

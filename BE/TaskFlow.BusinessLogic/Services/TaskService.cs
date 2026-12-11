@@ -15,52 +15,53 @@ namespace TaskFlow.BusinessLogic.Services
 {
     public interface ITaskService
     {
-        Task<(string ErrorCode, TaskDetailResDto? Task)> Create(TaskCreateReqDto requestDto, long actorUserId, string[] callerPermissions);
+        Task<(string ErrorCode, TaskDetailResDto? Task)> Create(long projectId, TaskCreateReqDto requestDto, long actorUserId);
 
-        Task<(string ErrorCode, TaskDetailResDto? Task)> Get(long id, long actorUserId, string[] callerPermissions);
+        Task<(string ErrorCode, TaskDetailResDto? Task)> Get(long id, long actorUserId);
 
         // f02-capacity.md Technical contract T4 [SIGN-OFF]: the result gains
         // an optional ErrorMessage alongside the error code, carrying the
         // formatted *.CapacityReached text (naming the assignee and the
         // limit). Internal change only - no wire contract change.
-        Task<(string ErrorCode, TaskDetailResDto? Task, string? ErrorMessage)> Move(long id, TaskMoveReqDto requestDto, long actorUserId, string[] callerPermissions);
+        Task<(string ErrorCode, TaskDetailResDto? Task, string? ErrorMessage)> Move(long id, TaskMoveReqDto requestDto, long actorUserId);
 
-        Task<(string ErrorCode, TaskDetailResDto? Task)> Reopen(long id, TaskReopenReqDto requestDto, long actorUserId, string[] callerPermissions);
+        Task<(string ErrorCode, TaskDetailResDto? Task)> Reopen(long id, TaskReopenReqDto requestDto, long actorUserId);
 
-        Task<(string ErrorCode, TaskDetailResDto? Task)> Update(long id, TaskUpdateReqDto requestDto, long actorUserId, string[] callerPermissions);
+        Task<(string ErrorCode, TaskDetailResDto? Task)> Update(long id, TaskUpdateReqDto requestDto, long actorUserId);
 
-        Task<(string ErrorCode, TaskDetailResDto? Task)> UpdatePriority(long id, TaskUpdatePriorityReqDto requestDto, long actorUserId, string[] callerPermissions);
+        Task<(string ErrorCode, TaskDetailResDto? Task)> UpdatePriority(long id, TaskUpdatePriorityReqDto requestDto, long actorUserId);
 
-        Task<(string ErrorCode, TaskDetailResDto? Task)> UpdateDueDate(long id, TaskUpdateDueDateReqDto requestDto, long actorUserId, string[] callerPermissions);
+        Task<(string ErrorCode, TaskDetailResDto? Task)> UpdateDueDate(long id, TaskUpdateDueDateReqDto requestDto, long actorUserId);
 
         // f02-capacity.md Technical contract T4 [SIGN-OFF]: same ErrorMessage
         // addition as Move (slice 3.2), for *.CapacityReached.
-        Task<(string ErrorCode, TaskDetailResDto? Task, string? ErrorMessage)> Assign(long id, TaskAssignReqDto requestDto, long actorUserId, string[] callerPermissions);
+        Task<(string ErrorCode, TaskDetailResDto? Task, string? ErrorMessage)> Assign(long id, TaskAssignReqDto requestDto, long actorUserId);
 
         Task<string> Delete(long id, Guid version, long actorUserId);
 
-        Task<BoardResDto> GetBoard(long actorUserId, string[] callerPermissions, TaskSortOrder sort = TaskSortOrder.Priority);
+        Task<(string ErrorCode, BoardResDto? Board)> GetBoard(long projectId, long actorUserId, TaskSortOrder sort = TaskSortOrder.Priority);
 
-        Task<Pagination<TaskSummaryResDto>> GetList(TaskWorkflowStatus? status, bool? isOverdue, long? assigneeId, bool? reviewQueue, long? reviewerId, int start, int length, long actorUserId, string[] callerPermissions, TaskSortOrder sort = TaskSortOrder.Priority);
+        Task<Pagination<TaskSummaryResDto>> GetList(TaskWorkflowStatus? status, bool? isOverdue, long? assigneeId, bool? reviewQueue, long? reviewerId, int start, int length, long actorUserId, TaskSortOrder sort = TaskSortOrder.Priority);
 
         // ADR 0009 / f11 R1: validation order NotFound -> Conflict ->
         // NotInReview -> AlreadyTaken -> ActorIsAssignee.
-        Task<(string ErrorCode, TaskDetailResDto? Task)> TakeReview(long id, TaskTakeReviewReqDto requestDto, long actorUserId, string[] callerPermissions);
+        Task<(string ErrorCode, TaskDetailResDto? Task)> TakeReview(long id, TaskTakeReviewReqDto requestDto, long actorUserId);
 
         // ADR 0010 / f11 Amendment A1 R1a: validation order NotFound ->
         // Conflict -> NotInReview -> NoReviewer -> NotReviewer ->
         // AlreadyFinished.
-        Task<(string ErrorCode, TaskDetailResDto? Task)> FinishReview(long id, TaskFinishReviewReqDto requestDto, long actorUserId, string[] callerPermissions);
+        Task<(string ErrorCode, TaskDetailResDto? Task)> FinishReview(long id, TaskFinishReviewReqDto requestDto, long actorUserId);
 
         // ADR 0010 / f11 Amendment A1 R3: validation order NotFound ->
         // Conflict -> NotInReview -> NoReviewer -> NotPermitted ->
         // AlreadyFinished -> ReasonRequired. Renamed from ReleaseReview.
-        Task<(string ErrorCode, TaskDetailResDto? Task)> StepOffReview(long id, TaskStepOffReviewReqDto requestDto, long actorUserId, string[] callerPermissions);
+        Task<(string ErrorCode, TaskDetailResDto? Task)> StepOffReview(long id, TaskStepOffReviewReqDto requestDto, long actorUserId);
     }
 
     public class TaskService(
         IConfiguration configuration,
         IUnitOfWork unitOfWork,
+        IProjectAccessService projectAccessService,
         ILogger<TaskService> logger) : ITaskService
     {
         // f01-workflow.md T5 endpoint 3: always five columns in lifecycle
@@ -87,8 +88,25 @@ namespace TaskFlow.BusinessLogic.Services
         // PlanningNotPermitted -> AssigneeNotPermitted -> DueDateInPast ->
         // AssigneeNotFound. Priority defaults to Normal when the caller
         // omits it (optional field, T5 Revision R2).
-        public async Task<(string ErrorCode, TaskDetailResDto? Task)> Create(TaskCreateReqDto requestDto, long actorUserId, string[] callerPermissions)
+        // f12: project first (ForProject before the retried block, Gate A
+        // Q11): a missing project and a non-member both get
+        // Task.Create.ProjectNotFound (R14); a member without CreateTasks gets
+        // Project.Access.Forbidden.
+        public async Task<(string ErrorCode, TaskDetailResDto? Task)> Create(long projectId, TaskCreateReqDto requestDto, long actorUserId)
         {
+            var access = await projectAccessService.ForProject(projectId, actorUserId);
+            if (access == null)
+            {
+                return (TaskControllerMS.Create.ProjectNotFound, null);
+            }
+
+            if (!access.Has(Permissions.Tasks.CreateTasks))
+            {
+                return (ProjectControllerMS.Access.Forbidden, null);
+            }
+
+            var callerPermissions = access.Permissions;
+
             if (!callerPermissions.Contains(Permissions.Tasks.PlanTasks) &&
                 (requestDto.Priority.HasValue || requestDto.DueDate.HasValue))
             {
@@ -131,8 +149,17 @@ namespace TaskFlow.BusinessLogic.Services
             {
                 unitOfWork.DbContext.ChangeTracker.Clear();
 
+                // f12 R19: the assignee must be a member of this project. Read
+                // inside the retried block, before anything is written; a
+                // non-member gets the existing AssigneeNotFound (not an oracle).
+                if (state.AssigneeId.HasValue && !await IsProjectMember(projectId, state.AssigneeId.Value))
+                {
+                    return (TaskItem?)null;
+                }
+
                 var newTask = new TaskItem
                 {
+                    ProjectId = projectId,
                     Title = state.Title,
                     Description = state.Description,
                     Status = TaskWorkflowStatus.Backlog,
@@ -177,11 +204,31 @@ namespace TaskFlow.BusinessLogic.Services
                 return newTask;
             }, verifySucceeded: null, cancellationToken: default);
 
+            if (task == null)
+            {
+                return (TaskControllerMS.Create.AssigneeNotFound, null);
+            }
+
             return (string.Empty, BuildDetail(task, assigneeUserName, null, actorUserId, callerPermissions));
         }
 
-        public async Task<(string ErrorCode, TaskDetailResDto? Task)> Get(long id, long actorUserId, string[] callerPermissions)
+        public async Task<(string ErrorCode, TaskDetailResDto? Task)> Get(long id, long actorUserId)
         {
+            // f12 §4.1: membership first (non-member == missing id, R14),
+            // then the project role's permission (403 only for members).
+            var access = await projectAccessService.ForTask(id, actorUserId);
+            if (access == null)
+            {
+                return (TaskControllerMS.Get.NotFound, null);
+            }
+
+            if (!access.Has(Permissions.Tasks.ViewTasks))
+            {
+                return (ProjectControllerMS.Access.Forbidden, null);
+            }
+
+            var callerPermissions = access.Permissions;
+
             var query = await unitOfWork.GetRepository<TaskItem>().QueryCondition(i => i.Id == id);
             var task = query.FirstOrDefault();
 
@@ -202,8 +249,23 @@ namespace TaskFlow.BusinessLogic.Services
         // D3 + T2 validation order: existence -> version -> transition validity
         // (same-status, then the transition table) -> actor rule (D5) ->
         // AssigneeRequired -> capacity (f02-capacity.md Technical contract T3).
-        public async Task<(string ErrorCode, TaskDetailResDto? Task, string? ErrorMessage)> Move(long id, TaskMoveReqDto requestDto, long actorUserId, string[] callerPermissions)
+        public async Task<(string ErrorCode, TaskDetailResDto? Task, string? ErrorMessage)> Move(long id, TaskMoveReqDto requestDto, long actorUserId)
         {
+            // f12 §4.1: membership first (non-member == missing id, R14),
+            // then the project role's permission (403 only for members).
+            var access = await projectAccessService.ForTask(id, actorUserId);
+            if (access == null)
+            {
+                return (TaskControllerMS.Move.NotFound, null, null);
+            }
+
+            if (!access.Has(Permissions.Tasks.MoveTasks))
+            {
+                return (ProjectControllerMS.Access.Forbidden, null, null);
+            }
+
+            var callerPermissions = access.Permissions;
+
             var query = await unitOfWork.GetRepository<TaskItem>().QueryCondition(i => i.Id == id, disableTracking: false);
             var task = query.FirstOrDefault();
 
@@ -425,11 +487,25 @@ namespace TaskFlow.BusinessLogic.Services
         // F02 D2/D3/D6/T3: one indexed query, Id != task.Id implements D3/AC9
         // directly (a no-op reassignment to oneself is never refused), the
         // query filter excludes soft-deleted rows (D6, AC20).
+        //
+        // IgnoreQueryFilters allow-list entry (f12 R21 / ADR 0011 §7): the
+        // F02 limit is global per person, across every project, including
+        // ones the caller cannot see. The filter is dropped to count them;
+        // !IsDeleted is re-applied by hand (D6), and only a number leaves this
+        // method - never a task, title or project (Q3).
         private async Task<int> CountActiveInProgress(long assigneeId, long taskId)
         {
-            var query = await unitOfWork.GetRepository<TaskItem>().QueryCondition(
-                i => i.AssigneeId == assigneeId && i.Status == TaskWorkflowStatus.InProgress && i.Id != taskId);
-            return await query.CountAsync();
+            return await unitOfWork.DbContext.Set<TaskItem>()
+                .IgnoreQueryFilters()
+                .CountAsync(i => !i.IsDeleted && i.AssigneeId == assigneeId && i.Status == TaskWorkflowStatus.InProgress && i.Id != taskId);
+        }
+
+        // f12 R19: assignee and reviewer must be members of the task's project.
+        // R9 already keeps system Admins out of ProjectMembers.
+        private async Task<bool> IsProjectMember(long projectId, long userId)
+        {
+            return await unitOfWork.DbContext.Set<ProjectMember>()
+                .AnyAsync(pm => pm.ProjectId == projectId && pm.UserId == userId);
         }
 
         // D6/AC6: validated against TaskTransitions.Reopens only - Done is not
@@ -438,8 +514,23 @@ namespace TaskFlow.BusinessLogic.Services
         // the Done->Review edge does not carry. AC21 (ReopenTasks) is the
         // [Authorize(Policy)] 403; AC22 (blank reason) is TaskReopenReq's
         // [Required] shape rule - neither needs a check here.
-        public async Task<(string ErrorCode, TaskDetailResDto? Task)> Reopen(long id, TaskReopenReqDto requestDto, long actorUserId, string[] callerPermissions)
+        public async Task<(string ErrorCode, TaskDetailResDto? Task)> Reopen(long id, TaskReopenReqDto requestDto, long actorUserId)
         {
+            // f12 §4.1: membership first (non-member == missing id, R14),
+            // then the project role's permission (403 only for members).
+            var access = await projectAccessService.ForTask(id, actorUserId);
+            if (access == null)
+            {
+                return (TaskControllerMS.Reopen.NotFound, null);
+            }
+
+            if (!access.Has(Permissions.Tasks.ReopenTasks))
+            {
+                return (ProjectControllerMS.Access.Forbidden, null);
+            }
+
+            var callerPermissions = access.Permissions;
+
             var query = await unitOfWork.GetRepository<TaskItem>().QueryCondition(i => i.Id == id, disableTracking: false);
             var task = query.FirstOrDefault();
 
@@ -545,8 +636,23 @@ namespace TaskFlow.BusinessLogic.Services
         // Title/Description only - no history entry (f04-audit.md scope,
         // f01-workflow.md T5 endpoint 5). Same existence -> version guard as
         // every other mutating path; same two-catch concurrency shape (T2).
-        public async Task<(string ErrorCode, TaskDetailResDto? Task)> Update(long id, TaskUpdateReqDto requestDto, long actorUserId, string[] callerPermissions)
+        public async Task<(string ErrorCode, TaskDetailResDto? Task)> Update(long id, TaskUpdateReqDto requestDto, long actorUserId)
         {
+            // f12 §4.1: membership first (non-member == missing id, R14),
+            // then the project role's permission (403 only for members).
+            var access = await projectAccessService.ForTask(id, actorUserId);
+            if (access == null)
+            {
+                return (TaskControllerMS.Update.NotFound, null);
+            }
+
+            if (!access.Has(Permissions.Tasks.UpdateTasks))
+            {
+                return (ProjectControllerMS.Access.Forbidden, null);
+            }
+
+            var callerPermissions = access.Permissions;
+
             var query = await unitOfWork.GetRepository<TaskItem>().QueryCondition(i => i.Id == id, disableTracking: false);
             var task = query.FirstOrDefault();
 
@@ -587,8 +693,23 @@ namespace TaskFlow.BusinessLogic.Services
         // F04 AC4: writes a PriorityChanged entry recording both values as
         // enum names (T2), unconditionally - there is no "same priority"
         // error code in the contract (unlike Move's SameStatus).
-        public async Task<(string ErrorCode, TaskDetailResDto? Task)> UpdatePriority(long id, TaskUpdatePriorityReqDto requestDto, long actorUserId, string[] callerPermissions)
+        public async Task<(string ErrorCode, TaskDetailResDto? Task)> UpdatePriority(long id, TaskUpdatePriorityReqDto requestDto, long actorUserId)
         {
+            // f12 §4.1: membership first (non-member == missing id, R14),
+            // then the project role's permission (403 only for members).
+            var access = await projectAccessService.ForTask(id, actorUserId);
+            if (access == null)
+            {
+                return (TaskControllerMS.UpdatePriority.NotFound, null);
+            }
+
+            if (!access.Has(Permissions.Tasks.PlanTasks))
+            {
+                return (ProjectControllerMS.Access.Forbidden, null);
+            }
+
+            var callerPermissions = access.Permissions;
+
             var query = await unitOfWork.GetRepository<TaskItem>().QueryCondition(i => i.Id == id, disableTracking: false);
             var task = query.FirstOrDefault();
 
@@ -640,8 +761,23 @@ namespace TaskFlow.BusinessLogic.Services
         // explicitly on either side. A past date is rejected the same way
         // Create rejects one (T3), unless the due date is being cleared to
         // null. IsOverdue is recomputed in the same commit (TaskOverdueRule).
-        public async Task<(string ErrorCode, TaskDetailResDto? Task)> UpdateDueDate(long id, TaskUpdateDueDateReqDto requestDto, long actorUserId, string[] callerPermissions)
+        public async Task<(string ErrorCode, TaskDetailResDto? Task)> UpdateDueDate(long id, TaskUpdateDueDateReqDto requestDto, long actorUserId)
         {
+            // f12 §4.1: membership first (non-member == missing id, R14),
+            // then the project role's permission (403 only for members).
+            var access = await projectAccessService.ForTask(id, actorUserId);
+            if (access == null)
+            {
+                return (TaskControllerMS.UpdateDueDate.NotFound, null);
+            }
+
+            if (!access.Has(Permissions.Tasks.PlanTasks))
+            {
+                return (ProjectControllerMS.Access.Forbidden, null);
+            }
+
+            var callerPermissions = access.Permissions;
+
             var query = await unitOfWork.GetRepository<TaskItem>().QueryCondition(i => i.Id == id, disableTracking: false);
             var task = query.FirstOrDefault();
 
@@ -706,8 +842,23 @@ namespace TaskFlow.BusinessLogic.Services
         // capacity when OccupiesSlot(task.Status) and target != current
         // assignee (AC9's no-op reassignment skips both the check and the
         // token bump).
-        public async Task<(string ErrorCode, TaskDetailResDto? Task, string? ErrorMessage)> Assign(long id, TaskAssignReqDto requestDto, long actorUserId, string[] callerPermissions)
+        public async Task<(string ErrorCode, TaskDetailResDto? Task, string? ErrorMessage)> Assign(long id, TaskAssignReqDto requestDto, long actorUserId)
         {
+            // f12 §4.1: membership first (non-member == missing id, R14),
+            // then the project role's permission (403 only for members).
+            var access = await projectAccessService.ForTask(id, actorUserId);
+            if (access == null)
+            {
+                return (TaskControllerMS.Assign.NotFound, null, null);
+            }
+
+            if (!access.Has(Permissions.Tasks.AssignTasks))
+            {
+                return (ProjectControllerMS.Access.Forbidden, null, null);
+            }
+
+            var callerPermissions = access.Permissions;
+
             var query = await unitOfWork.GetRepository<TaskItem>().QueryCondition(i => i.Id == id, disableTracking: false);
             var task = query.FirstOrDefault();
 
@@ -763,6 +914,13 @@ namespace TaskFlow.BusinessLogic.Services
                 // be chosen as a new assignment target - existing
                 // assignments are left untouched elsewhere.
                 if (targetAssignee == null || targetAssignee.DeactivatedAt.HasValue)
+                {
+                    return (TaskControllerMS.Assign.AssigneeNotFound, null, null);
+                }
+
+                // f12 R19 / AC13: a non-member of the task's project gets the
+                // same AssigneeNotFound, so it is not an oracle.
+                if (!await IsProjectMember(access.ProjectId, targetAssignee.Id))
                 {
                     return (TaskControllerMS.Assign.AssigneeNotFound, null, null);
                 }
@@ -850,8 +1008,23 @@ namespace TaskFlow.BusinessLogic.Services
 
         // ADR 0009 / f11 R1: validation order NotFound -> Conflict ->
         // NotInReview -> AlreadyTaken -> ActorIsAssignee (AC1-AC5, AC13.5-6).
-        public async Task<(string ErrorCode, TaskDetailResDto? Task)> TakeReview(long id, TaskTakeReviewReqDto requestDto, long actorUserId, string[] callerPermissions)
+        public async Task<(string ErrorCode, TaskDetailResDto? Task)> TakeReview(long id, TaskTakeReviewReqDto requestDto, long actorUserId)
         {
+            // f12 §4.1: membership first (non-member == missing id, R14),
+            // then the project role's permission (403 only for members).
+            var access = await projectAccessService.ForTask(id, actorUserId);
+            if (access == null)
+            {
+                return (TaskControllerMS.TakeReview.NotFound, null);
+            }
+
+            if (!access.Has(Permissions.Tasks.ReviewTasks))
+            {
+                return (ProjectControllerMS.Access.Forbidden, null);
+            }
+
+            var callerPermissions = access.Permissions;
+
             var query = await unitOfWork.GetRepository<TaskItem>().QueryCondition(i => i.Id == id, disableTracking: false);
             var task = query.FirstOrDefault();
 
@@ -931,8 +1104,23 @@ namespace TaskFlow.BusinessLogic.Services
         // ADR 0010 / f11 Amendment A1 R1a: validation order NotFound ->
         // Conflict -> NotInReview -> NoReviewer -> NotReviewer ->
         // AlreadyFinished (AC34-AC35).
-        public async Task<(string ErrorCode, TaskDetailResDto? Task)> FinishReview(long id, TaskFinishReviewReqDto requestDto, long actorUserId, string[] callerPermissions)
+        public async Task<(string ErrorCode, TaskDetailResDto? Task)> FinishReview(long id, TaskFinishReviewReqDto requestDto, long actorUserId)
         {
+            // f12 §4.1: membership first (non-member == missing id, R14),
+            // then the project role's permission (403 only for members).
+            var access = await projectAccessService.ForTask(id, actorUserId);
+            if (access == null)
+            {
+                return (TaskControllerMS.FinishReview.NotFound, null);
+            }
+
+            if (!access.Has(Permissions.Tasks.ReviewTasks))
+            {
+                return (ProjectControllerMS.Access.Forbidden, null);
+            }
+
+            var callerPermissions = access.Permissions;
+
             var query = await unitOfWork.GetRepository<TaskItem>().QueryCondition(i => i.Id == id, disableTracking: false);
             var task = query.FirstOrDefault();
 
@@ -1015,8 +1203,23 @@ namespace TaskFlow.BusinessLogic.Services
         // Conflict -> NotInReview -> NoReviewer -> NotPermitted ->
         // AlreadyFinished -> ReasonRequired (AC38). Renamed from
         // ReleaseReview.
-        public async Task<(string ErrorCode, TaskDetailResDto? Task)> StepOffReview(long id, TaskStepOffReviewReqDto requestDto, long actorUserId, string[] callerPermissions)
+        public async Task<(string ErrorCode, TaskDetailResDto? Task)> StepOffReview(long id, TaskStepOffReviewReqDto requestDto, long actorUserId)
         {
+            // f12 §4.1: membership first (non-member == missing id, R14),
+            // then the project role's permission (403 only for members).
+            var access = await projectAccessService.ForTask(id, actorUserId);
+            if (access == null)
+            {
+                return (TaskControllerMS.StepOffReview.NotFound, null);
+            }
+
+            if (!access.Has(Permissions.Tasks.ReviewTasks))
+            {
+                return (ProjectControllerMS.Access.Forbidden, null);
+            }
+
+            var callerPermissions = access.Permissions;
+
             var query = await unitOfWork.GetRepository<TaskItem>().QueryCondition(i => i.Id == id, disableTracking: false);
             var task = query.FirstOrDefault();
 
@@ -1104,6 +1307,19 @@ namespace TaskFlow.BusinessLogic.Services
         // WHERE clause (IsConcurrencyToken), so the version guard still holds.
         public async Task<string> Delete(long id, Guid version, long actorUserId)
         {
+            // f12 §4.1: membership first (non-member == missing id, R14),
+            // then the project role's permission (403 only for members).
+            var access = await projectAccessService.ForTask(id, actorUserId);
+            if (access == null)
+            {
+                return TaskControllerMS.Delete.NotFound;
+            }
+
+            if (!access.Has(Permissions.Tasks.DeleteTasks))
+            {
+                return ProjectControllerMS.Access.Forbidden;
+            }
+
             var query = await unitOfWork.GetRepository<TaskItem>().QueryCondition(i => i.Id == id, disableTracking: false);
             var task = query.FirstOrDefault();
 
@@ -1149,13 +1365,26 @@ namespace TaskFlow.BusinessLogic.Services
         // active columns use ApplyColumnOrder; Done uses ApplyDoneColumnOrder
         // windowed to DoneColumnPageSize before counting, so TotalItems
         // reports min(count, 20) - the [SIGN-OFF] total, not the true count.
-        public async Task<BoardResDto> GetBoard(long actorUserId, string[] callerPermissions, TaskSortOrder sort = TaskSortOrder.Priority)
+        // f12 §3: one project's board. A missing project and a non-member both
+        // get Project.Get.NotFound (R14).
+        public async Task<(string ErrorCode, BoardResDto? Board)> GetBoard(long projectId, long actorUserId, TaskSortOrder sort = TaskSortOrder.Priority)
         {
+            var access = await projectAccessService.ForProject(projectId, actorUserId);
+            if (access == null)
+            {
+                return (ProjectControllerMS.Get.NotFound, null);
+            }
+
+            if (!access.Has(Permissions.Tasks.ViewTasks))
+            {
+                return (ProjectControllerMS.Access.Forbidden, null);
+            }
+
             var board = new BoardResDto { Sort = sort };
 
             foreach (var status in BoardColumnOrder)
             {
-                var query = await unitOfWork.GetRepository<TaskItem>().QueryCondition(i => i.Status == status);
+                var query = await unitOfWork.GetRepository<TaskItem>().QueryCondition(i => i.ProjectId == projectId && i.Status == status);
 
                 int pageSize;
                 int totalItems;
@@ -1184,7 +1413,7 @@ namespace TaskFlow.BusinessLogic.Services
                     pageItems = await query.Take(BoardColumnPageSize).ToListAsync();
                 }
 
-                var items = await BuildSummariesAsync(pageItems, actorUserId, callerPermissions);
+                var items = await BuildSummariesAsync(pageItems, actorUserId, _ => access.Permissions);
 
                 board.Columns.Add(new BoardColumnResDto
                 {
@@ -1196,7 +1425,7 @@ namespace TaskFlow.BusinessLogic.Services
                 });
             }
 
-            return board;
+            return (string.Empty, board);
         }
 
         // f01-workflow.md T5 endpoint 4: page 2+ of one column, same ordering
@@ -1204,8 +1433,14 @@ namespace TaskFlow.BusinessLogic.Services
         // ApplyDoneColumnOrder window as the board and a fixed page size
         // (DoneColumnPageSize), never the caller-supplied length - there is
         // never more than 20 rows to page through.
-        public async Task<Pagination<TaskSummaryResDto>> GetList(TaskWorkflowStatus? status, bool? isOverdue, long? assigneeId, bool? reviewQueue, long? reviewerId, int start, int length, long actorUserId, string[] callerPermissions, TaskSortOrder sort = TaskSortOrder.Priority)
+        //
+        // f12 §3 / §4.4: cross-project - every project the caller belongs to.
+        // The membership query filter scopes the rows; each row's actions are
+        // computed with the caller's role in that row's project.
+        public async Task<Pagination<TaskSummaryResDto>> GetList(TaskWorkflowStatus? status, bool? isOverdue, long? assigneeId, bool? reviewQueue, long? reviewerId, int start, int length, long actorUserId, TaskSortOrder sort = TaskSortOrder.Priority)
         {
+            var myProjects = await projectAccessService.ForMyProjects(actorUserId);
+
             var query = await unitOfWork.GetRepository<TaskItem>().QueryAll();
 
             if (status.HasValue)
@@ -1231,7 +1466,7 @@ namespace TaskFlow.BusinessLogic.Services
             // empty result, rather than a special early return.
             if (reviewQueue == true)
             {
-                var denied = !callerPermissions.Contains(Permissions.Tasks.ReviewTasks) || (status.HasValue && status != TaskWorkflowStatus.Review);
+                var denied = !myProjects.Values.Any(a => a.Has(Permissions.Tasks.ReviewTasks)) || (status.HasValue && status != TaskWorkflowStatus.Review);
                 query = denied
                     ? query.Where(i => false)
                     : query.Where(i => i.Status == TaskWorkflowStatus.Review && i.ReviewerId == null && (i.AssigneeId == null || i.AssigneeId != actorUserId));
@@ -1255,7 +1490,7 @@ namespace TaskFlow.BusinessLogic.Services
                 page = await Pagination<TaskItem>.CreateAsync(query, start, length);
             }
 
-            var items = await BuildSummariesAsync(page.Items, actorUserId, callerPermissions);
+            var items = await BuildSummariesAsync(page.Items, actorUserId, t => myProjects.TryGetValue(t.ProjectId, out var a) ? a.Permissions : []);
 
             return new Pagination<TaskSummaryResDto>
             {
@@ -1315,7 +1550,10 @@ namespace TaskFlow.BusinessLogic.Services
                 .ThenByDescending(i => i.Id);
         }
 
-        private async Task<List<TaskSummaryResDto>> BuildSummariesAsync(List<TaskItem> tasks, long actorUserId, string[] callerPermissions)
+        // f12: permissionsFor gives the caller's project-role permissions for
+        // each task's own project (one project on the board, several on GET
+        // tasks).
+        private async Task<List<TaskSummaryResDto>> BuildSummariesAsync(List<TaskItem> tasks, long actorUserId, Func<TaskItem, string[]> permissionsFor)
         {
             var assigneeIds = tasks.Where(t => t.AssigneeId.HasValue).Select(t => t.AssigneeId!.Value).Distinct().ToList();
             var userNames = new Dictionary<long, string?>();
@@ -1337,7 +1575,18 @@ namespace TaskFlow.BusinessLogic.Services
 
             var lastTransitions = await BuildLastTransitionsBatch(tasks);
 
-            return [.. tasks.Select(task => new TaskSummaryResDto
+            return [.. tasks.Select(task => BuildSummary(task, actorUserId, permissionsFor(task), userNames, reviewerNames, lastTransitions))];
+        }
+
+        private static TaskSummaryResDto BuildSummary(
+            TaskItem task,
+            long actorUserId,
+            string[] callerPermissions,
+            Dictionary<long, string?> userNames,
+            Dictionary<long, string?> reviewerNames,
+            Dictionary<long, LastTransitionResDto?> lastTransitions)
+        {
+            return new TaskSummaryResDto
             {
                 Id = task.Id,
                 Title = task.Title,
@@ -1359,7 +1608,7 @@ namespace TaskFlow.BusinessLogic.Services
                 CanTakeOver = CanTakeOver(task, actorUserId, callerPermissions),
                 CanAssignOthers = CanAssignOthers(task, callerPermissions),
                 LastTransition = lastTransitions.GetValueOrDefault(task.Id),
-            })];
+            };
         }
 
         // f10-read-models-and-sort.md Section 3: one batched query per page

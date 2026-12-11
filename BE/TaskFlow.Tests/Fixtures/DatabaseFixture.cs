@@ -44,6 +44,7 @@ namespace TaskFlow.Tests.Fixtures
         {
             await using var context = CreateContext();
             await context.Database.MigrateAsync();
+            await TestProjects.EnsureDefaultAsync(context);
         }
 
         public Task DisposeAsync()
@@ -57,7 +58,7 @@ namespace TaskFlow.Tests.Fixtures
                 .UseMySql(ConnectionString, ServerVersion)
                 .Options;
 
-            return new MyDbContext(options);
+            return new MyDbContext(options, SystemDataScope.Instance);
         }
 
         // Deletes rows from the given tables so tests don't depend on run order
@@ -75,6 +76,19 @@ namespace TaskFlow.Tests.Fixtures
 #pragma warning disable EF1002
                 await context.Database.ExecuteSqlRawAsync($"DELETE FROM `{tableName}`");
 #pragma warning restore EF1002
+            }
+
+            // f12 PR2: a reset that clears Tasks also clears every project
+            // except Default (its members and history too), so projects a test
+            // created do not leak into the next one. Default and its members
+            // stay: users are never reset, and their membership goes with them.
+            if (tableNames.Contains("Tasks"))
+            {
+                var defaultId = ProjectConstants.DefaultProjectId;
+                await context.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM `ProjectHistories` WHERE `ProjectId` <> {defaultId}");
+                await context.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM `ProjectMembers` WHERE `ProjectId` <> {defaultId}");
+                await context.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM `Projects` WHERE `Id` <> {defaultId}");
+                await TestProjects.EnsureDefaultAsync(context);
             }
         }
 

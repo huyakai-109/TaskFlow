@@ -26,7 +26,6 @@ namespace TaskFlow.Api.Controllers.V1
     {
         [HttpGet]
         [Route("")]
-        [Authorize(Policy = Permissions.Tasks.ViewTasks)]
         [ProducesResponseType(typeof(PaginationResultRes<List<TimeEntryRes>>), StatusCodes.Status200OK)]
         public async Task<IActionResult> GetList([FromRoute] long taskId, [FromQuery] TimeEntryGetListReq request)
         {
@@ -41,7 +40,7 @@ namespace TaskFlow.Api.Controllers.V1
                 if (!string.IsNullOrEmpty(errorCode))
                 {
                     response.ErrorCode = errorCode;
-                    return BadRequest(response);
+                    return BusinessFailure(response);
                 }
 
                 response.Success = true;
@@ -61,7 +60,6 @@ namespace TaskFlow.Api.Controllers.V1
         // absolute route override, same controller/service pair.
         [HttpGet]
         [Route("~/api/v{version:apiVersion}/tasks/{taskId:long}/time-summary")]
-        [Authorize(Policy = Permissions.Tasks.ViewTasks)]
         [ProducesResponseType(typeof(ResultRes<TimeSummaryRes>), StatusCodes.Status200OK)]
         public async Task<IActionResult> GetSummary([FromRoute] long taskId)
         {
@@ -76,7 +74,7 @@ namespace TaskFlow.Api.Controllers.V1
                 if (!string.IsNullOrEmpty(errorCode))
                 {
                     response.ErrorCode = errorCode;
-                    return BadRequest(response);
+                    return BusinessFailure(response);
                 }
 
                 response.Success = true;
@@ -93,7 +91,6 @@ namespace TaskFlow.Api.Controllers.V1
 
         [HttpPost]
         [Route("")]
-        [Authorize(Policy = Permissions.Tasks.ViewTasks)]
         [ProducesResponseType(typeof(ResultRes<TimeEntryRes>), StatusCodes.Status200OK)]
         public async Task<IActionResult> Create([FromRoute] long taskId, TimeEntryCreateReq request)
         {
@@ -108,7 +105,7 @@ namespace TaskFlow.Api.Controllers.V1
                 if (!string.IsNullOrEmpty(errorCode))
                 {
                     response.ErrorCode = errorCode;
-                    return BadRequest(response);
+                    return BusinessFailure(response);
                 }
 
                 response.Success = true;
@@ -125,7 +122,6 @@ namespace TaskFlow.Api.Controllers.V1
 
         [HttpPut]
         [Route("{id:long}")]
-        [Authorize(Policy = Permissions.Tasks.ViewTasks)]
         [ProducesResponseType(typeof(ResultRes<TimeEntryRes>), StatusCodes.Status200OK)]
         public async Task<IActionResult> Update([FromRoute] long taskId, [FromRoute] long id, TimeEntryUpdateReq request)
         {
@@ -140,7 +136,7 @@ namespace TaskFlow.Api.Controllers.V1
                 if (!string.IsNullOrEmpty(errorCode))
                 {
                     response.ErrorCode = errorCode;
-                    return BadRequest(response);
+                    return BusinessFailure(response);
                 }
 
                 response.Success = true;
@@ -157,7 +153,6 @@ namespace TaskFlow.Api.Controllers.V1
 
         [HttpDelete]
         [Route("{id:long}")]
-        [Authorize(Policy = Permissions.Tasks.ViewTasks)]
         [ProducesResponseType(typeof(ExecutionRes), StatusCodes.Status200OK)]
         public async Task<IActionResult> Delete([FromRoute] long taskId, [FromRoute] long id, [FromQuery] [Required] Guid version)
         {
@@ -172,7 +167,7 @@ namespace TaskFlow.Api.Controllers.V1
                 if (!string.IsNullOrEmpty(errorCode))
                 {
                     response.ErrorCode = errorCode;
-                    return BadRequest(response);
+                    return BusinessFailure(response);
                 }
 
                 response.Success = true;

@@ -18,6 +18,7 @@ using TaskFlow.Common.Constants;
 using TaskFlow.Common.Constants.Messages;
 using TaskFlow.Common.Enums;
 using TaskFlow.DataAccess.Entities;
+using TaskFlow.DataAccess.Scoping;
 using TaskFlow.Repositories.UoW;
 using TaskFlow.Tests.Fixtures;
 
@@ -577,16 +578,21 @@ namespace TaskFlow.Tests.Http
         }
 
         [Fact]
-        public async Task Regression_CallerWithoutUpdateTasksPermission_CannotChangeDueDate()
+        public async Task Regression_ProjectMemberWithoutPlanTasks_CannotChangeDueDate()
         {
-            // AC15
+            // AC15. f12 PR2 (Gate A Q10): the caller is a project Member of the
+            // task's project, whose role lacks PlanTasks - 403 +
+            // Project.Access.Forbidden, the project-role check that replaced
+            // the policy on this route.
             var creator = await CreateAuthenticatedClientAsync("Member");
             var task = await CreateTaskAsync(creator.Client);
-            var noPermissionCaller = await CreateAuthenticatedClientAsync(role: null);
+            var memberCaller = await CreateAuthenticatedClientAsync("Member");
 
-            var response = await noPermissionCaller.Client.PutAsJsonAsync($"api/v1/tasks/{task.Id}/due-date", new { dueDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(10)), version = task.Version });
+            var response = await memberCaller.Client.PutAsJsonAsync($"api/v1/tasks/{task.Id}/due-date", new { dueDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(10)), version = task.Version });
+            var body = await response.Content.ReadFromJsonAsync<ExecutionRes>();
 
             Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+            Assert.Equal(ProjectControllerMS.Access.Forbidden, body!.ErrorCode);
 
             await using var context = _dbFixture.CreateContext();
             var reloaded = await context.Set<TaskItem>().SingleAsync(t => t.Id == task.Id);
@@ -627,6 +633,12 @@ namespace TaskFlow.Tests.Http
         private async Task<TaskOverdueScanResultDto> RunScanAsync(DateOnly today)
         {
             using var scope = _factory.Services.CreateScope();
+
+            // f12 §4.2: exactly as OverdueScanJob does - a scope with no
+            // request reads nothing project-owned until it declares itself
+            // system.
+            scope.ServiceProvider.GetRequiredService<IDataScopeOverride>().RunAsSystem();
+
             var service = scope.ServiceProvider.GetRequiredService<ITaskOverdueScanService>();
             return await service.Run(today, CancellationToken.None);
         }
@@ -636,6 +648,7 @@ namespace TaskFlow.Tests.Http
             await using var context = _dbFixture.CreateContext();
             var task = new TaskItem
             {
+                ProjectId = ProjectConstants.DefaultProjectId,
                 Title = $"Scan test {Guid.NewGuid():N}",
                 Status = status,
                 Priority = TaskPriority.Normal,
@@ -752,6 +765,7 @@ namespace TaskFlow.Tests.Http
                 await using var context = _dbFixture.CreateContext();
                 var roleEntity = await context.Set<Role>().SingleAsync(r => r.Name == role);
                 context.Add(new UserRole { UserId = newUserId, RoleId = roleEntity.Id });
+                await TestProjects.JoinDefaultAsync(context, newUserId, roleEntity);
                 await context.SaveChangesAsync();
             }
 

@@ -17,7 +17,7 @@ namespace TaskFlow.BusinessLogic.Services
         Task<int> MarkAllRead(long actorUserId, long? upToId);
     }
 
-    public class NotificationService(IUnitOfWork unitOfWork) : INotificationService
+    public class NotificationService(IUnitOfWork unitOfWork, IProjectAccessService projectAccessService) : INotificationService
     {
         // Own rows only (RecipientUserId == actorUserId), inner-joined to
         // Tasks - TaskItem's own IIsDeletedEntity query filter makes that join
@@ -84,6 +84,14 @@ namespace TaskFlow.BusinessLogic.Services
             var notification = query.FirstOrDefault();
 
             if (notification == null || notification.RecipientUserId != actorUserId)
+            {
+                return NotificationControllerMS.MarkRead.NotFound;
+            }
+
+            // f12 §4.3: the row's task must also be visible to the caller (a
+            // member of its project, task not deleted - the same rows the list
+            // shows). Otherwise the same NotFound as someone else's row (R14).
+            if (await projectAccessService.ForTask(notification.TaskId, actorUserId) == null)
             {
                 return NotificationControllerMS.MarkRead.NotFound;
             }

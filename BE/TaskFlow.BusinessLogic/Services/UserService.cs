@@ -15,7 +15,7 @@ namespace TaskFlow.BusinessLogic.Services
 {
     public interface IUserService
     {
-        Task<List<UserResDto>> GetList();
+        Task<(string ErrorCode, List<UserResDto>? Users)> GetList(long projectId, long actorUserId);
 
         Task<(string ErrorCode, UserAdminResDto? User)> GetDetail(long id);
 
@@ -37,7 +37,7 @@ namespace TaskFlow.BusinessLogic.Services
 
         Task<(string ErrorCode, string? AvatarObjectKey)> GetAvatarObjectKey(long id);
 
-        Task<List<WorkloadResDto>> GetWorkload();
+        Task<(string ErrorCode, List<WorkloadResDto>? Workload)> GetWorkload(long projectId, long actorUserId);
     }
 
     // f02-capacity.md T4 (sign-off #6): GET /users, the assignee picker's
@@ -47,7 +47,8 @@ namespace TaskFlow.BusinessLogic.Services
         IUnitOfWork unitOfWork,
         UserManager<User> userManager,
         IStorageService storageService,
-        IUserPresenceNotifier presenceNotifier) : IUserService
+        IUserPresenceNotifier presenceNotifier,
+        IProjectAccessService projectAccessService) : IUserService
     {
         // Soft-deleted users are excluded by User's existing query filter
         // (!IsDeleted, UserConfiguration) - no IgnoreQueryFilters() here,
@@ -57,9 +58,24 @@ namespace TaskFlow.BusinessLogic.Services
         // join below reads that one role per user and, if a user ever had
         // more than one, picks the lowest RoleId deterministically rather
         // than throwing or silently picking an unordered one.
-        public async Task<List<UserResDto>> GetList()
+        //
+        // f12 §3 compat (Q13): bound to one project (Default until PR3) - its
+        // members only. A non-member gets Project.Get.NotFound, never a list.
+        public async Task<(string ErrorCode, List<UserResDto>? Users)> GetList(long projectId, long actorUserId)
         {
-            var users = await unitOfWork.GetRepository<User>().QueryAll();
+            var access = await projectAccessService.ForProject(projectId, actorUserId);
+            if (access == null)
+            {
+                return (ProjectControllerMS.Get.NotFound, null);
+            }
+
+            if (!access.Has(Permissions.Tasks.ViewTasks))
+            {
+                return (ProjectControllerMS.Access.Forbidden, null);
+            }
+
+            var memberIds = (await unitOfWork.GetRepository<ProjectMember>().QueryCondition(pm => pm.ProjectId == projectId)).Select(pm => pm.UserId);
+            var users = (await unitOfWork.GetRepository<User>().QueryAll()).Where(u => memberIds.Contains(u.Id));
             var userRoles = await unitOfWork.GetRepository<UserRole>().QueryAll();
             var roles = await unitOfWork.GetRepository<Role>().QueryAll();
 
@@ -82,7 +98,7 @@ namespace TaskFlow.BusinessLogic.Services
 
             var rows = await query.ToListAsync();
 
-            return rows
+            return (string.Empty, rows
                 .GroupBy(r => new { r.UserId, r.UserName })
                 .Select(g =>
                 {
@@ -98,7 +114,7 @@ namespace TaskFlow.BusinessLogic.Services
                     };
                 })
                 .OrderBy(dto => dto.UserName, StringComparer.Ordinal)
-                .ToList();
+                .ToList());
         }
 
         public async Task<(string ErrorCode, UserAdminResDto? User)> GetDetail(long id)
@@ -433,11 +449,26 @@ namespace TaskFlow.BusinessLogic.Services
         // f10-read-models-and-sort.md Section 5: one GROUP BY over
         // non-deleted tasks with an assignee (F02's own capacity count has
         // no "is this user active" condition - neither does this).
-        public async Task<List<WorkloadResDto>> GetWorkload()
+        //
+        // f12 §3 / §6: per-project counts, members only (Default for the compat
+        // route). The F02 limit itself stays global (R21) - this page only
+        // shows the project's share.
+        public async Task<(string ErrorCode, List<WorkloadResDto>? Workload)> GetWorkload(long projectId, long actorUserId)
         {
-            var tasks = await unitOfWork.GetRepository<TaskItem>().QueryAll();
+            var access = await projectAccessService.ForProject(projectId, actorUserId);
+            if (access == null)
+            {
+                return (ProjectControllerMS.Get.NotFound, null);
+            }
 
-            return await tasks
+            if (!access.Has(Permissions.Tasks.ViewTasks))
+            {
+                return (ProjectControllerMS.Access.Forbidden, null);
+            }
+
+            var tasks = await unitOfWork.GetRepository<TaskItem>().QueryCondition(t => t.ProjectId == projectId);
+
+            var workload = await tasks
                 .Where(t => t.AssigneeId.HasValue
                     && (t.Status == TaskWorkflowStatus.Todo
                         || t.Status == TaskWorkflowStatus.InProgress
@@ -451,6 +482,8 @@ namespace TaskFlow.BusinessLogic.Services
                     Review = g.Count(t => t.Status == TaskWorkflowStatus.Review),
                 })
                 .ToListAsync();
+
+            return (string.Empty, workload);
         }
 
         private async Task<UserAdminResDto> BuildAdminDto(User user, string? roleName = null)

@@ -599,20 +599,22 @@ namespace TaskFlow.Tests.Http
         }
 
         [Fact]
-        public async Task TakeReview_Returns403_WhenCallerHasNoReviewTasksPermission()
+        public async Task TakeReview_ReturnsNotFound_WhenCallerIsNotAProjectMember()
         {
-            // AC15: every seeded role carries ReviewTasks after M2, so this
-            // needs a crafted role with everything else a holder needs
-            // (ViewTasks/CreateTasks/UpdateTasks/MoveTasks/AssignTasks) but
-            // not ReviewTasks - role: null lacks those too, which would 403
-            // on advancing the task to Review rather than on take-review.
+            // AC15. f12 PR2 (Gate A Q10): ReviewTasks is a project-role
+            // permission and both project roles hold it, so "a caller without
+            // ReviewTasks" is now a caller outside the task's project - who
+            // gets the task's not-found, not a 403 (R14).
             var mgr = await CreateAuthenticatedClientAsync("Manager");
-            var noReviewTasks = await CreateClientWithoutReviewTasksAsync();
-            var task = await CreateTaskAtReviewAsync(mgr.Client, noReviewTasks);
+            var holder = await CreateAuthenticatedClientAsync("Member");
+            var task = await CreateTaskAtReviewAsync(mgr.Client, holder);
+            var nonMember = await CreateAuthenticatedClientAsync(null);
 
-            var response = await noReviewTasks.Client.PutAsJsonAsync($"api/v1/tasks/{task.Id}/take-review", new { version = task.Version });
+            var response = await nonMember.Client.PutAsJsonAsync($"api/v1/tasks/{task.Id}/take-review", new { version = task.Version });
+            var body = await response.Content.ReadFromJsonAsync<ExecutionRes>();
 
-            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Equal(TaskControllerMS.TakeReview.NotFound, body!.ErrorCode);
         }
 
         [Fact]
@@ -664,6 +666,7 @@ namespace TaskFlow.Tests.Http
                 {
                     var roleEntity = await context.Set<Role>().SingleAsync(r => r.Name == role);
                     context.Add(new UserRole { UserId = userId, RoleId = roleEntity.Id });
+                    await TestProjects.JoinDefaultAsync(context, userId, roleEntity);
                     await context.SaveChangesAsync();
                 }
 
@@ -758,6 +761,7 @@ namespace TaskFlow.Tests.Http
             await using var context = _dbFixture.CreateContext();
             var task = new TaskItem
             {
+                ProjectId = ProjectConstants.DefaultProjectId,
                 Title = $"Legacy done {Guid.NewGuid():N}",
                 Status = TaskWorkflowStatus.Done,
                 Priority = TaskPriority.Normal,
@@ -835,31 +839,6 @@ namespace TaskFlow.Tests.Http
             return body!.Pagination!.TotalItems;
         }
 
-        // AC15: every seeded role carries ReviewTasks after M2 - a caller
-        // with the Member permission set minus ReviewTasks needs a crafted
-        // role, seeded directly (CreateAuthenticatedClientAsync resolves any
-        // role by name, so this reuses it once the role exists).
-        private async Task<(HttpClient Client, long UserId)> CreateClientWithoutReviewTasksAsync()
-        {
-            var roleName = $"NoReviewTasks-{Guid.NewGuid():N}";
-
-            await using (var context = _dbFixture.CreateContext())
-            {
-                var role = new Role { Name = roleName, NormalizedName = roleName.ToUpperInvariant(), DisplayName = roleName };
-                context.Add(role);
-                await context.SaveChangesAsync();
-
-                foreach (var permission in RolePolicies.Member.AllowedPermissions.Where(p => p != Permissions.Tasks.ReviewTasks))
-                {
-                    context.Add(new RoleClaim { RoleId = role.Id, ClaimType = RolePolicies.ClaimType, ClaimValue = permission });
-                }
-
-                await context.SaveChangesAsync();
-            }
-
-            return await CreateAuthenticatedClientAsync(roleName);
-        }
-
         private async Task<(HttpClient Client, long UserId)> CreateAuthenticatedClientAsync(string? role)
         {
             var userName = $"f11review-{Guid.NewGuid():N}";
@@ -886,6 +865,7 @@ namespace TaskFlow.Tests.Http
                 await using var context = _dbFixture.CreateContext();
                 var roleEntity = await context.Set<Role>().SingleAsync(r => r.Name == role);
                 context.Add(new UserRole { UserId = newUserId, RoleId = roleEntity.Id });
+                await TestProjects.JoinDefaultAsync(context, newUserId, roleEntity);
                 await context.SaveChangesAsync();
             }
 

@@ -159,18 +159,25 @@ namespace TaskFlow.Tests.Http
         }
 
         [Fact]
-        public async Task FinishReview_Returns401_WhenAnonymous_And403_WithoutReviewTasks()
+        // f12 PR2 (Gate A Q10): both project roles hold ReviewTasks, so the
+        // second half is now a caller outside the task's project - the task's
+        // not-found, not a 403 (R14).
+        public async Task FinishReview_Returns401_WhenAnonymous_AndNotFound_ForANonMember()
         {
             var anonymous = _factory.CreateClient();
             var anonymousResponse = await anonymous.PutAsJsonAsync("api/v1/tasks/1/finish-review", new { version = Guid.NewGuid() });
             Assert.Equal(HttpStatusCode.Unauthorized, anonymousResponse.StatusCode);
 
             var mgr = await CreateAuthenticatedClientAsync("Manager");
-            var noReviewTasks = await CreateClientWithoutReviewTasksAsync();
-            var task = await CreateTaskAtReviewAsync(mgr.Client, noReviewTasks);
+            var holder = await CreateAuthenticatedClientAsync("Member");
+            var task = await CreateTaskAtReviewAsync(mgr.Client, holder);
+            var nonMember = await CreateAuthenticatedClientAsync(null);
 
-            var response = await noReviewTasks.Client.PutAsJsonAsync($"api/v1/tasks/{task.Id}/finish-review", new { version = task.Version });
-            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+            var response = await nonMember.Client.PutAsJsonAsync($"api/v1/tasks/{task.Id}/finish-review", new { version = task.Version });
+            var body = await response.Content.ReadFromJsonAsync<ExecutionRes>();
+
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Equal(TaskControllerMS.FinishReview.NotFound, body!.ErrorCode);
         }
 
         // ---- AC36: the Done rule ----
@@ -647,6 +654,7 @@ namespace TaskFlow.Tests.Http
             await using var context = _dbFixture.CreateContext();
             var task = new TaskItem
             {
+                ProjectId = ProjectConstants.DefaultProjectId,
                 Title = $"A1 legacy review {Guid.NewGuid():N}",
                 Status = TaskWorkflowStatus.Review,
                 Priority = TaskPriority.Normal,
@@ -666,6 +674,7 @@ namespace TaskFlow.Tests.Http
             await using var context = _dbFixture.CreateContext();
             var task = new TaskItem
             {
+                ProjectId = ProjectConstants.DefaultProjectId,
                 Title = $"A1 legacy done {Guid.NewGuid():N}",
                 Status = TaskWorkflowStatus.Done,
                 Priority = TaskPriority.Normal,
@@ -765,27 +774,6 @@ namespace TaskFlow.Tests.Http
             return body!.Pagination!.TotalItems;
         }
 
-        private async Task<(HttpClient Client, long UserId)> CreateClientWithoutReviewTasksAsync()
-        {
-            var roleName = $"NoReviewTasks-{Guid.NewGuid():N}";
-
-            await using (var context = _dbFixture.CreateContext())
-            {
-                var role = new Role { Name = roleName, NormalizedName = roleName.ToUpperInvariant(), DisplayName = roleName };
-                context.Add(role);
-                await context.SaveChangesAsync();
-
-                foreach (var permission in RolePolicies.Member.AllowedPermissions.Where(p => p != Permissions.Tasks.ReviewTasks))
-                {
-                    context.Add(new RoleClaim { RoleId = role.Id, ClaimType = RolePolicies.ClaimType, ClaimValue = permission });
-                }
-
-                await context.SaveChangesAsync();
-            }
-
-            return await CreateAuthenticatedClientAsync(roleName);
-        }
-
         private async Task<(HttpClient Client, long UserId)> CreateAuthenticatedClientAsync(string? role)
         {
             var userName = $"f11a1-{Guid.NewGuid():N}";
@@ -812,6 +800,7 @@ namespace TaskFlow.Tests.Http
                 await using var context = _dbFixture.CreateContext();
                 var roleEntity = await context.Set<Role>().SingleAsync(r => r.Name == role);
                 context.Add(new UserRole { UserId = newUserId, RoleId = roleEntity.Id });
+                await TestProjects.JoinDefaultAsync(context, newUserId, roleEntity);
                 await context.SaveChangesAsync();
             }
 

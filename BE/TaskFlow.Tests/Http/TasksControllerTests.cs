@@ -246,16 +246,19 @@ namespace TaskFlow.Tests.Http
         }
 
         [Fact]
-        public async Task Create_Refuses_WhenCallerLacksCreateTasksPermission()
+        public async Task Create_Refuses_WhenCallerIsNotAMemberOfDefault()
         {
-            // Arrange - a user in no role has no RolePolicy claims at all.
+            // Arrange - a user in no role is in no project (f12 PR2: CreateTasks
+            // is a project-role permission; the compat create is Default's).
             var (client, _) = await CreateAuthenticatedClientAsync(role: null);
 
             // Act
             var response = await client.PostAsJsonAsync("api/v1/tasks", new { title = "Should be forbidden", priority = "Normal" });
+            var body = await response.Content.ReadFromJsonAsync<ExecutionRes>();
 
-            // Assert (AC25)
-            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+            // Assert (AC25; f12 Gate A Q3/Q10: not-found instead of 403)
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Equal(TaskControllerMS.Create.ProjectNotFound, body!.ErrorCode);
         }
 
         [Fact]
@@ -368,16 +371,19 @@ namespace TaskFlow.Tests.Http
         }
 
         [Fact]
-        public async Task Get_Refuses_WhenCallerLacksViewTasksPermission()
+        public async Task Get_Refuses_WhenCallerIsNotAProjectMember()
         {
             // Arrange
             var (client, _) = await CreateAuthenticatedClientAsync(role: null);
 
             // Act
             var response = await client.GetAsync("api/v1/tasks/1");
+            var body = await response.Content.ReadFromJsonAsync<ExecutionRes>();
 
-            // Assert (F04 AC14 / F01 AC25-equivalent for reads)
-            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+            // Assert (F04 AC14 / F01 AC25-equivalent for reads; f12 Gate A
+            // Q10: a non-member gets the not-found, not a 403)
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Equal(TaskControllerMS.Get.NotFound, body!.ErrorCode);
         }
 
         private async Task<(HttpClient Client, long UserId)> CreateAuthenticatedClientAsync(string? role)
@@ -410,6 +416,7 @@ namespace TaskFlow.Tests.Http
                 await using var context = _dbFixture.CreateContext();
                 var roleEntity = await context.Set<Role>().SingleAsync(r => r.Name == role);
                 context.Add(new UserRole { UserId = newUserId, RoleId = roleEntity.Id });
+                await TestProjects.JoinDefaultAsync(context, newUserId, roleEntity);
                 await context.SaveChangesAsync();
             }
 

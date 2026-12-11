@@ -14,6 +14,7 @@ using TaskFlow.Api.Models.Responses.Auth;
 using TaskFlow.Api.Models.Responses.Base;
 using TaskFlow.Api.Models.Responses.Reports;
 using TaskFlow.Common.Constants.Messages;
+using TaskFlow.Common.Constants;
 using TaskFlow.Common.Enums;
 using TaskFlow.DataAccess.Entities;
 using TaskFlow.Tests.Fixtures;
@@ -144,6 +145,7 @@ namespace TaskFlow.Tests.Http
                 await using var context = _dbFixture.CreateContext();
                 var roleEntity = await context.Set<Role>().SingleAsync(r => r.Name == "Manager");
                 context.Add(new UserRole { UserId = user.Id, RoleId = roleEntity.Id });
+                await TestProjects.JoinDefaultAsync(context, user.Id, roleEntity);
                 await context.SaveChangesAsync();
             }
 
@@ -613,6 +615,7 @@ namespace TaskFlow.Tests.Http
             await using var context = _dbFixture.CreateContext();
             var task = new TaskItem
             {
+                ProjectId = ProjectConstants.DefaultProjectId,
                 Title = title,
                 Status = TaskWorkflowStatus.Backlog,
                 Priority = TaskPriority.Normal,
@@ -688,6 +691,7 @@ namespace TaskFlow.Tests.Http
                 await using var context = _dbFixture.CreateContext();
                 var roleEntity = await context.Set<Role>().SingleAsync(r => r.Name == roleName);
                 context.Add(new UserRole { UserId = user.Id, RoleId = roleEntity.Id });
+                await TestProjects.JoinDefaultAsync(context, user.Id, roleEntity);
                 await context.SaveChangesAsync();
             }
 

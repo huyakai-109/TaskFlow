@@ -37,6 +37,7 @@ namespace TaskFlow.BusinessLogic.Services
     public class TimeEntryService(
         IConfiguration configuration,
         IUnitOfWork unitOfWork,
+        IProjectAccessService projectAccessService,
         ILogger<TimeEntryService> logger) : ITimeEntryService
     {
         private readonly string _timeZone = configuration.GetSection(ConfigKeys.Workflow.TimeZone).Get<string>()!;
@@ -45,6 +46,19 @@ namespace TaskFlow.BusinessLogic.Services
         // shape - no N+1 for the owner's display name.
         public async Task<(string ErrorCode, Pagination<TimeEntryResDto>? Page)> GetList(long taskId, long actorUserId, int start, int length)
         {
+            // f12 §4.1: the task's project first; a non-member gets the same
+            // NotFound as a missing task (R14).
+            var access = await projectAccessService.ForTask(taskId, actorUserId);
+            if (access == null)
+            {
+                return (TimeEntryControllerMS.GetList.TaskNotFound, null);
+            }
+
+            if (!access.Has(Permissions.Tasks.ViewTasks))
+            {
+                return (ProjectControllerMS.Access.Forbidden, null);
+            }
+
             var taskExists = await unitOfWork.GetRepository<TaskItem>().Any(i => i.Id == taskId);
             if (!taskExists)
             {
@@ -74,6 +88,19 @@ namespace TaskFlow.BusinessLogic.Services
 
         public async Task<(string ErrorCode, TimeSummaryResDto? Summary)> GetSummary(long taskId, long actorUserId)
         {
+            // f12 §4.1: the task's project first; a non-member gets the same
+            // NotFound as a missing task (R14).
+            var access = await projectAccessService.ForTask(taskId, actorUserId);
+            if (access == null)
+            {
+                return (TimeEntryControllerMS.GetSummary.TaskNotFound, null);
+            }
+
+            if (!access.Has(Permissions.Tasks.ViewTasks))
+            {
+                return (ProjectControllerMS.Access.Forbidden, null);
+            }
+
             var taskQuery = await unitOfWork.GetRepository<TaskItem>().QueryCondition(i => i.Id == taskId);
             var task = taskQuery.FirstOrDefault();
 
@@ -119,6 +146,19 @@ namespace TaskFlow.BusinessLogic.Services
 
         public async Task<(string ErrorCode, TimeEntryResDto? Entry)> Create(long taskId, TimeEntryCreateReqDto requestDto, long actorUserId)
         {
+            // f12 §4.1: the task's project first; a non-member gets the same
+            // NotFound as a missing task (R14).
+            var access = await projectAccessService.ForTask(taskId, actorUserId);
+            if (access == null)
+            {
+                return (TimeEntryControllerMS.Create.TaskNotFound, null);
+            }
+
+            if (!access.Has(Permissions.Tasks.ViewTasks))
+            {
+                return (ProjectControllerMS.Access.Forbidden, null);
+            }
+
             var taskQuery = await unitOfWork.GetRepository<TaskItem>().QueryCondition(i => i.Id == taskId);
             var task = taskQuery.FirstOrDefault();
 
@@ -250,6 +290,19 @@ namespace TaskFlow.BusinessLogic.Services
 
         public async Task<(string ErrorCode, TimeEntryResDto? Entry)> Update(long taskId, long id, TimeEntryUpdateReqDto requestDto, long actorUserId)
         {
+            // f12 §4.1: the task's project first; a non-member gets the same
+            // NotFound as a missing task (R14).
+            var access = await projectAccessService.ForTask(taskId, actorUserId);
+            if (access == null)
+            {
+                return (TimeEntryControllerMS.Update.NotFound, null);
+            }
+
+            if (!access.Has(Permissions.Tasks.ViewTasks))
+            {
+                return (ProjectControllerMS.Access.Forbidden, null);
+            }
+
             var entryQuery = await unitOfWork.GetRepository<TimeEntry>().QueryCondition(e => e.Id == id, disableTracking: false);
             var entry = entryQuery.FirstOrDefault();
 
@@ -353,6 +406,19 @@ namespace TaskFlow.BusinessLogic.Services
 
         public async Task<string> Delete(long taskId, long id, Guid version, long actorUserId)
         {
+            // f12 §4.1: the task's project first; a non-member gets the same
+            // NotFound as a missing task (R14).
+            var access = await projectAccessService.ForTask(taskId, actorUserId);
+            if (access == null)
+            {
+                return TimeEntryControllerMS.Delete.NotFound;
+            }
+
+            if (!access.Has(Permissions.Tasks.ViewTasks))
+            {
+                return ProjectControllerMS.Access.Forbidden;
+            }
+
             var entryQuery = await unitOfWork.GetRepository<TimeEntry>().QueryCondition(e => e.Id == id, disableTracking: false);
             var entry = entryQuery.FirstOrDefault();
 
@@ -461,9 +527,17 @@ namespace TaskFlow.BusinessLogic.Services
 
         // R10: the sum excludes the edited row on update (the brief's "excl-
         // uding the edited row"); a create has no row to exclude.
+        //
+        // IgnoreQueryFilters allow-list entry (f12 R21 / ADR 0011 §7): the F11
+        // daily cap is global per person, across every project, including ones
+        // the caller cannot see. The filter is dropped to sum them; !IsDeleted
+        // is re-applied by hand (same rows as before F12), and only a number
+        // leaves this method (Q4).
         private async Task<int> SumMinutesForDay(long userId, DateOnly workedOn, long? excludeEntryId)
         {
-            var query = await unitOfWork.GetRepository<TimeEntry>().QueryCondition(e => e.UserId == userId && e.WorkedOn == workedOn);
+            var query = unitOfWork.DbContext.Set<TimeEntry>()
+                .IgnoreQueryFilters()
+                .Where(e => !e.IsDeleted && e.UserId == userId && e.WorkedOn == workedOn);
 
             if (excludeEntryId.HasValue)
             {

@@ -32,7 +32,8 @@ namespace TaskFlow.DataAccess.Configurations
                 .HasForeignKey(e => e.UserId)
                 .OnDelete(DeleteBehavior.Restrict);
 
-            builder.HasQueryFilter(e => !e.IsDeleted);
+            // Query filter (soft delete + project membership through the task):
+            // declared in MyDbContext.ApplyProjectScopeFilters (f12 §4.2).
 
             // IsDeleted leads both composites - MySQL has no filtered
             // indexes, so the query filter appends "IsDeleted = 0" to every

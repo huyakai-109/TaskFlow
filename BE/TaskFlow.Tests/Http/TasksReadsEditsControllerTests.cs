@@ -89,15 +89,19 @@ namespace TaskFlow.Tests.Http
         }
 
         [Fact]
-        public async Task Update_Refuses_WhenCallerLacksUpdateTasksPermission()
+        // f12 PR2 (Gate A Q10): a caller in no role is in no project - the
+        // task's not-found instead of 403 (R14).
+        public async Task Update_Refuses_WhenCallerIsNotAProjectMember()
         {
             var creator = await CreateAuthenticatedClientAsync("Member");
             var task = await CreateTaskAsync(creator.Client);
             var noPermissionCaller = await CreateAuthenticatedClientAsync(role: null);
 
             var response = await noPermissionCaller.Client.PutAsJsonAsync($"api/v1/tasks/{task.Id}", new { title = "Should not apply", version = task.Version });
+            var body = await response.Content.ReadFromJsonAsync<ExecutionRes>();
 
-            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Equal(TaskControllerMS.Update.NotFound, body!.ErrorCode);
 
             await using var context = _dbFixture.CreateContext();
             var reloaded = await context.Set<TaskItem>().SingleAsync(t => t.Id == task.Id);
@@ -505,6 +509,7 @@ namespace TaskFlow.Tests.Http
                 await using var context = _dbFixture.CreateContext();
                 var roleEntity = await context.Set<Role>().SingleAsync(r => r.Name == role);
                 context.Add(new UserRole { UserId = newUserId, RoleId = roleEntity.Id });
+                await TestProjects.JoinDefaultAsync(context, newUserId, roleEntity);
                 await context.SaveChangesAsync();
             }
 

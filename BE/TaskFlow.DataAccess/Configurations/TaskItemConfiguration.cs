@@ -34,7 +34,9 @@ namespace TaskFlow.DataAccess.Configurations
                 .HasForeignKey(i => i.ProjectId)
                 .OnDelete(DeleteBehavior.Restrict);
 
-            builder.HasQueryFilter(i => !i.IsDeleted);
+            // Query filter (soft delete + project membership): declared in
+            // MyDbContext.ApplyProjectScopeFilters, which reads the context's
+            // data scope (f12 §4.2).
 
             // f12 §5 F03/F10, §7: the board and list queries (ProjectId = x,
             // IsDeleted = 0, Status). The one composite that does not lead with

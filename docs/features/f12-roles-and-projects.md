@@ -270,7 +270,7 @@ ProjectAccess { ProjectId, Role, Permissions: string[] }  // from ProjectRolePol
 ## 6. History and notification shapes
 
 - **No new `TaskHistoryEvent` values.** The R11 cascade writes only existing events: `AssigneeChanged` (3: from = user id, to = null), `StatusChanged` (2: from = `InProgress`/`Review`, to = `Todo`) and `ReviewSteppedOff` (10: from = reviewer id). Every row has `Reason = "Removed from project"` and actor = the remover (never null: a removal is always done by a person). `Done` tasks get no rows.
-- **`ProjectHistories` (Q10, recommended in PR2, write-only).** Append-only. Columns: `ProjectId`, `Event` (`Created` 1, `Renamed` 2, `MemberAdded` 3, `MemberRemoved` 4, `MemberRoleChanged` 5, `MemberLeft` 6), `ActorUserId`, `SubjectUserId?`, `FromValue?`, `ToValue?`, audit columns. Rows are written in the same commit as the change. No read endpoint in F12.
+- **`ProjectHistories` (Q10, recommended in PR2, write-only).** Append-only. Columns: `ProjectId`, `Event` (`Created` 1, `Renamed` 2, `MemberAdded` 3, `MemberRemoved` 4, `MemberRoleChanged` 5, `MemberLeft` 6), `ActorUserId`, `SubjectUserId?`, `FromValue?`, `ToValue?`, audit columns. Rows are written in the same commit as the change. No read endpoint in F12. A `Created` row stores the project name in `ToValue` (M2's backfill row and the create-project endpoint alike; amended after PR2 Gate C).
 - **No new `TaskNotificationEvent`.** Being added to a project produces no bell row, because `TaskNotifications.TaskId` is NOT NULL and the project simply appears in the switcher (Q12). `NotificationRes` gains `projectId`, `projectName`.
 
 ## 7. Data model

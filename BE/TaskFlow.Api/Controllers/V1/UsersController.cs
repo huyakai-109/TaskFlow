@@ -24,7 +24,6 @@ namespace TaskFlow.Api.Controllers.V1
     {
         [HttpGet]
         [Route("")]
-        [Authorize(Policy = Permissions.Tasks.ViewTasks)]
         [ProducesResponseType(typeof(ResultRes<List<UserRes>>), StatusCodes.Status200OK)]
         public async Task<IActionResult> GetList()
         {
@@ -32,7 +31,16 @@ namespace TaskFlow.Api.Controllers.V1
 
             try
             {
-                var users = await userService.GetList();
+                var actorUserId = this.User.Claims.GetUserId();
+
+                // f12 Q13 compat: Default's members only, until PR3.
+                var (errorCode, users) = await userService.GetList(ProjectConstants.DefaultProjectId, actorUserId);
+
+                if (!string.IsNullOrEmpty(errorCode))
+                {
+                    response.ErrorCode = errorCode;
+                    return BusinessFailure(response);
+                }
 
                 response.Success = true;
                 response.Result = Mapper.Map<List<UserRes>>(users);
@@ -48,7 +56,6 @@ namespace TaskFlow.Api.Controllers.V1
 
         [HttpGet]
         [Route("workload")]
-        [Authorize(Policy = Permissions.Tasks.ViewTasks)]
         [ProducesResponseType(typeof(ResultRes<List<WorkloadRes>>), StatusCodes.Status200OK)]
         public async Task<IActionResult> GetWorkload()
         {
@@ -56,7 +63,16 @@ namespace TaskFlow.Api.Controllers.V1
 
             try
             {
-                var workload = await userService.GetWorkload();
+                var actorUserId = this.User.Claims.GetUserId();
+
+                // f12 Q13 compat: Default's counts, members only, until PR3.
+                var (errorCode, workload) = await userService.GetWorkload(ProjectConstants.DefaultProjectId, actorUserId);
+
+                if (!string.IsNullOrEmpty(errorCode))
+                {
+                    response.ErrorCode = errorCode;
+                    return BusinessFailure(response);
+                }
 
                 response.Success = true;
                 response.Result = Mapper.Map<List<WorkloadRes>>(workload);
