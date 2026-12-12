@@ -3,7 +3,6 @@ import { Outlet, useLocation } from 'react-router-dom'
 
 import { NotFoundPage } from '../features/not-found/NotFoundPage'
 import { Button } from '../shared/components/Button'
-import { useIsAdmin } from '../shared/hooks/useIsAdmin'
 import { ProjectContext } from '../shared/lib/projectContext'
 
 import { documentTitle } from './pageSegments'
@@ -14,8 +13,8 @@ import { useSidebarCollapse } from './useSidebarCollapse'
 
 /**
  * `docs/design/SPEC.md` §3, §14: a full-width topbar pinned above the sidebar
- * and the content (f12 approved shell mock). The sidebar belongs to the project
- * (and to the Admin); the Home level and Profile have none. The whole shell is exactly the viewport height (`h-dvh`) with no
+ * and the content (f12 approved shell mock v6). The sidebar is always there:
+ * the current (sticky) project block, then My tasks and All projects; Accounts for the Admin. The whole shell is exactly the viewport height (`h-dvh`) with no
  * page-level scroll — `<main>` is the one scrollable region, and the sidebar
  * and topbar never scroll away with it (layout fix; they used to be
  * `position: static` and scrolled off with the page at narrow viewport
@@ -48,23 +47,26 @@ export function AppLayout() {
   const [mobileOpen, setMobileOpen] = useState(false)
   const mobileMenuButtonRef = useRef<HTMLButtonElement>(null)
   const scope = useProjectScope()
-  const isAdmin = useIsAdmin()
   const { pathname } = useLocation()
   const projectPending = scope.status === 'loading' && scope.projectId !== null
 
   useEffect(() => {
-    document.title = documentTitle(pathname, scope.value?.project.name ?? null)
-  }, [pathname, scope.value?.project.name])
-
-  const rail = isAdmin || scope.value !== null ? 'show' : projectPending ? 'reserve' : 'none'
+    // The sticky project (Home, Profile) is not "inside a project": no project in the tab title there.
+    document.title = documentTitle(pathname, scope.value !== null && scope.value.sticky !== true ? scope.value.project.name : null)
+  }, [pathname, scope.value])
 
   return (
     <ProjectContext.Provider value={scope.value}>
     <div className="relative flex h-dvh flex-col overflow-hidden">
-      <Topbar onOpenMobileMenu={() => setMobileOpen(true)} mobileMenuButtonRef={mobileMenuButtonRef} projectPending={projectPending} />
+      <Topbar
+        onOpenMobileMenu={() => setMobileOpen(true)}
+        mobileMenuButtonRef={mobileMenuButtonRef}
+        collapsed={collapsed}
+        onToggleCollapse={() => setCollapsed((value) => !value)}
+        projectPending={projectPending}
+      />
       <div className="flex min-h-0 flex-1">
         <Sidebar
-          rail={rail}
           collapsed={collapsed}
           onToggleCollapse={() => setCollapsed((value) => !value)}
           mobileOpen={mobileOpen}

@@ -6,7 +6,7 @@ import { useTaskQuery } from '../features/task-detail/hooks/useTaskQuery'
 import { useAuthSession } from '../shared/hooks/useAuthSession'
 import { useIsAdmin } from '../shared/hooks/useIsAdmin'
 import { isProjectUnavailable, projectQueryKey, useProjectQuery } from '../shared/hooks/useProjectQuery'
-import { clearLastProjectId, writeLastProjectId } from '../shared/lib/lastProject'
+import { clearLastProjectId, readLastProjectId, writeLastProjectId } from '../shared/lib/lastProject'
 import type { ProjectContextValue } from '../shared/lib/projectContext'
 import { subscribeJoinRefused } from '../shared/lib/presenceConnection'
 
@@ -58,7 +58,11 @@ export function useProjectScope(): ProjectScope {
   const taskProjectId = urlProjectId === null && taskId !== null ? (taskQuery.data?.projectId ?? null) : null
   const rawProjectId = urlProjectId ?? taskProjectId
   const projectId = rawProjectId !== null && Number.isNaN(rawProjectId) ? null : rawProjectId
-  const projectQuery = useProjectQuery(projectId)
+  // Sticky project (shell mock v6): with no project and no task in the URL, the last used project
+  // (if it is still mine) keeps the sidebar's project block and the New task / Search tools.
+  const stickyId = !isAdmin && projectMatch === null && taskMatch === null ? readLastProjectId(userId) : null
+  const effectiveId = projectId ?? stickyId
+  const projectQuery = useProjectQuery(effectiveId)
 
   useEffect(() => {
     if (projectId === null) {
@@ -76,20 +80,23 @@ export function useProjectScope(): ProjectScope {
   const project = projectQuery.data
 
   useEffect(() => {
-    if (projectId === null) {
+    if (effectiveId === null) {
       return
     }
 
     if (unavailable) {
       clearLastProjectId(userId)
-    } else if (project !== undefined && project.id === projectId) {
+    } else if (projectId !== null && project !== undefined && project.id === projectId) {
       writeLastProjectId(userId, projectId)
     }
-  }, [projectId, project, unavailable, userId])
+  }, [effectiveId, projectId, project, unavailable, userId])
 
   const value = useMemo<ProjectContextValue | null>(
-    () => (project !== undefined && projectId !== null && project.id === projectId && !unavailable ? { projectId, project } : null),
-    [project, projectId, unavailable],
+    () =>
+      project !== undefined && effectiveId !== null && project.id === effectiveId && !unavailable
+        ? { projectId: effectiveId, project, sticky: projectId === null }
+        : null,
+    [project, effectiveId, projectId, unavailable],
   )
 
   let status: ProjectScopeStatus

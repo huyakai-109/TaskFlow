@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { setAccessToken } from '../api/client'
 import { clearSession, setSession } from '../shared/lib/authSession'
-import { writeLastProjectId } from '../shared/lib/lastProject'
+import { readLastProjectId, writeLastProjectId } from '../shared/lib/lastProject'
 import { MANAGER_PERMISSIONS, MEMBER_PERMISSIONS, fakeProject } from '../test/projectFixtures'
 
 const api = vi.hoisted(() => ({
@@ -159,7 +159,6 @@ describe('Admin shell (session with ManageUsers: account administration only)', 
     const drawer = screen.getByRole('dialog', { name: 'Primary navigation' })
 
     expect(Array.from(drawer.querySelectorAll('a')).map((a) => a.textContent)).toEqual(['Accounts'])
-    expect(within(drawer).queryByRole('navigation', { name: 'Everywhere' })).toBeNull()
   })
 
   it.each(['/projects', '/projects/1/board', '/my-tasks', '/tasks/12', '/projects/1/reports', '/projects/1/team-capacity', '/projects/1/overdue'])(
@@ -198,7 +197,7 @@ describe.each([
     api.getProject.mockResolvedValue(fakeProject({ myRole: myRole as 'Manager' | 'Member', myPermissions }))
   })
 
-  it('top bar: logo, breadcrumb with the project crumb, search, My tasks, New task, theme, bell, avatar; no Accounts', async () => {
+  it('top bar: toggle, logo, breadcrumb with the project crumb, search, New task, theme, bell, avatar; no My tasks link, no Accounts', async () => {
     renderApp('/projects/1/board', token)
 
     expect(await screen.findByText('board page')).not.toBeNull()
@@ -207,7 +206,8 @@ describe.each([
     expect(crumb.textContent).toBe('/WWebsite Redesign/Board') // the tile's letter, then the name
     expect(within(crumb).getByText('Board').getAttribute('aria-current')).toBe('page')
     expect(screen.getByRole('link', { name: 'TaskFlow home' }).getAttribute('href')).toBe('/projects')
-    expect(screen.getByRole('link', { name: 'My tasks' }).getAttribute('href')).toBe('/my-tasks')
+    expect(within(screen.getByRole('banner')).queryByRole('link', { name: 'My tasks' })).toBeNull()
+    expect(screen.getAllByRole('button', { name: 'Collapse sidebar' }).length).toBeGreaterThan(0)
     expect(screen.getByPlaceholderText('Search or jump to…')).not.toBeNull()
     expect(screen.getByRole('button', { name: /new task/i })).not.toBeNull()
     expect(screen.getByRole('button', { name: /^Notifications/ })).not.toBeNull()
@@ -217,19 +217,20 @@ describe.each([
     expect(api.getAccounts).not.toHaveBeenCalled()
   })
 
-  it('sidebar belongs to the project: tile, name and my role, the project nav, no brand, no profile block', async () => {
+  it('sidebar is always there: the project block, then My tasks and All projects (tile, name, role) and its nav; no brand, no profile block', async () => {
     renderApp('/projects/1/board', token)
     await screen.findByText('board page')
 
     const sidebar = screen.getAllByRole('complementary')[0]
+    const work = within(sidebar).getByRole('navigation', { name: 'Everywhere' })
+    expect(Array.from(work.querySelectorAll('a')).map((a) => a.textContent)).toEqual(['My tasks', 'All projects'])
     expect(within(sidebar).getByText('Website Redesign')).not.toBeNull()
     expect(within(sidebar).getByText(myRole as string)).not.toBeNull()
-    const nav = within(sidebar).getByRole('navigation', { name: 'Primary' })
+    const nav = within(sidebar).getByRole('navigation', { name: 'Project' })
     expect(Array.from(nav.querySelectorAll('a')).map((a) => a.textContent)).toEqual(['Board', 'Overdue', 'Team capacity', 'Reports', 'Members'])
     expect(within(sidebar).queryByText('TaskFlow')).toBeNull()
     expect(within(sidebar).queryByRole('link', { name: /profile/i })).toBeNull()
     expect(within(sidebar).queryByRole('button', { name: /log out/i })).toBeNull()
-    expect(within(sidebar).queryByRole('link', { name: 'My tasks' })).toBeNull()
     expect(Boolean(within(sidebar).queryByRole('link', { name: 'Project settings' }))).toBe(canSettings)
     expect(within(sidebar).getByRole('button', { name: 'Collapse sidebar' })).not.toBeNull()
   })
@@ -245,19 +246,23 @@ describe.each([
     }
   })
 
-  it('collapsing leaves the tile and icons only, and the choice sticks', async () => {
+  it('the top bar toggle collapses the sidebar to the icon rail (no tile) and back', async () => {
     renderApp('/projects/1/board', token)
     await screen.findByText('board page')
     const sidebar = screen.getAllByRole('complementary')[0]
+    const toggle = within(screen.getByRole('banner')).getByRole('button', { name: 'Collapse sidebar' })
 
-    fireEvent.click(within(sidebar).getByRole('button', { name: 'Collapse sidebar' }))
+    fireEvent.click(toggle)
 
     expect(within(sidebar).queryByText('Website Redesign')).toBeNull()
-    expect(within(sidebar).getByRole('button', { name: 'Expand sidebar' })).not.toBeNull()
+    expect(within(sidebar).getByRole('separator')).not.toBeNull()
     expect(sidebar.className).toContain('w-[60px]')
+
+    fireEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: 'Expand sidebar' }))
+    expect(sidebar.className).toContain('w-[216px]')
   })
 
-  it('390px drawer: the project tile and nav, then an Everywhere group with My tasks and All projects; Esc closes it', async () => {
+  it('390px drawer: the project tile and nav, then My tasks and All projects (and Project settings for a Manager); Esc closes it', async () => {
     renderApp('/projects/1/board', token)
     await screen.findByText('board page')
 
@@ -266,12 +271,12 @@ describe.each([
     fireEvent.click(opener)
     const drawer = screen.getByRole('dialog', { name: 'Primary navigation' })
 
+    const work = within(drawer).getByRole('navigation', { name: 'Everywhere' })
+    expect(Array.from(work.querySelectorAll('a')).map((a) => a.textContent)).toEqual(['My tasks', 'All projects'])
     expect(within(drawer).getByText('Website Redesign')).not.toBeNull()
     expect(within(drawer).getByText(myRole as string)).not.toBeNull()
     expect(within(drawer).getByRole('link', { name: 'Board' })).not.toBeNull()
     expect(Boolean(within(drawer).queryByRole('link', { name: 'Project settings' }))).toBe(canSettings)
-    const everywhere = within(drawer).getByRole('navigation', { name: 'Everywhere' })
-    expect(Array.from(everywhere.querySelectorAll('a')).map((a) => a.textContent)).toEqual(['My tasks', 'All projects'])
 
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(screen.queryByRole('dialog', { name: 'Primary navigation' })).toBeNull()
@@ -285,26 +290,60 @@ describe.each([
     await waitFor(() => expect(document.title).toBe('Board - Website Redesign - TaskFlow'))
   })
 
-  it('Home level (My tasks): no project sidebar, no project crumb, no New task; breadcrumb TaskFlow / My tasks', async () => {
+  it('Home level with no remembered project: only My tasks and All projects in the sidebar, no project crumb, and no search or New task', async () => {
     renderApp('/my-tasks', token)
 
     expect(await screen.findByText('my tasks page')).not.toBeNull()
-    expect(screen.queryByRole('complementary')).toBeNull()
-    expect(screen.queryByRole('link', { name: 'Board' })).toBeNull()
+    const sidebar = screen.getAllByRole('complementary')[0]
+    expect(Array.from(within(sidebar).getByRole('navigation', { name: 'Everywhere' }).querySelectorAll('a')).map((a) => a.textContent)).toEqual(['My tasks', 'All projects'])
+    expect(within(sidebar).queryByRole('navigation', { name: 'Project' })).toBeNull()
     expect(screen.queryByRole('button', { name: /^Project:/ })).toBeNull()
     expect(screen.queryByRole('button', { name: /new task/i })).toBeNull()
     expect(screen.getByRole('navigation', { name: 'Breadcrumb' }).textContent).toBe('/My tasks')
-    expect(screen.getByRole('link', { name: 'My tasks' }).getAttribute('aria-current')).toBe('page')
     expect(api.getProject).not.toHaveBeenCalled()
     await waitFor(() => expect(document.title).toBe('My tasks - TaskFlow'))
   })
 
-  it('Home level (Projects): breadcrumb TaskFlow / Projects and no sidebar', async () => {
+  describe('Home level with a remembered (sticky) project', () => {
+    beforeEach(() => {
+      setAccessToken(`x.${btoa(JSON.stringify({ nameid: '5' }))}.y`)
+      writeLastProjectId(5, 1)
+    })
+
+    afterEach(() => setAccessToken(null))
+
+    it('keeps the project block in the sidebar and the search and New task tools, but not the project crumb; breadcrumb TaskFlow / My tasks', async () => {
+      renderApp('/my-tasks', token)
+
+      expect(await screen.findByText('my tasks page')).not.toBeNull()
+      const sidebar = screen.getAllByRole('complementary')[0]
+      expect(await within(sidebar).findByText('Website Redesign')).not.toBeNull()
+      expect(Array.from(within(sidebar).getByRole('navigation', { name: 'Project' }).querySelectorAll('a')).map((a) => a.textContent)).toEqual(['Board', 'Overdue', 'Team capacity', 'Reports', 'Members'])
+      expect(screen.getByRole('button', { name: /new task/i })).not.toBeNull()
+      expect(screen.getByPlaceholderText('Search or jump to…')).not.toBeNull()
+      expect(screen.queryByRole('button', { name: /^Project:/ })).toBeNull()
+      expect(screen.getByRole('navigation', { name: 'Breadcrumb' }).textContent).toBe('/My tasks')
+      expect(within(sidebar).getByRole('link', { name: 'My tasks' }).getAttribute('aria-current')).toBe('page')
+      await waitFor(() => expect(document.title).toBe('My tasks - TaskFlow'))
+    })
+
+    it('forgets a remembered project that is no longer mine: only My tasks and All projects', async () => {
+      const { ApiError } = await import('../api/client')
+      api.getProject.mockRejectedValue(new ApiError(400, { success: false, errorCode: 'Project.Get.NotFound' }, 'gone'))
+      renderApp('/projects', token)
+
+      expect(await screen.findByText('projects page')).not.toBeNull()
+      await waitFor(() => expect(readLastProjectId(5)).toBeNull())
+      expect(within(screen.getAllByRole('complementary')[0]).queryByRole('navigation', { name: 'Project' })).toBeNull()
+    })
+  })
+
+  it('Home level (Projects): breadcrumb TaskFlow / Projects, All projects current in the sidebar', async () => {
     renderApp('/projects', token)
 
     expect(await screen.findByText('projects page')).not.toBeNull()
-    expect(screen.queryByRole('complementary')).toBeNull()
     expect(screen.getByRole('navigation', { name: 'Breadcrumb' }).textContent).toBe('/Projects')
+    expect(within(screen.getAllByRole('complementary')[0]).getByRole('link', { name: 'All projects' }).getAttribute('aria-current')).toBe('page')
     await waitFor(() => expect(document.title).toBe('Projects - TaskFlow'))
   })
 

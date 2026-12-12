@@ -24,11 +24,11 @@ function MenuIcon() {
   )
 }
 
-function MyTasksIcon() {
+function SidebarIcon() {
   return (
     <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-      <rect x="2" y="2" width="12" height="12" rx="2.5" />
-      <path d="m5.2 8.2 2 2 3.6-4" />
+      <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" />
+      <path d="M6 2.5v11" />
     </svg>
   )
 }
@@ -44,26 +44,32 @@ function Separator() {
 interface TopbarProps {
   onOpenMobileMenu: () => void
   mobileMenuButtonRef: RefObject<HTMLButtonElement | null>
+  /** Desktop sidebar toggle (the far-left button): collapses to the icon rail and back; the choice is remembered. */
+  collapsed: boolean
+  onToggleCollapse: () => void
   /** The URL names a project that is not loaded yet (so the crumb holds its place instead of jumping in). */
   projectPending: boolean
 }
 
 /**
  * One top bar for every page, full width above the sidebar and the page (f12
- * approved shell mock `docs/design/mocks/f12-projects-shell-mock.html`,
- * section 1; modelled on Azure DevOps):
+ * approved shell mock `docs/design/mocks/f12-projects-shell-mock.html`
+ * v6, section 1; modelled on Azure DevOps and Jira):
  *
  * - left: the TaskFlow mark and name (a link to the Home level), then the
  *   breadcrumb `/ [Project ⌄] / Page`. The project crumb is the project
  *   switcher; the project name appears nowhere else on screen.
- * - right: Search (`⌘K`) and New task (`C`) inside a project, the My tasks
- *   link, the theme toggle, the bell, and the avatar menu (Profile, Log out).
- * - Admin: mark and name, theme toggle and avatar only; no switcher, search,
- *   New task, bell or My tasks.
- * - 390px: menu button, the mark, a compact project crumb; search, My tasks
- *   and the theme toggle move into the drawer / menus.
+ * - far left: the sidebar toggle (desktop: collapse to the icon rail and back;
+ *   390px: the menu button that opens the drawer).
+ * - right: Search (`⌘K`) and New task (`C`) whenever there is a project to act
+ *   on (the URL's, or the sticky last-used one), the theme toggle, the bell, and
+ *   the avatar menu (Profile, Log out). There is no My tasks link here; it is
+ *   in the sidebar, under the project block (shell mock v6).
+ * - Admin: toggle, mark and name, theme toggle and avatar only.
+ * - 390px: menu button, the mark, a compact project crumb; search and the
+ *   theme toggle move into the drawer / menus.
  */
-export function Topbar({ onOpenMobileMenu, mobileMenuButtonRef, projectPending }: TopbarProps) {
+export function Topbar({ onOpenMobileMenu, mobileMenuButtonRef, collapsed, onToggleCollapse, projectPending }: TopbarProps) {
   const location = useLocation()
   const { userId: reportMemberId } = useParams<{ userId: string }>()
   const { userId: ownUserId } = useAuthSession()
@@ -77,11 +83,21 @@ export function Topbar({ onOpenMobileMenu, mobileMenuButtonRef, projectPending }
     reportMemberId !== undefined && Number(reportMemberId) === ownUserId ? 'Me' : (reportMember === null ? null : userLabel(reportMember))
 
   const segments = pageSegments(location.pathname, reportMemberName)
-  const inProject = !isAdmin && (current !== null || projectPending)
-  const onMyTasks = location.pathname === '/my-tasks'
+  // The crumb names the project only on a project page; on Home and Profile the sticky project lives in the sidebar.
+  const inProject = !isAdmin && ((current !== null && current.sticky !== true) || projectPending)
 
   return (
     <header className="flex min-h-[52px] shrink-0 items-center gap-[var(--space-3)] border-b border-border bg-surface px-[var(--space-4)] py-[var(--space-2)] max-[600px]:gap-[var(--space-2)] max-[600px]:px-[var(--space-3)]">
+      <button
+        type="button"
+        aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+        aria-expanded={!collapsed}
+        aria-controls="app-sidebar"
+        className="inline-flex size-[30px] shrink-0 cursor-pointer items-center justify-center rounded-lg border border-border bg-surface-raised text-text-muted hover:bg-column hover:text-text max-[600px]:hidden"
+        onClick={onToggleCollapse}
+      >
+        <SidebarIcon />
+      </button>
       <button
         type="button"
         ref={mobileMenuButtonRef}
@@ -140,24 +156,7 @@ export function Topbar({ onOpenMobileMenu, mobileMenuButtonRef, projectPending }
       </nav>
 
       <div className="ml-auto flex shrink-0 items-center gap-[var(--space-3)] max-[600px]:gap-[var(--space-1)]">
-        {!isAdmin && (
-          <TopbarTaskTools
-            inProject={current !== null}
-            middle={
-              <Link
-                to="/my-tasks"
-                aria-current={onMyTasks ? 'page' : undefined}
-                className={
-                  'inline-flex min-h-8 items-center gap-[6px] rounded-control px-[var(--space-2)] text-[length:var(--font-size-base)] no-underline hover:bg-column max-[600px]:hidden ' +
-                  (onMyTasks ? 'font-semibold text-text' : 'text-text-muted hover:text-text')
-                }
-              >
-                <MyTasksIcon />
-                My tasks
-              </Link>
-            }
-          />
-        )}
+        {!isAdmin && current !== null && <TopbarTaskTools />}
         <span className="max-[440px]:hidden">
           <ThemeToggle />
         </span>

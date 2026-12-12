@@ -174,7 +174,7 @@ function SettingsIcon() {
   )
 }
 
-/** The project's tile, name and my role, at the top of its sidebar (shell mock `sbhead`). Not a switcher: switching is the top bar's project crumb. */
+/** The project's tile, name and my role, the head of the project block (shell mock `sbhead`). Not a switcher: switching is the top bar's project crumb. */
 function ProjectHead({ collapsed }: { collapsed: boolean }) {
   const current = useCurrentProject()
 
@@ -184,21 +184,23 @@ function ProjectHead({ collapsed }: { collapsed: boolean }) {
 
   const { name, myRole } = current.project
 
+  // Collapsed rail (shell mock v6, section 5): no tile, the icons start straight away.
+  if (collapsed) {
+    return null
+  }
+
   return (
-    <div className={clsx('flex items-center gap-[10px] border-b border-border px-[var(--space-2)] pb-[12px]', collapsed && 'justify-center px-0')}>
+    <div className="flex items-center gap-[10px] px-[var(--space-2)] pb-[var(--space-2)]">
       <span
         aria-hidden="true"
-        title={collapsed ? name : undefined}
         className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-accent text-[length:var(--font-size-md)] font-bold text-on-accent"
       >
         {name.trim().charAt(0).toUpperCase() || '?'}
       </span>
-      {!collapsed && (
-        <span className="flex min-w-0 flex-col">
-          <span className="truncate font-semibold">{name}</span>
-          <span className="text-[length:var(--font-size-xs)] leading-4 text-text-muted">{myRole}</span>
-        </span>
-      )}
+      <span className="flex min-w-0 flex-col">
+        <span className="truncate font-semibold">{name}</span>
+        <span className="text-[length:var(--font-size-xs)] leading-4 text-text-muted">{myRole}</span>
+      </span>
     </div>
   )
 }
@@ -222,7 +224,7 @@ function ProjectNav({ collapsed, onNavigate }: NavProps) {
   const { projectId } = current
 
   return (
-    <nav aria-label="Primary" className="flex flex-col gap-[2px]">
+    <nav aria-label="Project" className="flex flex-col gap-[2px]">
       <NavLink to={`/projects/${projectId}/board`} className={navLinkClass(collapsed)} onClick={onNavigate}>
         <BoardIcon />
         {!collapsed && 'Board'}
@@ -276,22 +278,60 @@ function AccountsLink({ collapsed, onNavigate }: NavProps) {
   )
 }
 
+/**
+ * Everything the sidebar and the drawer show, from one place so they cannot
+ * drift (f12 approved shell mock v6, sections 1 to 8). The sidebar is always
+ * there: the sticky project's block (tile, name, role, Board, Overdue, Team
+ * capacity, Reports, Members), a hairline, then the two cross-project pages,
+ * My tasks and All projects, with no heading. A user with no project sees
+ * only those two. The Admin sees Accounts only.
+ */
+function SidebarContent({ collapsed, onNavigate }: NavProps) {
+  const isAdmin = useIsAdmin()
+  const current = useCurrentProject()
+
+  if (isAdmin) {
+    return (
+      <nav aria-label="Primary" className="flex flex-col gap-[2px]">
+        <AccountsLink collapsed={collapsed} onNavigate={onNavigate} />
+      </nav>
+    )
+  }
+
+  return (
+    <>
+      <ProjectHead collapsed={collapsed} />
+      <ProjectNav collapsed={collapsed} onNavigate={onNavigate} />
+      {current !== null && <div role="separator" className="mx-[var(--space-2)] my-[var(--space-1)] h-px bg-border" />}
+      <nav aria-label="Everywhere" className="flex flex-col gap-[2px]">
+        <NavLink to="/my-tasks" className={navLinkClass(collapsed)} onClick={onNavigate}>
+          <MyTasksIcon />
+          {!collapsed && 'My tasks'}
+          {collapsed && <CollapsedTooltip>My tasks</CollapsedTooltip>}
+        </NavLink>
+        <NavLink to="/projects" end className={navLinkClass(collapsed)} onClick={onNavigate}>
+          <ProjectsIcon />
+          {!collapsed && 'All projects'}
+          {collapsed && <CollapsedTooltip>All projects</CollapsedTooltip>}
+        </NavLink>
+      </nav>
+    </>
+  )
+}
+
 interface MobileSidebarDrawerProps {
   onClose: () => void
   triggerRef: RefObject<HTMLButtonElement | null>
 }
 
 /**
- * The <600px drawer (`docs/design/SPEC.md` section 3; approved shell mock,
- * section 8): the project's tile and nav (inside a project), then an
- * "Everywhere" group with My tasks and All projects. Admin: Accounts only.
- * Mounted only while open, so it is out of the tab order when closed; focus
- * management is `useDialogA11y`, so Esc closes only the topmost layer.
+ * The <600px drawer (`docs/design/SPEC.md` section 3; approved shell mock v6,
+ * section 8): the same content as the sidebar. Mounted only while open, so it
+ * is out of the tab order when closed; focus management is `useDialogA11y`, so
+ * Esc closes only the topmost layer.
  */
 function MobileSidebarDrawer({ onClose, triggerRef }: MobileSidebarDrawerProps) {
   const closeButtonRef = useRef<HTMLButtonElement>(null)
-  const isAdmin = useIsAdmin()
-  const current = useCurrentProject()
   useDialogA11y(closeButtonRef, onClose)
 
   function closeAndReturnFocus() {
@@ -306,9 +346,9 @@ function MobileSidebarDrawer({ onClose, triggerRef }: MobileSidebarDrawerProps) 
         role="dialog"
         aria-modal="true"
         aria-label="Primary navigation"
-        className="relative flex h-full w-[300px] max-w-[85vw] flex-col gap-[var(--space-4)] overflow-y-auto border-r border-border bg-sidebar p-[var(--space-4)]"
+        className="relative flex h-full w-[300px] max-w-[85vw] flex-col gap-[var(--space-2)] overflow-y-auto border-r border-border bg-sidebar p-[var(--space-4)]"
       >
-        <div className="flex items-center gap-[var(--space-2)]">
+        <div className="mb-[var(--space-2)] flex items-center gap-[var(--space-2)]">
           <button
             type="button"
             ref={closeButtonRef}
@@ -321,35 +361,8 @@ function MobileSidebarDrawer({ onClose, triggerRef }: MobileSidebarDrawerProps) 
           <span className="text-[length:var(--font-size-md)] font-bold">TaskFlow</span>
         </div>
 
-        {isAdmin && (
-          <nav aria-label="Primary" className="flex flex-col gap-[2px]">
-            <AccountsLink collapsed={false} onNavigate={closeAndReturnFocus} />
-          </nav>
-        )}
-
-        {!isAdmin && current !== null && (
-          <>
-            <ProjectHead collapsed={false} />
-            <ProjectNav collapsed={false} onNavigate={closeAndReturnFocus} />
-            <ProjectSettingsLink collapsed={false} onNavigate={closeAndReturnFocus} />
-          </>
-        )}
-
-        {!isAdmin && (
-          <nav aria-label="Everywhere" className="flex flex-col gap-[2px]">
-            <span className="px-[var(--space-2)] pb-[4px] text-[length:var(--font-size-2xs)] font-semibold uppercase tracking-[0.44px] text-text-muted">
-              Everywhere
-            </span>
-            <NavLink to="/my-tasks" className={navLinkClass(false)} onClick={closeAndReturnFocus}>
-              <MyTasksIcon />
-              My tasks
-            </NavLink>
-            <NavLink to="/projects" end className={navLinkClass(false)} onClick={closeAndReturnFocus}>
-              <ProjectsIcon />
-              All projects
-            </NavLink>
-          </nav>
-        )}
+        <SidebarContent collapsed={false} onNavigate={closeAndReturnFocus} />
+        <ProjectSettingsLink collapsed={false} onNavigate={closeAndReturnFocus} />
 
         <div className="mt-auto flex items-center gap-[var(--space-2)] border-t border-border pt-[var(--space-3)] text-[length:var(--font-size-base)] text-text-muted">
           <ThemeToggle />
@@ -361,8 +374,6 @@ function MobileSidebarDrawer({ onClose, triggerRef }: MobileSidebarDrawerProps) 
 }
 
 interface SidebarProps {
-  /** `show`: the project's (or the Admin's) rail. `reserve`: the project in the URL is still loading, so hold the rail's space empty (no layout shift). `none`: Home level, Profile, Not found. The drawer is available either way. */
-  rail: 'show' | 'reserve' | 'none'
   collapsed: boolean
   onToggleCollapse: () => void
   mobileOpen: boolean
@@ -371,44 +382,34 @@ interface SidebarProps {
 }
 
 /**
- * The sidebar belongs to the project only (f12 approved shell mock
- * `docs/design/mocks/f12-projects-shell-mock.html`, sections 1, 5 and 7): no
- * brand and no switcher (both are in the top bar), no profile block. Top: the
- * project's tile, name and my role; then Board, Overdue, Team capacity, Reports,
- * Members; at the bottom "Project settings" (Manager) and the collapse arrow.
- * Collapsed (60px): the tile and icons only. The Admin's sidebar is Accounts
- * only. `AppLayout` mounts it inside a project and for the Admin, nowhere else
- * (Home level, Profile have no sidebar).
+ * The sidebar (f12 approved shell mock
+ * `docs/design/mocks/f12-projects-shell-mock.html` v6, sections 1, 5 and 7):
+ * always present on every page. No brand, no switcher, no profile block (the
+ * top bar has the brand, the project crumb and the avatar menu). The current
+ * project's block, a hairline, My tasks and All projects, then at the bottom
+ * "Project settings" (Manager) and the collapse arrow. The current project is
+ * sticky: the one in the URL, else the last one used (`useProjectScope`).
+ * Collapsed (60px): icons only, a hairline between the two groups. Admin:
+ * Accounts only.
  *
  * Desktop (>=601px): a collapsible rail (216px, 60px collapsed,
- * `useSidebarCollapse`, persisted). Below 601px: hidden in favour of
- * `MobileSidebarDrawer`, opened from the top bar's menu button.
+ * `useSidebarCollapse`, persisted, also toggled by the top bar's far-left
+ * button). Below 601px: hidden in favour of `MobileSidebarDrawer`, opened from
+ * the top bar's menu button.
  */
-export function Sidebar({ rail, collapsed, onToggleCollapse, mobileOpen, onCloseMobile, mobileTriggerRef }: SidebarProps) {
+export function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile, mobileTriggerRef }: SidebarProps) {
   const isAdmin = useIsAdmin()
 
   return (
     <>
-      {rail === 'reserve' && (
-        <div aria-hidden="true" className={clsx('hidden h-full shrink-0 border-r border-border bg-sidebar min-[601px]:block', collapsed ? 'w-[60px]' : 'w-[216px]')} />
-      )}
-      {rail === 'show' && (
       <aside
+        id="app-sidebar"
         className={clsx(
-          'hidden h-full shrink-0 flex-col gap-[var(--space-2)] border-r border-border bg-sidebar p-[var(--space-3)] transition-[width] duration-200 motion-reduce:transition-none min-[601px]:flex',
+          'hidden h-full shrink-0 flex-col gap-[var(--space-2)] overflow-y-auto border-r border-border bg-sidebar p-[var(--space-3)] transition-[width] duration-200 motion-reduce:transition-none min-[601px]:flex',
           collapsed ? 'w-[60px]' : 'w-[216px]',
         )}
       >
-        {isAdmin ? (
-          <nav aria-label="Primary" className="flex flex-col gap-[2px]">
-            <AccountsLink collapsed={collapsed} />
-          </nav>
-        ) : (
-          <>
-            <ProjectHead collapsed={collapsed} />
-            <ProjectNav collapsed={collapsed} />
-          </>
-        )}
+        <SidebarContent collapsed={collapsed} />
 
         <div className={clsx('mt-auto flex gap-[2px] border-t border-border pt-[var(--space-2)]', collapsed ? 'flex-col items-stretch' : 'items-center')}>
           {!isAdmin && (
@@ -430,7 +431,6 @@ export function Sidebar({ rail, collapsed, onToggleCollapse, mobileOpen, onClose
           </button>
         </div>
       </aside>
-      )}
 
       {mobileOpen && <MobileSidebarDrawer onClose={onCloseMobile} triggerRef={mobileTriggerRef} />}
     </>

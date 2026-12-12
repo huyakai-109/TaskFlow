@@ -12,6 +12,14 @@ import type { Project } from '../../api/types'
 export interface ProjectContextValue {
   projectId: number
   project: Project
+  /**
+   * True when no project is in the URL and this one is the *sticky* project: the
+   * last one used on this device (f12 approved shell mock v6, "the current
+   * project is sticky"). It keeps the sidebar's project block and the top bar's
+   * Search and New task alive on Home and Profile; the breadcrumb does not show
+   * it, because the page is not inside a project.
+   */
+  sticky?: boolean
 }
 
 export const ProjectContext = createContext<ProjectContextValue | null>(null)
