@@ -369,8 +369,9 @@ namespace TaskFlow.Api.Controllers.V1
         // support avoids re-downloading an unchanged avatar.
         [HttpGet]
         [Route("{id:long}/avatar")]
-        // f12 R4: any signed-in user (Admin keeps its own avatar). PR2 adds the
-        // shares-a-project visibility rule; until then every user may read any avatar, as before.
+        // f12 R4: any signed-in user may call it; the service serves the picture
+        // only to the user, someone sharing a project with them, or a
+        // ManageUsers holder - anyone else gets the missing-user response.
         [Authorize]
         public async Task<IActionResult> GetAvatar([FromRoute] long id, CancellationToken cancellationToken)
         {
@@ -378,7 +379,9 @@ namespace TaskFlow.Api.Controllers.V1
 
             try
             {
-                var (errorCode, objectKey) = await userService.GetAvatarObjectKey(id);
+                var actorUserId = this.User.Claims.GetUserId();
+                var callerManagesUsers = this.User.Claims.GetUserRoleClaims().Contains(Permissions.Users.ManageUsers);
+                var (errorCode, objectKey) = await userService.GetAvatarObjectKey(id, actorUserId, callerManagesUsers);
                 if (!string.IsNullOrEmpty(errorCode))
                 {
                     response.ErrorCode = errorCode;

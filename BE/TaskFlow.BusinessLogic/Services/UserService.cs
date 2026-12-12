@@ -35,7 +35,7 @@ namespace TaskFlow.BusinessLogic.Services
 
         Task<string> RemoveAvatar(long id);
 
-        Task<(string ErrorCode, string? AvatarObjectKey)> GetAvatarObjectKey(long id);
+        Task<(string ErrorCode, string? AvatarObjectKey)> GetAvatarObjectKey(long id, long actorUserId, bool callerManagesUsers);
 
         Task<(string ErrorCode, List<WorkloadResDto>? Workload)> GetWorkload(long projectId, long actorUserId);
     }
@@ -453,10 +453,18 @@ namespace TaskFlow.BusinessLogic.Services
             return string.Empty;
         }
 
-        public async Task<(string ErrorCode, string? AvatarObjectKey)> GetAvatarObjectKey(long id)
+        // f12 R4: the picture is served only to the user themselves, to someone
+        // who shares a live project with them, or to a ManageUsers holder.
+        // Anyone else gets exactly the missing-user response (R14).
+        public async Task<(string ErrorCode, string? AvatarObjectKey)> GetAvatarObjectKey(long id, long actorUserId, bool callerManagesUsers)
         {
             var user = await unitOfWork.GetRepository<User>().FindById(id);
             if (user == null)
+            {
+                return (UserControllerMS.Avatar.NotFound, null);
+            }
+
+            if (id != actorUserId && !callerManagesUsers && !await SharesAProject(actorUserId, id))
             {
                 return (UserControllerMS.Avatar.NotFound, null);
             }
@@ -568,6 +576,18 @@ namespace TaskFlow.BusinessLogic.Services
                 CreatedAt = user.CreatedAt,
                 AvatarUrl = AvatarKeyHelper.BuildUrl(user.Id, user.AvatarObjectKey),
             };
+        }
+
+        // The caller's ProjectMembers rows in a project that also has the
+        // other user. Projects carries the membership filter for the caller
+        // (and !IsDeleted), so a deleted project does not count.
+        private async Task<bool> SharesAProject(long actorUserId, long otherUserId)
+        {
+            var context = unitOfWork.DbContext;
+            return await context.Set<ProjectMember>().AnyAsync(mine =>
+                mine.UserId == actorUserId
+                && context.Set<ProjectMember>().Any(theirs => theirs.ProjectId == mine.ProjectId && theirs.UserId == otherUserId)
+                && context.Set<Project>().Any(p => p.Id == mine.ProjectId));
         }
 
         private async Task<string?> CurrentRoleName(long userId)
