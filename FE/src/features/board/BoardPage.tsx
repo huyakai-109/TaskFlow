@@ -117,6 +117,18 @@ export function BoardPage() {
   )
   const [toastMessage, setToastMessage] = useState<string | null>(null)
   const [view, setView] = useState<BoardView>('board')
+  // One setter for the Sort menu and the List headers; the choice stays in the URL, so it survives switching between Board and List.
+  function changeSort(next: BoardSort) {
+    setSearchParams((prev) => {
+      const params = new URLSearchParams(prev)
+      if (next === 'priority') {
+        params.delete('sort')
+      } else {
+        params.set('sort', next)
+      }
+      return params
+    })
+  }
   const [newTaskOpen, setNewTaskOpen] = useState(false)
   const navigate = useNavigate()
   // Below 640px the board shows one status at a time, chosen from a pinned
@@ -316,15 +328,14 @@ export function BoardPage() {
             List
           </button>
         </div>
-        <SortMenu value={sort} onChange={(next) => setSearchParams((prev) => {
-          const params = new URLSearchParams(prev)
-          if (next === 'priority') {
-            params.delete('sort')
-          } else {
-            params.set('sort', next)
-          }
-          return params
-        })} />
+        <SortMenu value={sort} onChange={changeSort} />
+        <span
+          className="text-[length:var(--font-size-xs)] text-text-muted max-[600px]:basis-full"
+          title={view === 'list' ? 'The list is ordered by the chosen sort, across every status.' : 'Each column is ordered by the chosen sort. Done is always ordered by completion date, newest first.'}
+        >
+          {view === 'list' ? 'Sorts all tasks' : 'Sorts within each column'}
+          {view === 'board' && <span className="sr-only">. Done is ordered by completion date.</span>}
+        </span>
         <div className="ml-auto flex items-center gap-[var(--space-3)] max-[600px]:ml-0 max-[600px]:w-full max-[600px]:flex-wrap">
           {overdueCount > 0 && (
             <Link
@@ -483,16 +494,7 @@ export function BoardPage() {
 
       {boardQuery.isSuccess && !isEmptyBoard && view === 'list' && (
         <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden rounded-lg border border-border">
-          <BoardListView
-            itemsByStatus={Object.fromEntries(BOARD_COLUMNS.map((status) => [status, mergedItemsFor(status)])) as Record<TaskStatus, TaskSummary[]>}
-            paginationByStatus={
-              Object.fromEntries(
-                BOARD_COLUMNS.map((status) => [status, boardQuery.data.columns.find((c) => c.status === status)?.pagination ?? null]),
-              ) as Record<TaskStatus, (typeof boardQuery.data.columns)[number]['pagination']>
-            }
-            onLoadMore={loadMore}
-            isLoadingMore={(status) => columnPages[status].isFetchingNextPage}
-          />
+          <BoardListView sort={sort} onSortChange={changeSort} />
         </div>
       )}
 
