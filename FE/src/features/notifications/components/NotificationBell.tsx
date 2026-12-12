@@ -5,7 +5,8 @@ import { Link } from 'react-router-dom'
 import { describeError } from '../../../api/errorMessages'
 import { Avatar } from '../../../shared/components/Avatar'
 import { MoveToast } from '../../../shared/components/MoveToast'
-import { useHasPermission } from '../../../shared/hooks/useHasPermission'
+import { ProjectChip } from '../../../shared/components/ProjectChip'
+import { useIsAdmin } from '../../../shared/hooks/useIsAdmin'
 import { useReviewQueueQuery } from '../../../shared/hooks/useReviewQueueQuery'
 import { useUsersQuery } from '../../../shared/hooks/useUsersQuery'
 import { userLabel } from '../../../shared/lib/userLabel'
@@ -87,7 +88,8 @@ export function NotificationBell() {
   const notificationsQuery = useNotificationsQuery()
   const unreadCountQuery = useUnreadNotificationCountQuery()
   const usersQuery = useUsersQuery()
-  const canReview = useHasPermission('ReviewTasks')
+  // f12: the review queue is an aggregate over my projects, not one project's permission.
+  const canReview = !useIsAdmin()
   const reviewQueueQuery = useReviewQueueQuery()
   const reviewQueueCount = reviewQueueQuery.data?.pagination?.totalItems ?? 0
   const markReadMutation = useMarkNotificationReadMutation({
@@ -345,9 +347,12 @@ export function NotificationBell() {
                     {notification.event === 'Reopened' && notification.reason !== null && (
                       <p className="m-0 line-clamp-2 text-[length:var(--font-size-2xs)] text-text-muted">Reason: {notification.reason}</p>
                     )}
-                    <time dateTime={notification.createdAt} className="text-[length:var(--font-size-2xs)] text-text-muted">
-                      {formatRelativeTime(notification.createdAt)}
-                    </time>
+                    <div className="flex min-w-0 flex-wrap items-center gap-[var(--space-2)]">
+                      <time dateTime={notification.createdAt} className="text-[length:var(--font-size-2xs)] text-text-muted">
+                        {formatRelativeTime(notification.createdAt)}
+                      </time>
+                      <ProjectChip projectId={notification.projectId} name={notification.projectName} onNavigate={() => setOpen(false)} />
+                    </div>
                   </div>
                   {!notification.isRead && (
                     <button

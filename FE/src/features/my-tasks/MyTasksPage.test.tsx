@@ -28,7 +28,23 @@ const {
   useStepOffReviewMutation: vi.fn(),
 }))
 
-vi.mock('../../shared/hooks/useBoardQuery', () => ({ useBoardQuery }))
+// f12: My tasks reads `GET tasks?assigneeId=me&status=` (`useMyTasksQuery`) instead of one project's
+// board. These tests keep their board-shaped fixtures; this shim answers each status query from them,
+// keeping only the rows assigned to the signed-in user, as the server filter does.
+vi.mock('./hooks/useMyTasksQuery', () => ({
+  useMyTasksQuery: (status: string, userId: number | null) => {
+    const board = useBoardQuery()
+    const column = board.data?.columns.find((c: { status: string }) => c.status === status)
+    const items = (column?.items ?? []).filter((item: TaskSummary) => item.assignee?.id === userId)
+    return {
+      isPending: board.isPending === true,
+      isError: board.isError === true,
+      error: board.error,
+      refetch: vi.fn(),
+      data: board.isPending === true ? undefined : { result: items, pagination: null },
+    }
+  },
+}))
 vi.mock('../../shared/hooks/useUsersQuery', () => ({ useUsersQuery }))
 vi.mock('../../shared/hooks/useAuthSession', () => ({ useAuthSession }))
 vi.mock('../../shared/hooks/useMoveTaskMutation', () => ({ useMoveTaskMutation }))
@@ -41,6 +57,8 @@ vi.mock('../../shared/hooks/useStepOffReviewMutation', () => ({ useStepOffReview
 function inProgressTask(id: number): TaskSummary {
   return {
     id,
+    projectId: 1,
+    projectName: 'Website Redesign',
     title: `Task ${id}`,
     status: 'InProgress',
     priority: 'Normal',
@@ -63,6 +81,8 @@ function inProgressTask(id: number): TaskSummary {
 function reviewTask(id: number, overrides: Partial<TaskSummary> = {}): TaskSummary {
   return {
     id,
+    projectId: 1,
+    projectName: 'Website Redesign',
     title: `Review ${id}`,
     status: 'Review',
     priority: 'Normal',
@@ -486,5 +506,27 @@ describe('MyTasksPage — "Your work in review" chip states and Mark Done (A1)',
     const button = screen.getByRole('button', { name: 'Mark Done' })
     button.click()
     expect(mutate).toHaveBeenCalledWith({ taskId: 30, toStatus: 'Done', version: 'v1', taskTitle: 'Review 30' })
+  })
+})
+
+describe('MyTasksPage — project chip (f12, approved mock section 8)', () => {
+  it('shows one neutral chip with the project name on each row, linking to that project\'s board', () => {
+    useAuthSession.mockReturnValue({ userId: 1 })
+    useUsersQuery.mockReturnValue({ data: [] })
+    useMoveTaskMutation.mockReturnValue({ mutate: vi.fn() })
+    useTakeReviewMutation.mockReturnValue({ mutate: vi.fn(), isPending: false, variables: undefined })
+    useFinishReviewMutation.mockReturnValue({ mutate: vi.fn(), isPending: false, variables: undefined })
+    useStepOffReviewMutation.mockReturnValue({ mutate: vi.fn(), isPending: false, variables: undefined })
+    useReviewQueueListQuery.mockReturnValue({ isPending: false, isError: false, data: { result: [], pagination: null } })
+    useMyReviewsQuery.mockReturnValue({ isPending: false, isError: false, data: { result: [], pagination: null } })
+    useBoardQuery.mockReturnValue({ isPending: false, isError: false, isSuccess: true, data: emptyBoard([{ ...inProgressTask(5), projectId: 7, projectName: 'Mobile App' }]) })
+
+    render(
+      <MemoryRouter>
+        <MyTasksPage />
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByRole('link', { name: 'Mobile App' }).getAttribute('href')).toBe('/projects/7/board')
   })
 })

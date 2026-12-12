@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import type { ReportTeam } from '../../../api/types'
 
+import { TestProject } from '../../../test/TestProject'
+
 import { WorkloadHeatmap } from './WorkloadHeatmap'
 
 afterEach(() => cleanup())
@@ -23,7 +25,9 @@ describe('WorkloadHeatmap — integer ticket counts (§D.2), never a time-weight
     const { heatmap, members } = fixture()
     render(
       <MemoryRouter>
-        <WorkloadHeatmap heatmap={heatmap} members={members} />
+        <TestProject>
+          <WorkloadHeatmap heatmap={heatmap} members={members} />
+        </TestProject>
       </MemoryRouter>,
     )
 
@@ -35,7 +39,9 @@ describe('WorkloadHeatmap — integer ticket counts (§D.2), never a time-weight
     const { heatmap, members } = fixture()
     render(
       <MemoryRouter>
-        <WorkloadHeatmap heatmap={heatmap} members={members} />
+        <TestProject>
+          <WorkloadHeatmap heatmap={heatmap} members={members} />
+        </TestProject>
       </MemoryRouter>,
     )
 

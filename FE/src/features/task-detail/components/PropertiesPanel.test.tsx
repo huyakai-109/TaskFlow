@@ -19,6 +19,7 @@ afterEach(() => {
 function task(): TaskDetail {
   return {
     id: 1,
+    projectId: 1,
     title: 'Task 1',
     status: 'Todo',
     priority: 'Normal',

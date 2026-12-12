@@ -5,7 +5,7 @@ import type { TaskDetail, TaskPriority } from '../../../api/types'
 import { Avatar } from '../../../shared/components/Avatar'
 import { PriorityIcon } from '../../../shared/components/PriorityIcon'
 import { ReviewerAvatar } from '../../../shared/components/ReviewerAvatar'
-import { useHasPermission } from '../../../shared/hooks/useHasPermission'
+import { useProjectPermission } from '../../../shared/hooks/useCurrentProject'
 import { useUsersQuery } from '../../../shared/hooks/useUsersQuery'
 import { STATUS_LABELS } from '../../../shared/lib/statusLabels'
 import { userLabel } from '../../../shared/lib/userLabel'
@@ -110,7 +110,7 @@ export function PropertiesPanel({
   const reviewerRoster = reviewerId === undefined ? null : (usersQuery.data?.find((user) => user.id === reviewerId) ?? null)
   const reviewerDisplayName = task.reviewer === null ? null : userLabel(reviewerRoster ?? task.reviewer)
   const reviewerDeactivated = reviewerRoster?.isActive === false
-  const canPlan = useHasPermission('PlanTasks')
+  const canPlan = useProjectPermission('PlanTasks')
   // Revision R2 (D12, A3): the assignee is locked while Review/Done for
   // every role — the picker is never opened for those statuses rather than
   // opened and then refused (`docs/design/SPEC.md` §10 point 17).

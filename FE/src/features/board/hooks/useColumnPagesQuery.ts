@@ -2,6 +2,7 @@ import { useInfiniteQuery } from '@tanstack/react-query'
 
 import { getTaskPage } from '../../../api/tasks'
 import type { BoardSort, PaginationResultRes, TaskStatus, TaskSummary } from '../../../api/types'
+import { useRequiredProjectId } from '../../../shared/hooks/useCurrentProject'
 
 /**
  * Page 2+ of one board column (F03 "show more"). Keyed under the `['board']`
@@ -27,12 +28,14 @@ export function useColumnPagesQuery(
   enabled: boolean,
   sort: BoardSort = 'priority',
 ) {
+  const projectId = useRequiredProjectId()
+
   return useInfiniteQuery<PaginationResultRes<TaskSummary[]>>({
-    queryKey: ['board', 'column', status, sort],
+    queryKey: ['board', projectId, 'column', status, sort],
     queryFn: ({ pageParam, signal }) => {
       const pageNumber = pageParam as number
       const start = (pageNumber - 1) * (pageSize ?? 0) + 1
-      return getTaskPage({ status, start, length: pageSize ?? 0, sort }, signal)
+      return getTaskPage({ projectId, status, start, length: pageSize ?? 0, sort }, signal)
     },
     initialPageParam: 2,
     getNextPageParam: (lastPage) => {

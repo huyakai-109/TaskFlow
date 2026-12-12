@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom'
 import { describeError, describeErrorCode } from '../../api/errorMessages'
 import type { TaskStatus, TaskSummary } from '../../api/types'
 import { Avatar } from '../../shared/components/Avatar'
+import { ProjectChip } from '../../shared/components/ProjectChip'
 import { Button } from '../../shared/components/Button'
 import { ComingSoon } from '../../shared/components/ComingSoon'
 import { chipBase } from '../../shared/components/DueDateChips'
@@ -12,7 +13,6 @@ import { MoveToast } from '../../shared/components/MoveToast'
 import type { OverflowMenuItem } from '../../shared/components/OverflowMenu'
 import { OverflowMenu } from '../../shared/components/OverflowMenu'
 import { useAuthSession } from '../../shared/hooks/useAuthSession'
-import { useBoardQuery } from '../../shared/hooks/useBoardQuery'
 import { useComingSoon } from '../../shared/hooks/useComingSoon'
 import { useFinishReviewMutation } from '../../shared/hooks/useFinishReviewMutation'
 import { useMoveTaskMutation } from '../../shared/hooks/useMoveTaskMutation'
@@ -25,6 +25,7 @@ import { moveButtonLabel } from '../../shared/lib/moveButtonLabel'
 import { userLabel } from '../../shared/lib/userLabel'
 
 import { useMyReviewsQuery } from './hooks/useMyReviewsQuery'
+import { useMyTasksQuery } from './hooks/useMyTasksQuery'
 
 /** "Good morning"/"afternoon"/"evening" by the viewer's local clock — decorative copy only, not a server fact. */
 function greetingWord(): string {
@@ -165,6 +166,7 @@ function TaskRow({ task, disabledReason, assigneeLine, statusChip, takeReviewAct
        * the title column's width intact instead.
        */}
       <div className="col-span-2 row-start-2 flex max-w-full shrink-0 flex-wrap items-center justify-end gap-[var(--space-2)] justify-self-end sm:col-span-1 sm:col-start-3 sm:row-start-1 sm:max-w-[230px]">
+        {task.projectName != null && <ProjectChip projectId={task.projectId} name={task.projectName} />}
         {statusChip !== undefined && (
           <span
             title={statusChip.text}
@@ -221,7 +223,9 @@ function TaskRow({ task, disabledReason, assigneeLine, statusChip, takeReviewAct
  */
 export function MyTasksPage() {
   const { userId } = useAuthSession()
-  const boardQuery = useBoardQuery()
+  const inProgressQuery = useMyTasksQuery('InProgress', userId)
+  const todoQuery = useMyTasksQuery('Todo', userId)
+  const reviewQuery = useMyTasksQuery('Review', userId)
   const usersQuery = useUsersQuery()
   const [toastMessage, setToastMessage] = useState<string | null>(null)
   const comingSoon = useComingSoon('Showing finished-this-week counts is coming soon.')
@@ -247,7 +251,9 @@ export function MyTasksPage() {
 
   const me = usersQuery.data?.find((user) => user.id === userId) ?? null
 
-  if (boardQuery.isPending) {
+  const failedQuery = [inProgressQuery, todoQuery, reviewQuery].find((query) => query.isError)
+
+  if (inProgressQuery.isPending || todoQuery.isPending || reviewQuery.isPending) {
     return (
       <p className="text-[length:var(--font-size-sm)] text-text-muted" role="status">
         Loading your tasks…
@@ -255,35 +261,34 @@ export function MyTasksPage() {
     )
   }
 
-  if (boardQuery.isError) {
+  if (failedQuery !== undefined) {
     return (
       <div
         className="flex flex-col items-start gap-[var(--space-3)] rounded-md border border-danger-border bg-danger-surface p-[var(--space-4)] text-danger"
         role="alert"
       >
-        <p>{describeError(boardQuery.error)}</p>
-        <Button type="button" onClick={() => boardQuery.refetch()}>
+        <p>{describeError(failedQuery.error)}</p>
+        <Button
+          type="button"
+          onClick={() => {
+            void inProgressQuery.refetch()
+            void todoQuery.refetch()
+            void reviewQuery.refetch()
+          }}
+        >
           Try again
         </Button>
       </div>
     )
   }
 
-  const column = (status: TaskStatus) => boardQuery.data.columns.find((c) => c.status === status)
-  const columnItems = (status: TaskStatus) => column(status)?.items ?? []
-  const columnHasMore = (status: TaskStatus) => {
-    const pagination = column(status)?.pagination
-    return pagination !== null && pagination !== undefined && columnItems(status).length < pagination.totalItems
-  }
-  const mine = (items: TaskSummary[]) => items.filter((item) => item.assignee?.id === userId)
-
-  const inProgress = mine(columnItems('InProgress'))
-  const upNext = mine(columnItems('Todo'))
+  const inProgress = inProgressQuery.data?.result ?? []
+  const upNext = todoQuery.data?.result ?? []
   // f11 SPEC §12.3: "Your work in review" is still read off the board cache
   // (the viewer's own Review tasks) — only "Ready for you to review" moved
   // to the server-paged review queue (`useReviewQueueListQuery`) and "Your
   // reviews" is a new, separate read (`useMyReviewsQuery`).
-  const reviewYourWork = columnItems('Review').filter((item) => item.assignee?.id === userId)
+  const reviewYourWork = reviewQuery.data?.result ?? []
   const reviewForYouItems = reviewQueueListQuery.data?.result ?? []
   const reviewForYouTotal = reviewQueueListQuery.data?.pagination?.totalItems ?? reviewForYouItems.length
   const reviewForYouTruncated = reviewForYouTotal > reviewForYouItems.length
@@ -292,7 +297,8 @@ export function MyTasksPage() {
   // active task team-wide — this page never auto-fetches more of it (SPEC.md
   // §10 point 9), so say so rather than silently showing a possibly-partial
   // list as if it were complete.
-  const todoMayBeIncomplete = columnHasMore('Todo')
+  const todoTotal = todoQuery.data?.pagination?.totalItems ?? upNext.length
+  const todoMayBeIncomplete = todoTotal > upNext.length
 
   function handleMove(taskId: number, toStatus: TaskStatus, version: string, taskTitle: string) {
     moveMutation.mutate({ taskId, toStatus, version, taskTitle })
@@ -353,11 +359,7 @@ export function MyTasksPage() {
         </h2>
         {todoMayBeIncomplete && (
           <p className="m-0 text-[length:var(--font-size-xs)] text-text-muted">
-            This list may not be complete —{' '}
-            <Link to="/board" className="text-accent-ink underline">
-              see the full Todo column on the Board
-            </Link>
-            .
+            Showing the first {upNext.length} of {todoTotal}.
           </p>
         )}
         {upNext.length === 0 ? (
@@ -417,11 +419,7 @@ export function MyTasksPage() {
               ))}
               {reviewForYouTruncated && (
                 <p className="m-0 text-[length:var(--font-size-xs)] text-text-muted">
-                  Showing the first {reviewForYouItems.length} of {reviewForYouTotal} —{' '}
-                  <Link to="/board" className="text-accent-ink underline">
-                    see all on Board
-                  </Link>
-                  .
+                  Showing the first {reviewForYouItems.length} of {reviewForYouTotal}. Open a project&rsquo;s board to see the rest.
                 </p>
               )}
             </>

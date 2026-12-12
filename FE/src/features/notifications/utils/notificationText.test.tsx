@@ -8,6 +8,8 @@ function notification(overrides: Partial<TaskNotification> = {}): TaskNotificati
   return {
     id: 1,
     taskId: 10,
+    projectId: 1,
+    projectName: 'Website Redesign',
     event: 'ReturnedForRework',
     isRead: false,
     readAt: null,

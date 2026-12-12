@@ -26,6 +26,25 @@ interface ScopeState {
 }
 
 const scopes = new Map<string, ScopeState>()
+const joinRefusedListeners = new Set<(scope: string) => void>()
+
+/**
+ * Called when the server refuses a `Join` for a scope (f12 R16: after the
+ * caller is removed from a project the hub aborts their connection and then
+ * refuses `board:{projectId}` / `task:{id}` with `Presence.Join.NotFound`).
+ * The app uses it to re-check the project it is showing. Presence itself just
+ * stays `'unknown'`.
+ */
+export function subscribeJoinRefused(listener: (scope: string) => void): () => void {
+  joinRefusedListeners.add(listener)
+  return () => joinRefusedListeners.delete(listener)
+}
+
+function notifyJoinRefused(scope: string): void {
+  for (const listener of joinRefusedListeners) {
+    listener(scope)
+  }
+}
 const listeners = new Map<string, Set<() => void>>()
 let connection: HubConnection | null = null
 
@@ -64,6 +83,7 @@ async function rejoinEveryScope(): Promise<void> {
       // A rejoin failure (e.g. the connection just dropped again) leaves
       // this scope `'unknown'` — never a guessed viewer list.
       setScopeViewers(scope, 'unknown')
+      notifyJoinRefused(scope)
     }
   }
 }
@@ -151,7 +171,10 @@ export function joinScope(scope: string, onChange: () => void): () => void {
       void hub
         .invoke<Viewer[]>('Join', scope)
         .then((viewers) => setScopeViewers(scope, viewers))
-        .catch(() => setScopeViewers(scope, 'unknown'))
+        .catch(() => {
+          setScopeViewers(scope, 'unknown')
+          notifyJoinRefused(scope)
+        })
     }
   } else {
     scopes.set(scope, { ...existingState, refCount: existingState.refCount + 1 })

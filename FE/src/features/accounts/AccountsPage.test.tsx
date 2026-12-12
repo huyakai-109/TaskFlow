@@ -42,6 +42,7 @@ function account(overrides: Partial<UserAdmin> & Pick<UserAdmin, 'id' | 'userNam
     isLockedOut: false,
     lockoutEnd: null,
     accessFailedCount: 0,
+    soleManagerOfProjectCount: 0,
     createdAt: '2026-01-01T00:00:00Z',
     avatarUrl: null,
     ...overrides,

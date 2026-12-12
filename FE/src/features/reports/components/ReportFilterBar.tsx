@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 
 import type { ReportGranularity, UserListItem } from '../../../api/types'
 import { useDialogA11y } from '../../../shared/hooks/useDialogA11y'
+import { useProjectPath } from '../../../shared/hooks/useProjectPath'
 import { userLabel } from '../../../shared/lib/userLabel'
 
 import { detectFySelection, fiscalMonthsInOrder, fiscalYearOf, fiscalYearRange, listFiscalYears } from '../utils/fiscalYear'
@@ -143,6 +144,7 @@ export function ReportFilterBar({
   onGranularityChange,
 }: ReportFilterBarProps) {
   const navigate = useNavigate()
+  const projectPath = useProjectPath()
   const [popoverOpen, setPopoverOpen] = useState(false)
 
   const selection = detectFySelection(range)
@@ -189,7 +191,7 @@ export function ReportFilterBar({
       return
     }
 
-    navigate(nextId === ownUserId ? '/reports/me' : `/reports/members/${nextId}`)
+    navigate(projectPath(nextId === ownUserId ? '/reports/me' : `/reports/members/${nextId}`))
   }
 
   return (
@@ -218,7 +220,7 @@ export function ReportFilterBar({
                 value={isTeamScope ? 'team' : String(selectedUserId ?? ownUserId)}
                 onChange={(event) => {
                   const value = event.target.value
-                  navigate(value === 'team' ? '/reports/team' : value === String(ownUserId) ? '/reports/me' : `/reports/members/${value}`)
+                  navigate(projectPath(value === 'team' ? '/reports/team' : value === String(ownUserId) ? '/reports/me' : `/reports/members/${value}`))
                 }}
               >
                 <option value="team">Team</option>

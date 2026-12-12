@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 
 import type { TaskSummary } from '../../../api/types'
+import { useProjectPath } from '../../../shared/hooks/useProjectPath'
 
 interface BoardSearchProps {
   tasks: TaskSummary[]
@@ -26,6 +27,7 @@ function matches(task: TaskSummary, query: string): boolean {
  * data it searches (`useBoardQuery`) is already loaded there.
  */
 export function BoardSearch({ tasks, mayBeIncomplete }: BoardSearchProps) {
+  const projectPath = useProjectPath()
   const navigate = useNavigate()
   const inputRef = useRef<HTMLInputElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
@@ -128,7 +130,7 @@ export function BoardSearch({ tasks, mayBeIncomplete }: BoardSearchProps) {
           {mayBeIncomplete && (
             <li className="border-t border-border px-[var(--space-3)] py-[var(--space-2)] text-[length:var(--font-size-xs)] text-text-muted">
               May not be complete —{' '}
-              <Link to="/board" className="text-accent-ink underline" onClick={() => setOpen(false)}>
+              <Link to={projectPath('/board')} className="text-accent-ink underline" onClick={() => setOpen(false)}>
                 see the full Board
               </Link>
               .

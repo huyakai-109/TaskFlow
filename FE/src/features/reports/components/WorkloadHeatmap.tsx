@@ -1,6 +1,7 @@
 import { useNavigate } from 'react-router-dom'
 
 import type { ReportTeam } from '../../../api/types'
+import { useProjectPath } from '../../../shared/hooks/useProjectPath'
 import { userLabel } from '../../../shared/lib/userLabel'
 
 import { summarizeHeatmap } from '../utils/chartSummary'
@@ -35,6 +36,7 @@ const weekFormatter = new Intl.DateTimeFormat('en', { day: 'numeric', month: 'sh
  */
 export function WorkloadHeatmap({ heatmap, members }: WorkloadHeatmapProps) {
   const navigate = useNavigate()
+  const projectPath = useProjectPath()
   const summary = summarizeHeatmap(members.length, heatmap.weeks.length)
   const maxValue = Math.max(0, ...heatmap.rows.flatMap((row) => row.ticketsWorked.filter((v): v is number => v !== null)))
 
@@ -77,7 +79,7 @@ export function WorkloadHeatmap({ heatmap, members }: WorkloadHeatmapProps) {
                     <button
                       type="button"
                       className="cursor-pointer border-0 bg-transparent p-0 text-accent-ink underline"
-                      onClick={() => navigate(`/reports/members/${row.userId}`)}
+                      onClick={() => navigate(projectPath(`/reports/members/${row.userId}`))}
                     >
                       {name}
                     </button>

@@ -2,6 +2,7 @@ import { useMutation } from '@tanstack/react-query'
 
 import { exportReport } from '../../../api/reports'
 import type { ExportReportParams } from '../../../api/reports'
+import { useRequiredProjectId } from '../../../shared/hooks/useCurrentProject'
 
 /**
  * `GET /reports/export` (§11.8) — saved through an object URL with the
@@ -10,8 +11,10 @@ import type { ExportReportParams } from '../../../api/reports'
  * same `errorMessages.ts` copy as every other call.
  */
 export function useReportExport() {
+  const projectId = useRequiredProjectId()
+
   return useMutation({
-    mutationFn: (params: ExportReportParams) => exportReport(params),
+    mutationFn: (params: Omit<ExportReportParams, 'projectId'>) => exportReport({ ...params, projectId }),
     onSuccess: ({ blob, filename }) => {
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')

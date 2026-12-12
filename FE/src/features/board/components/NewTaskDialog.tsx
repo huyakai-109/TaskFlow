@@ -11,7 +11,7 @@ import { Button } from '../../../shared/components/Button'
 import { PriorityIcon } from '../../../shared/components/PriorityIcon'
 import { useAuthSession } from '../../../shared/hooks/useAuthSession'
 import { useDialogA11y } from '../../../shared/hooks/useDialogA11y'
-import { useHasPermission } from '../../../shared/hooks/useHasPermission'
+import { useProjectPermission } from '../../../shared/hooks/useCurrentProject'
 import { fieldErrorMap } from '../../../shared/lib/fieldErrors'
 import { useCreateTaskMutation } from '../hooks/useCreateTaskMutation'
 
@@ -48,8 +48,8 @@ export function NewTaskDialog({ onClose, onCreated }: NewTaskDialogProps) {
   const titleRef = useRef<HTMLInputElement>(null)
   const formRef = useRef<HTMLFormElement>(null)
   const mutation = useCreateTaskMutation()
-  const canPlan = useHasPermission('PlanTasks')
-  const canAssignOthers = useHasPermission('AssignAnyone')
+  const canPlan = useProjectPermission('PlanTasks')
+  const canAssignOthers = useProjectPermission('AssignAnyone')
   const { userId } = useAuthSession()
 
   useDialogA11y(titleRef, onClose, mutation.isPending)

@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { UserListItem } from '../../../api/types'
 
+import { TestProject } from '../../../test/TestProject'
+
 import { ReportFilterBar } from './ReportFilterBar'
 
 afterEach(() => cleanup())
@@ -37,7 +39,9 @@ function renderBar(overrides: Partial<React.ComponentProps<typeof ReportFilterBa
 
   return render(
     <MemoryRouter>
-      <ReportFilterBar {...props} />
+      <TestProject>
+        <ReportFilterBar {...props} />
+      </TestProject>
     </MemoryRouter>,
   )
 }

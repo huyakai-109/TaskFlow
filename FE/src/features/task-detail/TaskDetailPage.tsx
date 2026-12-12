@@ -268,7 +268,7 @@ export function TaskDetailPage() {
     return (
       <div className={errorBoxClass} role="alert">
         <p>{describeError(taskQuery.error)}</p>
-        <Link to="/board">Back to board</Link>
+        <Link to="/projects">Back to projects</Link>
       </div>
     )
   }
