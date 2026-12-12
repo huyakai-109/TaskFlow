@@ -14,6 +14,7 @@ import { userLabel } from '../shared/lib/userLabel'
 import { AvatarMenu } from './AvatarMenu'
 import { pageSegments } from './pageSegments'
 import { ProjectSwitcher } from './ProjectSwitcher'
+import { TopbarSearch } from './TopbarSearch'
 import { TopbarTaskTools } from './TopbarTaskTools'
 
 function MenuIcon() {
@@ -61,7 +62,7 @@ interface TopbarProps {
  *   switcher; the project name appears nowhere else on screen.
  * - far left: the sidebar toggle (desktop: collapse to the icon rail and back;
  *   390px: the menu button that opens the drawer).
- * - right: Search (Ctrl/Cmd+K) and New task (`C`) whenever there is a project to act
+ * - right: Search (Ctrl/Cmd+K, tasks of the current project, pages and projects; hidden at 440px and below) for every non-Admin, and New task (`C`) whenever there is a project to act
  *   on (the URL's, or the sticky last-used one), the bell, and the avatar
  *   menu (Profile, Theme, Log out); the theme lives only in that menu. There is no My tasks link here; it is
  *   in the sidebar, under the project block (shell mock v6).
@@ -155,6 +156,11 @@ export function Topbar({ onOpenMobileMenu, mobileMenuButtonRef, collapsed, onTog
       </nav>
 
       <div className="ml-auto flex shrink-0 items-center gap-[var(--space-3)] max-[600px]:gap-[var(--space-1)]">
+        {!isAdmin && (
+          <div className="max-[440px]:hidden">
+            <TopbarSearch />
+          </div>
+        )}
         {!isAdmin && current !== null && <TopbarTaskTools />}
         {!isAdmin && <NotificationBell />}
         <AvatarMenu />

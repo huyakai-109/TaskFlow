@@ -144,6 +144,17 @@ export interface AllowedTransition {
   requiresTakeover: boolean
 }
 
+/** `TaskSearchItemRes` — `GET projects/{id}/tasks/search` (f12 §3, Task search (topbar)): a slim row, no project name, no paging. */
+export interface TaskSearchItem {
+  id: number
+  title: string
+  status: TaskStatus
+  priority: TaskPriority
+  assignee: Assignee | null
+  dueDate: string | null
+  isOverdue: boolean
+}
+
 /** `TaskSummaryRes` — board card, per `docs/features/f01-workflow.md` T5. */
 export interface TaskSummary {
   id: number

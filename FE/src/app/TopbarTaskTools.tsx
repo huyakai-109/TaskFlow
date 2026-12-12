@@ -1,28 +1,23 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
-import { BOARD_COLUMNS } from '../api/types'
 import { NewTaskDialog } from '../features/board/components/NewTaskDialog'
-import { BoardSearch } from '../features/board/components/BoardSearch'
 import { Button } from '../shared/components/Button'
 import { PlusIcon } from '../shared/components/LineIcons'
-import { useBoardQuery } from '../shared/hooks/useBoardQuery'
 import { useCurrentProject } from '../shared/hooks/useCurrentProject'
 import { ProjectContext } from '../shared/lib/projectContext'
 import { isTypingTarget } from '../shared/lib/isTypingTarget'
 
 /**
- * The topbar's task-side tools: search (focused with Ctrl/Cmd+K), New task (a plus icon and the label, icon only at 390px) and its `C` shortcut. Neither shortcut is drawn as a badge.
- * Its own component (f12) so the board query behind search, the shortcut and
+ * The topbar's New task button and its `C` shortcut (a plus icon and the label,
+ * icon only at 390px; no key badge). Its own component (f12) so the shortcut and
  * the New task dialog are mounted only when there is a project to act on (the
  * one in the URL, or the sticky last-used one on Home and Profile, shell mock
- * v5); the Admin's topbar never renders this, so none of it can fire a task
- * request.
+ * v5); the Admin's topbar never renders this. The search is `TopbarSearch`.
  */
 export function TopbarTaskTools() {
   const navigate = useNavigate()
   const [createOpen, setCreateOpen] = useState(false)
-  const boardQuery = useBoardQuery()
   const current = useCurrentProject()
 
   // `C` new task, scoped here (not to the Board page) so it works from any
@@ -47,17 +42,8 @@ export function TopbarTaskTools() {
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [createOpen])
 
-  const tasks = BOARD_COLUMNS.flatMap((status) => boardQuery.data?.columns.find((c) => c.status === status)?.items ?? [])
-  const mayBeIncomplete = BOARD_COLUMNS.some((status) => {
-    const column = boardQuery.data?.columns.find((c) => c.status === status)
-    return column?.pagination !== null && column !== undefined && column.items.length < (column.pagination?.totalItems ?? 0)
-  })
-
   return (
     <>
-      <div className="max-[440px]:hidden">
-        <BoardSearch tasks={tasks} mayBeIncomplete={mayBeIncomplete} />
-      </div>
       <Button
         type="button"
         variant="primary"

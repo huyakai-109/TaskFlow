@@ -7,6 +7,7 @@ import type {
   TaskDetail,
   TaskHistoryEntry,
   TaskPriority,
+  TaskSearchItem,
   TaskStatus,
   TaskSummary,
 } from './types'
@@ -107,6 +108,13 @@ function tasksCollectionPath(projectId: number | undefined): string {
  * read. Same shape as `getTaskPage`, filtered to `isOverdue=true` instead of
  * a `status`; server order is priority then earliest due date, unchanged.
  */
+/** `GET projects/{id}/tasks/search`: one project's tasks by title or `#id`, best matches first. The topbar asks for 5. */
+export async function searchProjectTasks(projectId: number, q: string, limit: number, signal?: AbortSignal): Promise<TaskSearchItem[]> {
+  const params = new URLSearchParams({ q, limit: String(limit) })
+  const envelope = await request<ResultRes<TaskSearchItem[]>>(`/projects/${projectId}/tasks/search?${params.toString()}`, { signal })
+  return envelope.result ?? []
+}
+
 export async function getOverdueTasks(
   projectId: number,
   start: number,

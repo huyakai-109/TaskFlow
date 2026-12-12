@@ -372,7 +372,7 @@ describe.each([
     await waitFor(() => expect(document.title).toBe('Board - Website Redesign - TaskFlow'))
   })
 
-  it('Home level with no remembered project: only My tasks and All projects in the sidebar, no project crumb, and no search or New task', async () => {
+  it('Home level with no remembered project: only My tasks and All projects in the sidebar, no project crumb, no New task; the search is there without a Tasks group', async () => {
     renderApp('/my-tasks', token)
 
     expect(await screen.findByText('my tasks page')).not.toBeNull()
@@ -381,6 +381,10 @@ describe.each([
     expect(within(sidebar).queryByRole('navigation', { name: 'Project' })).toBeNull()
     expect(screen.queryByRole('button', { name: /^Project:/ })).toBeNull()
     expect(screen.queryByRole('button', { name: /new task/i })).toBeNull()
+    const search = screen.getByPlaceholderText('Search or jump to…')
+    fireEvent.change(search, { target: { value: 'my' } })
+    expect(screen.queryByRole('group', { name: /^Tasks in/ })).toBeNull()
+    expect(within(screen.getByRole('group', { name: 'Pages' })).getByRole('option').textContent).toBe('My tasks')
     expect(screen.getByRole('navigation', { name: 'Breadcrumb' }).textContent).toBe('/My tasks')
     expect(api.getProject).not.toHaveBeenCalled()
     await waitFor(() => expect(document.title).toBe('My tasks - TaskFlow'))
