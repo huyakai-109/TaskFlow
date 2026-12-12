@@ -120,6 +120,15 @@ namespace TaskFlow.Tests.Http
             "PUT api/v{version:apiVersion}/notifications/read-all",
             "GET api/v{version:apiVersion}/users",
             "GET api/v{version:apiVersion}/users/workload",
+            // f12 PR2 Gate D2 (POST projects keeps its CreateProjects policy).
+            "GET api/v{version:apiVersion}/projects",
+            "GET api/v{version:apiVersion}/projects/{projectId:long}",
+            "PUT api/v{version:apiVersion}/projects/{projectId:long}",
+            "GET api/v{version:apiVersion}/projects/{projectId:long}/members",
+            "GET api/v{version:apiVersion}/projects/{projectId:long}/member-candidates",
+            "POST api/v{version:apiVersion}/projects/{projectId:long}/members",
+            "PUT api/v{version:apiVersion}/projects/{projectId:long}/members/{userId:long}/role",
+            "DELETE api/v{version:apiVersion}/projects/{projectId:long}/members/{userId:long}",
         ];
 
         private const string AnyVersion = "00000000-0000-0000-0000-000000000001";
@@ -183,6 +192,7 @@ namespace TaskFlow.Tests.Http
         [InlineData("GET", "api/v1/tasks", null)]
         [InlineData("GET", "api/v1/notifications", null)]
         [InlineData("PUT", "api/v1/notifications/read-all", "{}")]
+        [InlineData("GET", "api/v1/projects", null)]
         public async Task Admin_GetsEmptySuccess_OnProjectWorkLists(string method, string url, string? json)
         {
             var admin = await CreateUserAndLoginAsync("Admin");

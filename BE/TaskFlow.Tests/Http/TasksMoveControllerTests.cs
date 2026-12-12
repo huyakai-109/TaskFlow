@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using MySqlConnector;
 using Microsoft.Extensions.Logging.Abstractions;
 using TaskFlow.Api.Models.Responses.Auth;
 using TaskFlow.Api.Models.Responses.Base;
@@ -609,11 +610,25 @@ namespace TaskFlow.Tests.Http
             var doomed = await CreateAuthenticatedClientAsync("Member");
             var task = await CreateTaskAsync(creator.Client);
 
-            // f12 PR2: the membership must survive so the request reaches the
-            // write (TestUsers explains why).
-            await TestUsers.HardDeleteKeepingMembershipAsync(_dbFixture, doomed.UserId);
+            // f12 PR2 (Gate D1 decision): ProjectMembers.UserId (ON DELETE
+            // RESTRICT) blocks the hard delete, and removing the membership
+            // first would turn the request into a not-found before it writes.
+            // So the user row alone is deleted with foreign-key checks off on
+            // ONE explicit connection opened here (mydb_test only - the
+            // fixture refuses any other database). The same connection turns
+            // the checks back on and removes the dangling membership row in
+            // the finally block below. Never copy this into production code
+            // or a shared fixture.
+            Assert.EndsWith("_test", new MySqlConnectionStringBuilder(_dbFixture.ConnectionString).Database, StringComparison.OrdinalIgnoreCase);
+            await using var fkOffConnection = new MySqlConnection(_dbFixture.ConnectionString);
+            await fkOffConnection.OpenAsync();
+            await ExecuteAsync(fkOffConnection, "DELETE FROM `UserRoles` WHERE `UserId` = @id", doomed.UserId);
+            await ExecuteAsync(fkOffConnection, "DELETE FROM `UserTokens` WHERE `UserId` = @id", doomed.UserId);
             try
             {
+                await ExecuteAsync(fkOffConnection, "SET FOREIGN_KEY_CHECKS = 0");
+                await ExecuteAsync(fkOffConnection, "DELETE FROM `Users` WHERE `Id` = @id", doomed.UserId);
+
                 var response = await doomed.Client.PutAsJsonAsync($"api/v1/tasks/{task.Id}/status", new { status = "Todo", version = task.Version });
                 var body = await response.Content.ReadFromJsonAsync<ResultRes<TaskDetailRes>>(JsonOptions);
 
@@ -622,7 +637,20 @@ namespace TaskFlow.Tests.Http
             }
             finally
             {
-                await TestUsers.RemoveDanglingMembershipsAsync(_dbFixture, doomed.UserId);
+                try
+                {
+                    await ExecuteAsync(fkOffConnection, "DELETE FROM `ProjectMembers` WHERE `UserId` = @id", doomed.UserId);
+                }
+                finally
+                {
+                    await ExecuteAsync(fkOffConnection, "SET FOREIGN_KEY_CHECKS = 1");
+                }
+            }
+
+            // No orphan membership row is left behind (any user, not only doomed).
+            await using (var orphanCheck = new MySqlCommand("SELECT COUNT(*) FROM `ProjectMembers` pm LEFT JOIN `Users` u ON u.`Id` = pm.`UserId` WHERE u.`Id` IS NULL", fkOffConnection))
+            {
+                Assert.Equal(0L, Convert.ToInt64(await orphanCheck.ExecuteScalarAsync()));
             }
         }
 
@@ -1280,6 +1308,19 @@ namespace TaskFlow.Tests.Http
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", loginBody!.Result!.Token);
 
             return (client, newUserId);
+        }
+
+        // Only for the real-database-failure test above: runs one statement on
+        // the explicit connection that test opened (parameterised).
+        private static async Task ExecuteAsync(MySqlConnection connection, string sql, long? id = null)
+        {
+            await using var command = new MySqlCommand(sql, connection);
+            if (id.HasValue)
+            {
+                command.Parameters.AddWithValue("@id", id.Value);
+            }
+
+            await command.ExecuteNonQueryAsync();
         }
     }
 }

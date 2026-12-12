@@ -41,7 +41,7 @@ namespace TaskFlow.BusinessLogic.Services
 
         Task<(string ErrorCode, BoardResDto? Board)> GetBoard(long projectId, long actorUserId, TaskSortOrder sort = TaskSortOrder.Priority);
 
-        Task<Pagination<TaskSummaryResDto>> GetList(TaskWorkflowStatus? status, bool? isOverdue, long? assigneeId, bool? reviewQueue, long? reviewerId, int start, int length, long actorUserId, TaskSortOrder sort = TaskSortOrder.Priority);
+        Task<Pagination<TaskSummaryResDto>> GetList(TaskWorkflowStatus? status, bool? isOverdue, long? assigneeId, bool? reviewQueue, long? reviewerId, long? projectId, int start, int length, long actorUserId, TaskSortOrder sort = TaskSortOrder.Priority);
 
         // ADR 0009 / f11 R1: validation order NotFound -> Conflict ->
         // NotInReview -> AlreadyTaken -> ActorIsAssignee.
@@ -80,6 +80,10 @@ namespace TaskFlow.BusinessLogic.Services
         // f03-sorting.md D4 / Technical contract: Done is windowed to the 20
         // most recently completed tasks, never the full column.
         private const int DoneColumnPageSize = 20;
+
+        // f12 R19 / §4.5: Create re-runs its block when the assignee's
+        // concurrency stamp moved under it (see Create).
+        private const int MaxCreateAttempts = 3;
 
         private readonly string _timeZone = configuration.GetSection(ConfigKeys.Workflow.TimeZone).Get<string>()!;
         private readonly int _maxInProgressPerAssignee = configuration.GetSection(ConfigKeys.Workflow.MaxInProgressPerAssignee).Get<int>();
@@ -144,65 +148,102 @@ namespace TaskFlow.BusinessLogic.Services
             // case f01-workflow.md T2 describes for move/reopen/assign - those
             // mutate a task that already has a real id. Everything this
             // operation reads and writes happens inside the retried block.
+            //
+            // f12 R19 / §4.5 (Gate D2): the assignee row is loaded (tracked)
+            // BEFORE the membership read and its ConcurrencyStamp is bumped in
+            // this commit. A member removal bumps the same stamp in its own
+            // commit, so a removal that commits between the membership read and
+            // this write makes the write fail; the block then runs again and
+            // the re-read membership refuses the assignee. Without a retrying
+            // execution strategy configured, the re-run is the loop below.
             var strategy = unitOfWork.DbContext.Database.CreateExecutionStrategy();
-            var task = await strategy.ExecuteAsync(requestDto, async (_, state, _) =>
+            TaskItem? task;
+            for (var attempt = 1; ; attempt++)
             {
-                unitOfWork.DbContext.ChangeTracker.Clear();
-
-                // f12 R19: the assignee must be a member of this project. Read
-                // inside the retried block, before anything is written; a
-                // non-member gets the existing AssigneeNotFound (not an oracle).
-                if (state.AssigneeId.HasValue && !await IsProjectMember(projectId, state.AssigneeId.Value))
+                try
                 {
-                    return (TaskItem?)null;
-                }
-
-                var newTask = new TaskItem
-                {
-                    ProjectId = projectId,
-                    Title = state.Title,
-                    Description = state.Description,
-                    Status = TaskWorkflowStatus.Backlog,
-                    Priority = state.Priority ?? TaskPriority.Normal,
-                    AssigneeId = state.AssigneeId,
-                    DueDate = state.DueDate,
-                    CompletedAt = null,
-                    IsOverdue = TaskOverdueRule.IsOverdue(state.DueDate, TaskWorkflowStatus.Backlog, today),
-                    Version = Guid.NewGuid(),
-                };
-
-                await using var transaction = await unitOfWork.DbContext.Database.BeginTransactionAsync();
-
-                await unitOfWork.GetRepository<TaskItem>().Add(newTask);
-                await unitOfWork.SaveChanges();
-
-                var history = new TaskHistory
-                {
-                    TaskId = newTask.Id,
-                    Event = TaskHistoryEvent.Created,
-                    ActorUserId = actorUserId,
-                };
-                await unitOfWork.GetRepository<TaskHistory>().Add(history);
-
-                // ADR 0009 / f11 R14: Assigned, same commit as the history row.
-                if (state.AssigneeId.HasValue && await ShouldNotify(state.AssigneeId.Value, actorUserId))
-                {
-                    var notification = new TaskNotification
+                    task = await strategy.ExecuteAsync(requestDto, async (_, state, _) =>
                     {
-                        RecipientUserId = state.AssigneeId.Value,
-                        TaskId = newTask.Id,
-                        Event = TaskNotificationEvent.Assigned,
-                        ActorUserId = actorUserId,
-                    };
-                    await unitOfWork.GetRepository<TaskNotification>().Add(notification);
+                        unitOfWork.DbContext.ChangeTracker.Clear();
+
+                        User? assigneeRow = null;
+                        if (state.AssigneeId.HasValue)
+                        {
+                            assigneeRow = await unitOfWork.GetRepository<User>().FindById(state.AssigneeId.Value);
+
+                            // f12 R19: the assignee must be a member of this project.
+                            // Read inside the retried block, before anything is
+                            // written; a non-member gets the existing AssigneeNotFound
+                            // (not an oracle).
+                            if (assigneeRow == null || assigneeRow.DeactivatedAt.HasValue || !await IsProjectMember(projectId, assigneeRow.Id))
+                            {
+                                return (TaskItem?)null;
+                            }
+
+                            assigneeRow.ConcurrencyStamp = Guid.NewGuid().ToString();
+                        }
+
+                        var newTask = new TaskItem
+                        {
+                            ProjectId = projectId,
+                            Title = state.Title,
+                            Description = state.Description,
+                            Status = TaskWorkflowStatus.Backlog,
+                            Priority = state.Priority ?? TaskPriority.Normal,
+                            AssigneeId = state.AssigneeId,
+                            DueDate = state.DueDate,
+                            CompletedAt = null,
+                            IsOverdue = TaskOverdueRule.IsOverdue(state.DueDate, TaskWorkflowStatus.Backlog, today),
+                            Version = Guid.NewGuid(),
+                        };
+
+                        await using var transaction = await unitOfWork.DbContext.Database.BeginTransactionAsync();
+
+                        await unitOfWork.GetRepository<TaskItem>().Add(newTask);
+                        await unitOfWork.SaveChanges();
+
+                        var history = new TaskHistory
+                        {
+                            TaskId = newTask.Id,
+                            Event = TaskHistoryEvent.Created,
+                            ActorUserId = actorUserId,
+                        };
+                        await unitOfWork.GetRepository<TaskHistory>().Add(history);
+
+                        // ADR 0009 / f11 R14: Assigned, same commit as the history row.
+                        if (state.AssigneeId.HasValue && await ShouldNotify(state.AssigneeId.Value, actorUserId, assigneeRow))
+                        {
+                            var notification = new TaskNotification
+                            {
+                                RecipientUserId = state.AssigneeId.Value,
+                                TaskId = newTask.Id,
+                                Event = TaskNotificationEvent.Assigned,
+                                ActorUserId = actorUserId,
+                            };
+                            await unitOfWork.GetRepository<TaskNotification>().Add(notification);
+                        }
+
+                        await unitOfWork.SaveChanges();
+
+                        await transaction.CommitAsync();
+
+                        return newTask;
+                    }, verifySucceeded: null, cancellationToken: default);
+                    break;
                 }
-
-                await unitOfWork.SaveChanges();
-
-                await transaction.CommitAsync();
-
-                return newTask;
-            }, verifySucceeded: null, cancellationToken: default);
+                catch (Exception ex) when (ex is DbUpdateConcurrencyException || IsDeadlock(ex))
+                {
+                    // The assignee's stamp changed under us (a removal, or a
+                    // concurrent capacity write for the same person): run the
+                    // block again on fresh data. Losing every attempt is a
+                    // normal concurrency outcome, not a server error.
+                    if (attempt >= MaxCreateAttempts)
+                    {
+                        logger.LogWarning(ex, "Create task in project {ProjectId} lost {Attempts} concurrency attempts; treated as Task.Create.Conflict", projectId, attempt);
+                        return (TaskControllerMS.Create.Conflict, null);
+                    }
+                }
+            }
 
             if (task == null)
             {
@@ -949,7 +990,16 @@ namespace TaskFlow.BusinessLogic.Services
                     var message = string.Format(TaskControllerMS.Templates.CapacityReached, PersonNameHelper.Label(targetAssignee.DisplayName, targetAssignee.UserName), _maxInProgressPerAssignee);
                     return (TaskControllerMS.Assign.CapacityReached, null, message);
                 }
+            }
 
+            // F02 D7/T1 bumps the new holder's token when the task occupies a
+            // slot. f12 R19 / §4.5 (Gate D2) bumps it for every new holder,
+            // whatever the status: targetAssignee was loaded before the
+            // membership read above, and a member removal bumps the same
+            // stamp, so a removal committing in between makes this save fail
+            // with Task.Assign.Conflict - the retry then gets AssigneeNotFound.
+            if (targetAssignee != null && !isNoOpReassignment)
+            {
                 targetAssignee.ConcurrencyStamp = Guid.NewGuid().ToString();
             }
 
@@ -1051,6 +1101,25 @@ namespace TaskFlow.BusinessLogic.Services
             if (task.AssigneeId.HasValue && task.AssigneeId.Value == actorUserId)
             {
                 return (TaskControllerMS.TakeReview.ActorIsAssignee, null);
+            }
+
+            // f12 R19 / §4.5 (Gate D2): the reviewer must stay a member until
+            // this commit. The actor's row is loaded (tracked) before the
+            // membership is read again here, and its ConcurrencyStamp is
+            // bumped in this commit; a member removal bumps the same stamp, so
+            // a removal committing between this read and the write makes the
+            // save fail with Task.TakeReview.Conflict - a non-member never
+            // ends up as reviewer. (The row is null only if the account was
+            // hard-deleted; the history FK then fails the write anyway.)
+            var actorRow = await unitOfWork.GetRepository<User>().FindById(actorUserId);
+            if (!await IsProjectMember(access.ProjectId, actorUserId))
+            {
+                return (TaskControllerMS.TakeReview.NotFound, null);
+            }
+
+            if (actorRow != null)
+            {
+                actorRow.ConcurrencyStamp = Guid.NewGuid().ToString();
             }
 
             task.ReviewerId = actorUserId;
@@ -1437,7 +1506,7 @@ namespace TaskFlow.BusinessLogic.Services
         // f12 §3 / §4.4: cross-project - every project the caller belongs to.
         // The membership query filter scopes the rows; each row's actions are
         // computed with the caller's role in that row's project.
-        public async Task<Pagination<TaskSummaryResDto>> GetList(TaskWorkflowStatus? status, bool? isOverdue, long? assigneeId, bool? reviewQueue, long? reviewerId, int start, int length, long actorUserId, TaskSortOrder sort = TaskSortOrder.Priority)
+        public async Task<Pagination<TaskSummaryResDto>> GetList(TaskWorkflowStatus? status, bool? isOverdue, long? assigneeId, bool? reviewQueue, long? reviewerId, long? projectId, int start, int length, long actorUserId, TaskSortOrder sort = TaskSortOrder.Priority)
         {
             var myProjects = await projectAccessService.ForMyProjects(actorUserId);
 
@@ -1478,6 +1547,14 @@ namespace TaskFlow.BusinessLogic.Services
                 query = query.Where(i => i.ReviewerId == reviewerId.Value);
             }
 
+            // f12 §3 / AC17: one of the caller's projects. The membership
+            // filter already scopes every row, so a project the caller is not
+            // in gives the same empty page as an empty project.
+            if (projectId.HasValue)
+            {
+                query = query.Where(i => i.ProjectId == projectId.Value);
+            }
+
             Pagination<TaskItem> page;
             if (status == TaskWorkflowStatus.Done)
             {
@@ -1491,6 +1568,19 @@ namespace TaskFlow.BusinessLogic.Services
             }
 
             var items = await BuildSummariesAsync(page.Items, actorUserId, t => myProjects.TryGetValue(t.ProjectId, out var a) ? a.Permissions : []);
+
+            // f12 §3: GET tasks spans projects, so each row names its project
+            // (one lookup for the page, through the membership filter).
+            var projectIds = items.Select(i => i.ProjectId).Distinct().ToList();
+            if (projectIds.Count > 0)
+            {
+                var projects = await unitOfWork.GetRepository<Project>().QueryCondition(p => projectIds.Contains(p.Id));
+                var projectNames = await projects.ToDictionaryAsync(p => p.Id, p => p.Name);
+                foreach (var item in items)
+                {
+                    item.ProjectName = projectNames.GetValueOrDefault(item.ProjectId);
+                }
+            }
 
             return new Pagination<TaskSummaryResDto>
             {
@@ -1589,6 +1679,7 @@ namespace TaskFlow.BusinessLogic.Services
             return new TaskSummaryResDto
             {
                 Id = task.Id,
+                ProjectId = task.ProjectId,
                 Title = task.Title,
                 Status = task.Status,
                 Priority = task.Priority,
@@ -1835,6 +1926,7 @@ namespace TaskFlow.BusinessLogic.Services
             return new TaskDetailResDto
             {
                 Id = task.Id,
+                ProjectId = task.ProjectId,
                 Title = task.Title,
                 Description = task.Description,
                 Status = task.Status,

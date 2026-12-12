@@ -6,6 +6,11 @@ namespace TaskFlow.Api.Models.Responses.Tasks
     {
         public long Id { get; set; }
 
+        // f12 §3, additive. ProjectName is filled by GET tasks only (null on the board).
+        public long ProjectId { get; set; }
+
+        public string? ProjectName { get; set; }
+
         public string Title { get; set; } = string.Empty;
 
         public TaskWorkflowStatus Status { get; set; }

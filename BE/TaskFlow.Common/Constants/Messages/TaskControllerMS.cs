@@ -19,6 +19,11 @@ namespace TaskFlow.Common.Constants.Messages
             // f12 §3: the target project is missing, or the caller is not a
             // member of it (R14). Used by the compat POST tasks as well.
             public const string ProjectNotFound = "Task.Create.ProjectNotFound";
+
+            // f12 Gate D2: the assignee's concurrency token kept moving (a member
+            // removal or concurrent capacity writes) on every attempt. HTTP 400,
+            // same style as Task.Assign.Conflict.
+            public const string Conflict = "Task.Create.Conflict";
             public const string Exception = "Task.Create.Exception";
         }
 

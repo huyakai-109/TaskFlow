@@ -28,6 +28,9 @@ namespace TaskFlow.Common.Constants.Messages
         {
             public const string NotFound = "User.ChangeRole.NotFound";
             public const string LastAdmin = "User.ChangeRole.LastAdmin";
+
+            // f12 R12 (Q8): a project member cannot become a system Admin (R9).
+            public const string HasProjectMemberships = "User.ChangeRole.HasProjectMemberships";
             public const string Conflict = "User.ChangeRole.Conflict";
             public const string Exception = "User.ChangeRole.Exception";
         }

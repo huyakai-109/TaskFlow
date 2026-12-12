@@ -148,13 +148,16 @@ namespace TaskFlow.BusinessLogic.Services
 
             var rows = await query.ToListAsync();
             var now = DateTimeHelper.GetDtOffset();
+            var soleManagerCounts = await SoleManagerOfProjectCounts(userId: null);
 
             return rows
                 .GroupBy(r => r.User.Id)
                 .Select(g =>
                 {
                     var first = g.OrderBy(x => x.RoleId).First();
-                    return ToAdminDto(first.User, first.RoleName, IsLockedOutAt(first.User, now));
+                    var dto = ToAdminDto(first.User, first.RoleName, IsLockedOutAt(first.User, now));
+                    dto.SoleManagerOfProjectCount = soleManagerCounts.GetValueOrDefault(first.User.Id);
+                    return dto;
                 })
                 .OrderBy(dto => dto.UserName, StringComparer.Ordinal)
                 .ToList();
@@ -257,6 +260,21 @@ namespace TaskFlow.BusinessLogic.Services
                 && await IsLastActiveAdmin(id))
             {
                 return (UserControllerMS.ChangeRole.LastAdmin, null);
+            }
+
+            // f12 R12 (Q8): an Admin can hold no membership (R9). The user row
+            // was loaded above, before this read, and its ConcurrencyStamp is
+            // bumped in this commit; AddMember bumps the same stamp, so
+            // "promote to Admin" and "add to a project" cannot both commit.
+            if (newRoleName == RolePolicies.Admin.Name && currentRoleName != RolePolicies.Admin.Name)
+            {
+                var hasMemberships = await unitOfWork.DbContext.Set<ProjectMember>().AnyAsync(m => m.UserId == id);
+                if (hasMemberships)
+                {
+                    return (UserControllerMS.ChangeRole.HasProjectMemberships, null);
+                }
+
+                user.ConcurrencyStamp = Guid.NewGuid().ToString();
             }
 
             var roleRepo = await unitOfWork.GetRepository<Role>().QueryAll();
@@ -491,7 +509,41 @@ namespace TaskFlow.BusinessLogic.Services
             roleName ??= await CurrentRoleName(user.Id);
             var isLockedOut = await userManager.IsLockedOutAsync(user);
 
-            return ToAdminDto(user, roleName, isLockedOut);
+            var dto = ToAdminDto(user, roleName, isLockedOut);
+            dto.SoleManagerOfProjectCount = (await SoleManagerOfProjectCounts(user.Id)).GetValueOrDefault(user.Id);
+            return dto;
+        }
+
+        // f12 §4.5 (Q7): per user, the non-deleted projects where they hold a
+        // Manager row and no OTHER active Manager exists (a deactivated or
+        // deleted Manager does not count), whatever their own state. One
+        // grouped query; userId null = every user.
+        //
+        // IgnoreQueryFilters allow-list entry (f12 §4.2): the caller is a
+        // system Admin, whom the Project membership filter shows nothing (R2).
+        // The filter is dropped only to test "project exists and is not
+        // deleted" (!IsDeleted re-applied by hand); only a count per user
+        // leaves this method - never a project name or id.
+        private async Task<Dictionary<long, int>> SoleManagerOfProjectCounts(long? userId)
+        {
+            var context = unitOfWork.DbContext;
+            var members = context.Set<ProjectMember>();
+            var liveProjects = context.Set<Project>().IgnoreQueryFilters().Where(p => !p.IsDeleted);
+            var activeUsers = context.Set<User>().Where(u => u.DeactivatedAt == null);
+
+            var rows = await members
+                .Where(m => m.Role == ProjectRole.Manager
+                    && (userId == null || m.UserId == userId)
+                    && liveProjects.Any(p => p.Id == m.ProjectId)
+                    && !members.Any(o => o.ProjectId == m.ProjectId
+                        && o.UserId != m.UserId
+                        && o.Role == ProjectRole.Manager
+                        && activeUsers.Any(u => u.Id == o.UserId)))
+                .GroupBy(m => m.UserId)
+                .Select(g => new { UserId = g.Key, Count = g.Count() })
+                .ToListAsync();
+
+            return rows.ToDictionary(r => r.UserId, r => r.Count);
         }
 
         // Identity's own rule (UserManager.IsLockedOutAsync): lockout enabled and

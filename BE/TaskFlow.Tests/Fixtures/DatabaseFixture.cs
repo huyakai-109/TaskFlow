@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using MySqlConnector;
 using TaskFlow.Common.Constants;
@@ -52,10 +53,14 @@ namespace TaskFlow.Tests.Fixtures
             return Task.CompletedTask;
         }
 
-        public MyDbContext CreateContext()
+        // f12 PR2 Gate D2: the interceptor overload lets a race test act at an
+        // exact point between two commands of the code under test
+        // (CommandHookInterceptor), with no sleeps.
+        public MyDbContext CreateContext(params IInterceptor[] interceptors)
         {
             var options = new DbContextOptionsBuilder<MyDbContext>()
                 .UseMySql(ConnectionString, ServerVersion)
+                .AddInterceptors(interceptors)
                 .Options;
 
             return new MyDbContext(options, SystemDataScope.Instance);

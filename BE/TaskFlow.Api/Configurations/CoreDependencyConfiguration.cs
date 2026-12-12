@@ -42,6 +42,7 @@ namespace TaskFlow.Api.Configurations
         private static void AddServices(this IServiceCollection collection)
         {
             collection.AddScoped<IProjectAccessService, ProjectAccessService>();
+            collection.AddScoped<IProjectService, ProjectService>();
             collection.AddScoped<IAuthService, AuthService>();
             collection.AddScoped<IExampleService, ExampleService>();
             collection.AddScoped<ITaskService, TaskService>();

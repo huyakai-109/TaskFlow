@@ -133,7 +133,7 @@ Unlock: `SetLockoutEndDateAsync(null)` + `ResetAccessFailedCountAsync`. It does 
 | GET | `projects/{projectId}` | member | — | `ResultRes<ProjectRes>` |
 | PUT | `projects/{projectId}` | project Manager | `{ name, description?, version: Guid }` | `ResultRes<ProjectRes>` |
 | GET | `projects/{projectId}/members` | member | — | `ResultRes<ProjectMemberRes[]>` |
-| GET | `projects/{projectId}/member-candidates?keyword=` | project Manager | `keyword` 2..50 | `ResultRes<UserRes[]>`, at most 20: active, non-Admin, not yet a member, matching `userName`/`displayName` prefix (Q9) |
+| GET | `projects/{projectId}/member-candidates?keyword=` | project Manager | `keyword` 2..50 | `ResultRes<ProjectMemberCandidateRes[]>`, at most 20: active, non-Admin, not yet a member, matching `userName`/`displayName` prefix (Q9) |
 | POST | `projects/{projectId}/members` | project Manager | `{ userId: long, role: "Manager"\|"Member", version: Guid }` | `ResultRes<ProjectMemberRes>` |
 | PUT | `projects/{projectId}/members/{userId}/role` | project Manager | `{ role, version }` | `ResultRes<ProjectMemberRes>` |
 | DELETE | `projects/{projectId}/members/{userId}?version=` | project Manager, or the member themselves | — | `ResultRes<ProjectMemberRemovedRes>` |
@@ -144,6 +144,7 @@ ProjectListItemRes { id, name, description, myRole: "Manager"|"Member", memberCo
 ProjectRes        { id, name, description, version, myRole, myPermissions: string[], memberCount, createdAt }
 ProjectMemberRes  { userId, userName, displayName, avatarUrl, role, isActive, addedAt }
 ProjectMemberRemovedRes { unassignedTaskIds: long[], returnedToTodoTaskIds: long[], steppedOffReviewTaskIds: long[], projectVersion }
+ProjectMemberCandidateRes { id, displayName, avatarUrl }   // amended after PR2 Gate D2: no userName, role or account state (no placeholder values in the contract)
 ```
 `myPermissions` replaces the token's permission strings for client gating inside a project (PR3).
 
@@ -162,7 +163,7 @@ Shape errors use the model-state envelope as today.
 |---|---|---|---|
 | GET | `projects/{projectId}/tasks/board` | `tasks/board` | same `BoardRes` |
 | GET | `projects/{projectId}/tasks` | `tasks` (board-adjacent lists, overdue page) | same filters |
-| POST | `projects/{projectId}/tasks` | `tasks` | same body. New code `Task.Create.ProjectNotFound` (NF) |
+| POST | `projects/{projectId}/tasks` | `tasks` | same body. New code `Task.Create.ProjectNotFound` (NF). New code `Task.Create.Conflict` (400, also on the compat route; amended after PR2 Gate D2): the assignee's concurrency token moved on every retry (R19 re-check, §4.5) |
 | GET | `projects/{projectId}/workload` | `users/workload` | per-project counts, members only |
 | GET | `projects/{projectId}/reports/scorecard` · `/team` · `/tasks` · `/export` | `reports/*` | `userId` must be a member of the project, otherwise the existing `*.UserNotFound` |
 

@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using TaskFlow.BusinessLogic.Dtos.Projects;
+using TaskFlow.BusinessLogic.Ports;
 using TaskFlow.BusinessLogic.Services;
 using TaskFlow.Common.Enums;
 using TaskFlow.DataAccess.DbContexts;
@@ -19,6 +20,24 @@ namespace TaskFlow.Tests.Fixtures
             var unitOfWork = new UnitOfWork(context, new HttpContextAccessor());
             return new TaskService(configuration, unitOfWork, projectAccess ?? new ProjectAccessService(unitOfWork), NullLogger<TaskService>.Instance);
         }
+
+        public static ProjectService CreateProjectService(MyDbContext context, IUserPresenceNotifier? presenceNotifier = null)
+        {
+            var unitOfWork = new UnitOfWork(context, new HttpContextAccessor());
+            return new ProjectService(NullLogger<ProjectService>.Instance, unitOfWork, new ProjectAccessService(unitOfWork), presenceNotifier ?? new RecordingPresenceNotifier());
+        }
+    }
+
+    // Records presence revocations instead of aborting hub connections.
+    public sealed class RecordingPresenceNotifier : IUserPresenceNotifier
+    {
+        public List<(long UserId, long ProjectId)> Revoked { get; } = [];
+
+        public void NotifyDeactivated(long userId)
+        {
+        }
+
+        public void NotifyProjectAccessRevoked(long userId, long projectId) => Revoked.Add((userId, projectId));
     }
 
     // Grants project Manager access to any task or project. Only for tests

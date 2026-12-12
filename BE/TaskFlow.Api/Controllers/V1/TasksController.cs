@@ -200,7 +200,7 @@ namespace TaskFlow.Api.Controllers.V1
             {
                 var actorUserId = this.User.Claims.GetUserId();
 
-                var page = await taskService.GetList(request.Status, request.IsOverdue, request.AssigneeId, request.ReviewQueue, request.ReviewerId, request.Start, request.Length, actorUserId, request.Sort);
+                var page = await taskService.GetList(request.Status, request.IsOverdue, request.AssigneeId, request.ReviewQueue, request.ReviewerId, request.ProjectId, request.Start, request.Length, actorUserId, request.Sort);
 
                 response.Success = true;
                 response.Result = Mapper.Map<List<TaskSummaryRes>>(page.Items);

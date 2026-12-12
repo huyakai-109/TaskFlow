@@ -29,5 +29,11 @@ namespace TaskFlow.BusinessLogic.Ports
     public interface IUserPresenceNotifier
     {
         void NotifyDeactivated(long userId);
+
+        // f12 R16 / §5.7: a member removed from (or leaving) a project loses
+        // its presence rooms at once. Called by the removal itself, after the
+        // commit, for the same reason as NotifyDeactivated. The client
+        // reconnects and rejoins only the scopes it can still access (D3).
+        void NotifyProjectAccessRevoked(long userId, long projectId);
     }
 }
