@@ -1,10 +1,20 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using TaskFlow.Api.Models.Responses.Auth;
+using TaskFlow.Api.Models.Responses.Base;
+using TaskFlow.Api.Models.Responses.Tasks;
 using TaskFlow.BusinessLogic.Dtos.Tasks;
 using TaskFlow.Common.Constants;
 using TaskFlow.Common.Constants.Messages;
 using TaskFlow.Common.Enums;
+using TaskFlow.DataAccess.DbContexts;
 using TaskFlow.DataAccess.Entities;
 using TaskFlow.Tests.Fixtures;
 using TaskFlow.Tests.Http;
@@ -237,6 +247,37 @@ namespace TaskFlow.Tests.Business
 
         // ---- Helpers ----
 
+        // Gate D2 review answer 3: Assign now bumps the new assignee's
+        // capacity token even for a task that does not occupy a slot, so a
+        // concurrent capacity write for that person (here: their stamp moving
+        // right after Assign read it, on every attempt) can make the assign
+        // lose. The client must see the clean business failure - 400 with
+        // Task.Assign.Conflict - never a 500, and nothing is written.
+        [Fact]
+        public async Task Assign_TheAssigneesTokenMovesConcurrently_ClientGets400WithAssignConflict_NotA500_AndNothingIsWritten()
+        {
+            var (projectId, _, memberId) = await SeedProjectAsync();
+            var task = await InsertTaskAsync(projectId, TaskWorkflowStatus.Todo, assigneeId: null);
+
+            var interceptor = new CommandHookInterceptor(IsAssigneeMembershipRead, () => BumpStampAsync(memberId), maxFires: 10);
+            await using var hookedFactory = _factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+                services.ConfigureDbContext<MyDbContext>(options => options.AddInterceptors(interceptor))));
+
+            var managerClient = await CreateLoggedInManagerAsync(hookedFactory, projectId);
+            var response = await managerClient.PutAsJsonAsync($"api/v1/tasks/{task.Id}/assignee", new { assigneeId = memberId, version = task.Version });
+            var body = await response.Content.ReadFromJsonAsync<ResultRes<TaskDetailRes>>();
+
+            Assert.True(interceptor.Fired);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Equal(TaskControllerMS.Assign.Conflict, body!.ErrorCode);
+
+            await using var assertContext = _dbFixture.CreateContext();
+            var row = await assertContext.Set<TaskItem>().AsNoTracking().SingleAsync(t => t.Id == task.Id);
+            Assert.Null(row.AssigneeId);
+            Assert.Equal(task.Version, row.Version);
+            Assert.False(await assertContext.Set<TaskHistory>().AnyAsync(h => h.TaskId == task.Id));
+        }
+
         private IConfiguration Configuration => _factory.Services.GetRequiredService<IConfiguration>();
 
         private async Task<string> RemoveAsync(long projectId, long userId, long actorUserId)
@@ -245,6 +286,43 @@ namespace TaskFlow.Tests.Business
             var service = TestServices.CreateProjectService(context);
             var (errorCode, _) = await service.RemoveMember(projectId, userId, await ProjectVersionAsync(projectId), actorUserId);
             return errorCode;
+        }
+
+        private async Task BumpStampAsync(long userId)
+        {
+            await using var context = _dbFixture.CreateContext();
+            await context.Database.ExecuteSqlInterpolatedAsync($"UPDATE `Users` SET `ConcurrencyStamp` = {Guid.NewGuid().ToString()} WHERE `Id` = {userId}");
+        }
+
+        // A system Manager who is a Manager of projectId, signed in through
+        // the given app (the class's other tests need no HTTP caller).
+        private async Task<HttpClient> CreateLoggedInManagerAsync(WebApplicationFactory<Program> app, long projectId)
+        {
+            const string password = "F12RaceHttp@12345";
+            var userName = $"race-http-{Guid.NewGuid():N}";
+            long userId;
+            using (var scope = app.Services.CreateScope())
+            {
+                var userManager = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
+                var user = new User { UserName = userName, Email = $"{userName}@taskflow.test", EmailConfirmed = true, LockoutEnabled = true };
+                var result = await userManager.CreateAsync(user, password);
+                Assert.True(result.Succeeded, string.Join("; ", result.Errors.Select(e => e.Description)));
+                userId = user.Id;
+            }
+
+            await using (var context = _dbFixture.CreateContext())
+            {
+                context.Add(new UserRole { UserId = userId, RoleId = RolePolicies.Manager.Id });
+                context.Add(new ProjectMember { ProjectId = projectId, UserId = userId, Role = ProjectRole.Manager });
+                await context.SaveChangesAsync();
+            }
+
+            var client = app.CreateClient();
+            var login = await client.PostAsJsonAsync("api/v1/auth/login", new { deviceGuid = Guid.NewGuid(), username = userName, password });
+            var loginBody = await login.Content.ReadFromJsonAsync<ResultRes<LoginRes>>();
+            Assert.True(login.IsSuccessStatusCode, loginBody?.Error);
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", loginBody!.Result!.Token);
+            return client;
         }
 
         private async Task<Guid> ProjectVersionAsync(long projectId)

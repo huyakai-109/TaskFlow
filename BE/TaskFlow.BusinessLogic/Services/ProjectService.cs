@@ -275,6 +275,7 @@ namespace TaskFlow.BusinessLogic.Services
             return (string.Empty, [.. users.Select(u => new ProjectMemberCandidateResDto
             {
                 Id = u.Id,
+                UserName = u.UserName ?? string.Empty,
                 DisplayName = u.DisplayName,
                 AvatarUrl = AvatarKeyHelper.BuildUrl(u.Id, u.AvatarObjectKey),
             })]);

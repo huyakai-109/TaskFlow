@@ -317,7 +317,7 @@ namespace TaskFlow.Tests.Http
         // ---- Member candidates ----
 
         [Fact]
-        public async Task Candidates_ManagerOnly_ActiveNonAdminNonMembers_ByPrefix_AtMost20_IdDisplayNameAvatarOnly()
+        public async Task Candidates_ManagerOnly_ActiveNonAdminNonMembers_ByPrefix_AtMost20_IdUserNameDisplayNameAvatarOnly()
         {
             var prefix = $"cand{Guid.NewGuid():N}"[..12];
             var manager = await CreateUserAsync("Manager");
@@ -349,8 +349,8 @@ namespace TaskFlow.Tests.Http
             Assert.All(body.Result, u => Assert.Contains(u.Id, eligible));
             using (var json = JsonDocument.Parse(raw))
             {
-                // Exactly the three contract fields: no userName, role or account state.
-                Assert.All(json.RootElement.GetProperty("result").EnumerateArray(), e => Assert.Equal(["avatarUrl", "displayName", "id"], e.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal)));
+                // Exactly the four contract fields: no role or account state.
+                Assert.All(json.RootElement.GetProperty("result").EnumerateArray(), e => Assert.Equal(["avatarUrl", "displayName", "id", "userName"], e.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal)));
             }
             Assert.DoesNotContain(body.Result, u => u.Id == admin.UserId || u.Id == inactive.UserId || u.Id == already.UserId);
 
