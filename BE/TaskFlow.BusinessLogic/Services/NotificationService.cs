@@ -30,11 +30,18 @@ namespace TaskFlow.BusinessLogic.Services
             var notifications = await unitOfWork.GetRepository<TaskNotification>().QueryAll();
             var tasks = await unitOfWork.GetRepository<TaskItem>().QueryAll();
 
+            // f12 §5 (F06 row): Tasks carries the membership filter, so rows of
+            // a project the caller is not (or no longer) in drop out of the list
+            // and its count. Projects is filtered the same way; a visible task's
+            // project is always visible.
+            var projects = unitOfWork.DbContext.Set<Project>().AsNoTracking();
+
             var query =
                 from n in notifications
                 join t in tasks on n.TaskId equals t.Id
+                join p in projects on t.ProjectId equals p.Id
                 where n.RecipientUserId == actorUserId
-                select new NotificationRow { Notification = n, TaskId = t.Id, TaskTitle = t.Title };
+                select new NotificationRow { Notification = n, TaskId = t.Id, TaskTitle = t.Title, ProjectId = p.Id, ProjectName = p.Name };
 
             if (isRead.HasValue)
             {
@@ -167,6 +174,8 @@ namespace TaskFlow.BusinessLogic.Services
             {
                 Id = notification.Id,
                 TaskId = notification.TaskId,
+                ProjectId = row.ProjectId,
+                ProjectName = row.ProjectName,
                 Event = notification.Event,
                 IsRead = notification.IsRead,
                 ReadAt = notification.ReadAt,
@@ -185,6 +194,10 @@ namespace TaskFlow.BusinessLogic.Services
             public long TaskId { get; set; }
 
             public string TaskTitle { get; set; } = string.Empty;
+
+            public long ProjectId { get; set; }
+
+            public string ProjectName { get; set; } = string.Empty;
         }
     }
 }
