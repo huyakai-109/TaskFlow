@@ -10,7 +10,7 @@ import { useDialogA11y } from '../shared/hooks/useDialogA11y'
 import { useIsAdmin } from '../shared/hooks/useIsAdmin'
 import { useOverdueTasksQuery } from '../shared/hooks/useOverdueTasksQuery'
 
-function BoardIcon() {
+export function BoardIcon() {
   return (
     <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
       <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" />
@@ -19,7 +19,7 @@ function BoardIcon() {
   )
 }
 
-function MembersIcon() {
+export function MembersIcon() {
   return (
     <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
       <circle cx="8" cy="5" r="2.5" />
@@ -28,7 +28,7 @@ function MembersIcon() {
   )
 }
 
-function MyTasksIcon() {
+export function MyTasksIcon() {
   return (
     <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
       <rect x="2" y="2" width="12" height="12" rx="2.5" />
@@ -37,7 +37,7 @@ function MyTasksIcon() {
   )
 }
 
-function ReportsIcon() {
+export function ReportsIcon() {
   return (
     <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
       <path d="M2 2v11a1 1 0 0 0 1 1h11" />
@@ -46,7 +46,7 @@ function ReportsIcon() {
   )
 }
 
-function TeamCapacityIcon() {
+export function TeamCapacityIcon() {
   return (
     <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
       <circle cx="5.5" cy="5" r="2" />
@@ -135,7 +135,7 @@ function OverdueNavLink({ projectId, collapsed, onNavigate }: NavProps & { proje
   )
 }
 
-function ProjectsIcon() {
+export function ProjectsIcon() {
   return (
     <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
       <rect x="2" y="2.5" width="12" height="3" rx="1" />

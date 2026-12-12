@@ -67,7 +67,7 @@ describe('TopbarSearch: groups', () => {
 
     const group = await screen.findByRole('group', { name: 'Tasks in Website Redesign' })
     await within(group).findByText('In Progress')
-    expect(within(group).getAllByRole('option').map((o) => o.textContent)).toEqual(['#11cap-2In Progress', '#12cap-3Review'])
+    expect(within(group).getAllByRole('option').map((o) => o.textContent)).toEqual(['cap-2#11In Progress', 'cap-3#12Review'])
     expect(api.searchProjectTasks).toHaveBeenCalledWith(1, 'cap', 5, expect.any(AbortSignal))
     expect(within(group).queryByText('Website Redesign')).toBeNull()
     expect(screen.queryByRole('group', { name: 'Projects' })).toBeNull()
@@ -116,7 +116,7 @@ describe('TopbarSearch: groups', () => {
     type(input, 'mobile')
 
     const group = await screen.findByRole('group', { name: 'Projects' })
-    expect(within(group).getByRole('option').textContent).toBe('Mobile AppSwitch projectMember')
+    expect(within(group).getByRole('option').textContent).toBe('Mobile Appswitch projectMember')
 
     fireEvent.click(within(group).getByRole('option'))
     expect(screen.getByTestId('where').textContent).toBe('/projects/2/board')

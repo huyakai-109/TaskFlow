@@ -5,6 +5,7 @@ import type { ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import type { ProjectListItem, TaskSearchItem } from '../api/types'
+import { ClockIcon, SettingsIcon } from '../shared/components/LineIcons'
 import { RoleChip } from '../shared/components/RoleChip'
 import { useCurrentProject, useProjectPermission } from '../shared/hooks/useCurrentProject'
 import { PROJECTS_QUERY_KEY, useProjectsQuery } from '../shared/hooks/useProjectsQuery'
@@ -12,6 +13,7 @@ import { ApiError } from '../api/client'
 import { useTaskSearchQuery } from '../shared/hooks/useTaskSearchQuery'
 import { STATUS_LABELS } from '../shared/lib/statusLabels'
 
+import { BoardIcon, MembersIcon, MyTasksIcon, ProjectsIcon, ReportsIcon, TeamCapacityIcon } from './Sidebar'
 import { buildPageEntries, matchesQuery, splitMatch } from './searchEntries'
 import type { PageEntry } from './searchEntries'
 
@@ -25,6 +27,25 @@ type Option =
   | { id: string; kind: 'task'; task: TaskSearchItem }
   | { id: string; kind: 'page'; page: PageEntry }
   | { id: string; kind: 'project'; project: ProjectListItem }
+
+const PAGE_ICONS: Record<string, () => ReactNode> = {
+  board: BoardIcon,
+  overdue: ClockIcon,
+  'team-capacity': TeamCapacityIcon,
+  reports: ReportsIcon,
+  members: MembersIcon,
+  settings: SettingsIcon,
+  'my-tasks': MyTasksIcon,
+  'all-projects': ProjectsIcon,
+}
+
+function RowIcon({ children }: { children: ReactNode }) {
+  return (
+    <span aria-hidden="true" className="inline-flex shrink-0 text-text-muted">
+      {children}
+    </span>
+  )
+}
 
 function Highlight({ text, query }: { text: string; query: string }) {
   return (
@@ -188,19 +209,26 @@ export function TopbarSearch() {
       <Row key={option.id} option={option} active={active} onPick={() => pick(option)} onHover={() => move(index)}>
         {option.kind === 'task' && (
           <>
-            <span className="font-mono text-[length:var(--font-size-xs)] text-text-muted">
-              #<Highlight text={String(option.task.id)} query={term.replace(/^#/, '')} />
-            </span>
-            <span className="min-w-0 flex-1 truncate">
+            <RowIcon>
+              <ClockIcon />
+            </RowIcon>
+            <span className="min-w-0 truncate font-semibold">
               <Highlight text={option.task.title} query={term} />
             </span>
-            <span className="shrink-0 rounded-pill border border-border bg-surface-raised px-[8px] text-[length:var(--font-size-xs)] leading-5 whitespace-nowrap text-text-muted">
+            <span className="shrink-0 font-mono text-[length:var(--font-size-xs)] text-text-muted">
+              #<Highlight text={String(option.task.id)} query={term.replace(/^#/, '')} />
+            </span>
+            <span className="ml-auto shrink-0 rounded-pill border border-border bg-surface-raised px-[8px] text-[length:var(--font-size-xs)] leading-5 whitespace-nowrap text-text-muted">
               {STATUS_LABELS[option.task.status]}
             </span>
           </>
         )}
         {option.kind === 'page' && (
           <>
+            <RowIcon>{(() => {
+              const Icon = PAGE_ICONS[option.page.key]
+              return <Icon />
+            })()}</RowIcon>
             <span className="min-w-0 truncate">
               <Highlight text={option.page.label} query={term} />
             </span>
@@ -209,11 +237,14 @@ export function TopbarSearch() {
         )}
         {option.kind === 'project' && (
           <>
-            <span className="min-w-0 flex-1 truncate">
+            <RowIcon>
+              <ProjectsIcon />
+            </RowIcon>
+            <span className="min-w-0 truncate">
               <Highlight text={option.project.name} query={term} />
             </span>
-            <span className="shrink-0 text-[length:var(--font-size-xs)] text-text-muted">Switch project</span>
-            <RoleChip role={option.project.myRole} />
+            <span className="shrink-0 text-[length:var(--font-size-xs)] text-text-muted">switch project</span>
+            <RoleChip role={option.project.myRole} className="ml-auto" />
           </>
         )}
       </Row>
