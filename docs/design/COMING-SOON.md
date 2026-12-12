@@ -10,7 +10,7 @@ page-1-per-column cap (`BoardColumnPageSize` = 50, `DoneColumnPageSize` = 20 for
 §10 point 9 for My tasks. Nothing here shows a possibly-wrong count as if it were certain: every
 row that reads board-column data either names its "may be incomplete" caveat (same pattern as My
 tasks) or, for List view, has had that gap closed this session (see A3). **Third pass, same day:**
-the two remaining caveat-display gaps (A2/A8/A9, A4) were closed with real UI, not just documented;
+the remaining caveat-display gaps (A2/A8/A9; A4 until its 2026-12-12 rebuild) were closed with real UI, not just documented;
 A11/A12 turned out to be N+1 fetch patterns on closer review and were reverted to category B
 (B5/B6); real "Coming soon" stubs (`—` placeholders, no API call, confirmed via Playwright) were
 built for the four genuinely-blocked B items (B1–B4).
@@ -27,9 +27,9 @@ new decision overriding the one named.
 | A1 | Inbox page (`/inbox`) | **Removed 2026-11-13** | `GET /notifications?isRead=&start=&length=` — `taskId`, `event`, `isRead`, `createdAt` | N/A — the nav item, route and `FE/src/features/inbox/` were removed; a replacement for the sidebar slot is undecided (`docs/design/sidebar-inbox-replacement.md`). The topbar notification bell is unrelated and unaffected. |
 | A2 | Team capacity page (`/team-capacity`) | **Built** | `GET /tasks/board`'s `InProgress` column (`assignee.id`, `assignee.userName`) reduced to a per-user count in `useTeamCapacity`, plus `GET /users` (`id`, `userName`, `role` — not paginated, always the full roster) | **May be incomplete, now disclosed.** `InProgress` is capped at `BoardColumnPageSize` (50) on page 1, raised only if the Board view's own "Show more" for that column has been clicked in the same session (shares the `['board']` cache). `TeamCapacityPage.tsx` and `TeamCapacityPopover.tsx` both show "This list may not be complete — see the full In Progress column on the Board" whenever `useTeamCapacity().mayBeIncomplete` is true. |
 | A3 | Board List view (segmented control) | **Built** | `GET /tasks/board` (page 1) + `GET /tasks?status=&start=&length=` (page 2+, via the Board view's existing "Show more") | **Complete, as of this session's fix.** `BoardListView` originally re-rendered only the capped page-1 data with no affordance of its own — closed by giving it the same per-status "Show more" `BoardColumn` has (`onLoadMore`/`isLoadingMore` passed through from `BoardPage`), so List can always reach every row Board can. |
-| A4 | Search (`⌘K`) quick-switch to a task | **Built** — client-side match over already-loaded board tasks (`title`, `id`); not a server search, there is no search endpoint | `GET /tasks/board` + any expanded "Show more" pages (same cache as A3) | **May be incomplete, now disclosed.** Only searches tasks already loaded into the `['board']` cache for the current session. `BoardSearch.tsx`'s results dropdown shows "May not be complete — see the full Board" whenever any column has unloaded pages (a `mayBeIncomplete` prop computed in `BoardPage.tsx`). |
+| A4 | Search (`⌘K`) quick-switch to a task | **Rebuilt 2026-12-12** — the topbar search now has Tasks, Pages and Projects groups; the Tasks group is a server search of the current project (title and `#id`) | `GET projects/{id}/tasks/search` (f12 §3, "Task search (topbar)"); Pages and Projects are matched in the client | **No longer a gap.** It does not depend on the board cache, so it is not limited to loaded tasks, and the "May not be complete" note and `BoardSearch.tsx` were removed. Searches the current project only; matches title and `#id`, not assignee names. |
 | A5 | Keyboard shortcut `C` — new task | **Built**, Board page only | n/a (UI-only, no list/count rendered) | N/A — not data-derived. |
-| A6 | Keyboard shortcuts `J`/`K` — next/previous task | **Built**, Task detail page only, steps within the task's own status column | `GET /tasks/board`'s matching column (`items`, in server order) | **May be incomplete** in the same sense as A3/A4: stepping only reaches tasks already loaded for that column; unlike A3, there is no "Show more" reachable from Task detail itself. In practice, F02 keeps any one person's `InProgress` count ≤ 3 (always within page 1), and a single status column exceeding 50/20 items is an edge case, not the common one — still a real, documented gap, not silently "impossible." |
+| A6 | Keyboard shortcuts `J`/`K` — next/previous task | **Built**, Task detail page only, steps within the task's own status column | `GET /tasks/board`'s matching column (`items`, in server order) | **May be incomplete** in the same sense as A3: stepping only reaches tasks already loaded for that column; unlike A3, there is no "Show more" reachable from Task detail itself. In practice, F02 keeps any one person's `InProgress` count ≤ 3 (always within page 1), and a single status column exceeding 50/20 items is an edge case, not the common one — still a real, documented gap, not silently "impossible." |
 | A7 | Keyboard shortcut `⌘↵`/`Ctrl+Enter` — primary action | **Built**, Task detail (first allowed Move) and New task dialog (submit) | n/a (acts on the one task already loaded on the page) | N/A — not data-derived. |
 | A8 | Assign picker "HAS ROOM · MOST FIRST" / "AT CAPACITY" grouping + disabled "Full" rows (§5.5) | **Built** — in both pickers that assign while a task occupies/will occupy an `InProgress` slot: `AssignAndMoveDialog` (`Task.Move.AssigneeRequired`, always about to start) unconditionally, and `AssigneePickerDialog` (Task detail's general reassignment) **only when the task's current status is `InProgress`** (F02 D2 `TaskCapacityRule.OccupiesSlot` — reassigning a Backlog/Todo/Review/Done task has no capacity limit per F01 D1, so grouping/disabling there would be actively misleading; that picker stays its old plain alphabetical list for those four statuses) | Same as A2 | Same caveat as A2 — inherits it. |
 | A9 | Board toolbar AvatarStack + capacity pill + Team popover (§5.1, §5.2) | **Built 2026-11-11, removed 2026-11-13** | Same as A2 | Removed: capacity already has its own page (Team capacity), so repeating "`N` at capacity" + an avatar stack/popover here was redundant, and the avatar-ring styling read as live presence it never was. Replaced by `ViewingNowPlaceholder` (`FE/src/features/board/components/ViewingNowPlaceholder.tsx`) — the signed-in viewer's own avatar only, reserving the same toolbar slot for a real presence feature later; no fake "others online" list, since there is no live-presence source. `AvatarStack.tsx`/`TeamCapacityPopover.tsx` deleted as dead code. |
@@ -45,8 +45,8 @@ as a quietly-scaling pattern.
 **Two caveat-display gaps found by the 2026-11-11 completeness audit — now fixed (third pass):**
 A2/A8/A9's "may be incomplete" condition is now shown in `TeamCapacityPage.tsx` and
 `TeamCapacityPopover.tsx` (a `useTeamCapacity().mayBeIncomplete` flag, linking to the full Board),
-and A4's search now shows the same note inside its results dropdown (`BoardSearch.tsx`, a
-`mayBeIncomplete` prop computed in `BoardPage.tsx` from every column's own pagination).
+and A4's search showed the same note until the 2026-12-12 rebuild, which made it a server search
+and removed the note.
 
 ## B — needs a backend addition (real "Coming soon" stubs)
 
@@ -82,8 +82,8 @@ fix, not "revert + also add a disabled button nobody asked for."
 - **Completeness re-audit (2026-11-11, second pass):** every A item states its endpoint(s)/field(s)
   and whether its number/list can be incomplete given the board's page-1-per-column cap. One real
   gap found and fixed: List view (A3) had no "Show more" of its own. Two caveat-display gaps found
-  and now fixed (third pass): Team capacity's and search's own "may be incomplete" notes are built
-  (`useTeamCapacity().mayBeIncomplete`, `BoardSearch`'s `mayBeIncomplete` prop).
+  and now fixed (third pass): Team capacity's own "may be incomplete" note is built
+  (`useTeamCapacity().mayBeIncomplete`); search's was removed when it became a server search.
 - **B: 6** items as of the 2026-11-11 session. Four are real "Coming soon" stubs built that session
   (B1–B4: flag-cleared, finished-this-week, last-check, the in-progress limit display) — every
   clickable control shows `—` for the data and makes no API call (confirmed via Playwright's network
