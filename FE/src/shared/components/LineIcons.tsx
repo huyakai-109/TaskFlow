@@ -73,3 +73,12 @@ export function SettingsIcon() {
     </LineIcon>
   )
 }
+
+export function PlusIcon() {
+  return (
+    <LineIcon>
+      <path d="M5 12h14" />
+      <path d="M12 5v14" />
+    </LineIcon>
+  )
+}

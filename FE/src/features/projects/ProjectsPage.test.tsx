@@ -57,7 +57,8 @@ describe('ProjectsPage, Home level Projects tab (f12 approved shell mock, sectio
 
     expect(screen.getByRole('heading', { name: 'Projects' })).not.toBeNull()
     await screen.findByRole('link', { name: /Website Redesign/ })
-    expect(screen.getByRole('button', { name: 'Create project' })).not.toBeNull()
+    const create = screen.getByRole('button', { name: 'Create project' })
+    expect(create.querySelector('svg path[d="M5 12h14"]')).not.toBeNull() // leading Lucide plus
   })
 
   it('lists my projects as cards with description, my role and "N members · M open"; a missing description is a dash', async () => {

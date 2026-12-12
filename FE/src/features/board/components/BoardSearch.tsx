@@ -99,9 +99,6 @@ export function BoardSearch({ tasks, mayBeIncomplete }: BoardSearchProps) {
             }
           }}
         />
-        <kbd className="rounded-[5px] bg-sidebar px-[6px] py-[1px] font-mono text-[length:var(--font-size-2xs)] text-text-muted">
-          ⌘K
-        </kbd>
       </div>
 
       {open && query.trim().length > 0 && (

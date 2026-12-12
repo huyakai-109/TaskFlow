@@ -6,6 +6,7 @@ import { describeError, describeErrorCode } from '../../api/errorMessages'
 import type { ProjectMember, ProjectRole } from '../../api/types'
 import { Avatar } from '../../shared/components/Avatar'
 import { Button } from '../../shared/components/Button'
+import { PlusIcon } from '../../shared/components/LineIcons'
 import { MoveToast } from '../../shared/components/MoveToast'
 import { useAuthSession } from '../../shared/hooks/useAuthSession'
 import { useCurrentProject } from '../../shared/hooks/useCurrentProject'
@@ -91,7 +92,7 @@ export function ProjectMembersPage() {
     <div className="flex flex-col gap-[var(--space-3)]">
       <div className="flex flex-wrap items-center justify-between gap-[var(--space-3)]">
         <p className="m-0 text-[length:var(--font-size-sm)] text-text-muted">Managers plan work and manage members. Members work on tasks.</p>
-        <Button type="button" variant="primary" className="max-[600px]:min-h-11 max-[600px]:w-full" onClick={() => setAddOpen(true)}>
+        <Button type="button" variant="primary" iconLeft={<PlusIcon />} className="whitespace-nowrap max-[600px]:min-h-11 max-[600px]:w-full" onClick={() => setAddOpen(true)}>
           Add member
         </Button>
       </div>
@@ -115,7 +116,7 @@ export function ProjectMembersPage() {
         <div className="rounded-xl border border-dashed border-dashed-border px-[var(--space-4)] py-[var(--space-5)] text-center text-text-muted">
           <p className="m-0 mb-[var(--space-1)] text-[length:var(--font-size-lg)] font-semibold text-text">It&rsquo;s just you here</p>
           <p className="m-0">Add teammates so you can assign and review work together.</p>
-          <Button type="button" variant="primary" className="mt-[var(--space-3)]" onClick={() => setAddOpen(true)}>
+          <Button type="button" variant="primary" iconLeft={<PlusIcon />} className="mt-[var(--space-3)]" onClick={() => setAddOpen(true)}>
             Add member
           </Button>
         </div>

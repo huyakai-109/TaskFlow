@@ -231,6 +231,26 @@ describe.each([
     expect(api.getAccounts).not.toHaveBeenCalled()
   })
 
+  it('Search has no key badge but Ctrl/Cmd+K still focuses it; New task is a plus icon and a label with no C badge, and C still opens it', async () => {
+    renderApp('/projects/1/board', token)
+    await screen.findByText('board page')
+    const banner = screen.getByRole('banner')
+    const search = screen.getByPlaceholderText('Search or jump to…')
+    const newTask = within(banner).getByRole('button', { name: 'New task' })
+
+    expect(banner.textContent).not.toContain('⌘K')
+    expect(banner.querySelector('kbd')).toBeNull()
+    expect(newTask.querySelector('svg path[d="M5 12h14"]')).not.toBeNull() // Lucide plus
+    expect(newTask.textContent).toBe('New task')
+
+    fireEvent.keyDown(document, { key: 'k', ctrlKey: true })
+    expect(document.activeElement).toBe(search)
+    ;(search as HTMLInputElement).blur()
+
+    fireEvent.keyDown(document, { key: 'c' })
+    expect(await screen.findByRole('dialog')).not.toBeNull()
+  })
+
   it('sidebar is always there: the project block, then My tasks and All projects (tile, name, role) and its nav; no brand, no profile block', async () => {
     renderApp('/projects/1/board', token)
     await screen.findByText('board page')

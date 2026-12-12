@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 
 import { describeError } from '../../api/errorMessages'
 import { Button } from '../../shared/components/Button'
+import { PlusIcon } from '../../shared/components/LineIcons'
 import { RoleChip } from '../../shared/components/RoleChip'
 import { useHasPermission } from '../../shared/hooks/useHasPermission'
 import { useProjectsQuery } from '../../shared/hooks/useProjectsQuery'
@@ -31,7 +32,7 @@ export function ProjectsPage() {
       <div className="flex items-center justify-between gap-[var(--space-3)]">
         <h1 className="m-0 text-[length:var(--font-size-display)] font-semibold">Projects</h1>
         {canCreate && projectsQuery.isSuccess && projects.length > 0 && (
-          <Button type="button" variant="primary" className="max-[600px]:min-h-11" onClick={() => setCreateOpen(true)}>
+          <Button type="button" variant="primary" iconLeft={<PlusIcon />} className="whitespace-nowrap max-[600px]:min-h-11" onClick={() => setCreateOpen(true)}>
             Create project
           </Button>
         )}
@@ -59,7 +60,7 @@ export function ProjectsPage() {
           {canCreate && (
             <>
               <p className="m-0">If you may create projects, start one here.</p>
-              <Button type="button" variant="primary" className="mt-[var(--space-3)]" onClick={() => setCreateOpen(true)}>
+              <Button type="button" variant="primary" iconLeft={<PlusIcon />} className="mt-[var(--space-3)]" onClick={() => setCreateOpen(true)}>
                 Create project
               </Button>
             </>

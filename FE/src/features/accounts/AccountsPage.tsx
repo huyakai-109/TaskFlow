@@ -6,6 +6,7 @@ import type { AccountRole, UserAdmin } from '../../api/types'
 import type { CreatedUser } from '../../api/users'
 import { Avatar } from '../../shared/components/Avatar'
 import { Button } from '../../shared/components/Button'
+import { PlusIcon } from '../../shared/components/LineIcons'
 import { useAuthSession } from '../../shared/hooks/useAuthSession'
 import { MoveToast } from '../../shared/components/MoveToast'
 import { userLabel } from '../../shared/lib/userLabel'
@@ -119,7 +120,7 @@ export function AccountsPage() {
     <section className="flex flex-col gap-[var(--space-4)]">
       <div className="flex items-center justify-between gap-[var(--space-3)]">
         <h1 className="m-0 text-[length:var(--font-size-display)] font-semibold">Accounts</h1>
-        <Button type="button" variant="primary" onClick={() => setCreateOpen(true)}>
+        <Button type="button" variant="primary" iconLeft={<PlusIcon />} className="whitespace-nowrap" onClick={() => setCreateOpen(true)}>
           New account
         </Button>
       </div>

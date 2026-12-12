@@ -5,13 +5,14 @@ import { BOARD_COLUMNS } from '../api/types'
 import { NewTaskDialog } from '../features/board/components/NewTaskDialog'
 import { BoardSearch } from '../features/board/components/BoardSearch'
 import { Button } from '../shared/components/Button'
+import { PlusIcon } from '../shared/components/LineIcons'
 import { useBoardQuery } from '../shared/hooks/useBoardQuery'
 import { useCurrentProject } from '../shared/hooks/useCurrentProject'
 import { ProjectContext } from '../shared/lib/projectContext'
 import { isTypingTarget } from '../shared/lib/isTypingTarget'
 
 /**
- * The topbar's task-side tools: search (`⌘K`), New task and its `C` shortcut.
+ * The topbar's task-side tools: search (focused with Ctrl/Cmd+K), New task (a plus icon and the label, icon only at 390px) and its `C` shortcut. Neither shortcut is drawn as a badge.
  * Its own component (f12) so the board query behind search, the shortcut and
  * the New task dialog are mounted only when there is a project to act on (the
  * one in the URL, or the sticky last-used one on Home and Profile, shell mock
@@ -62,19 +63,11 @@ export function TopbarTaskTools() {
         variant="primary"
         size="sm"
         aria-label="New task"
-        className="max-[600px]:min-h-10 max-[600px]:min-w-10 max-[600px]:px-[var(--space-2)]"
+        iconLeft={<PlusIcon />}
+        className="whitespace-nowrap max-[600px]:min-h-10 max-[600px]:min-w-10 max-[600px]:px-[var(--space-2)]"
         onClick={() => setCreateOpen(true)}
       >
         <span className="max-[600px]:hidden">New task</span>
-        <span aria-hidden="true" className="hidden text-[18px] leading-none max-[600px]:inline">
-          +
-        </span>
-        <kbd
-          aria-hidden="true"
-          className="rounded-[5px] bg-[rgba(255,255,255,0.18)] px-[6px] py-[1px] font-mono text-[length:var(--font-size-2xs)] font-normal max-[600px]:hidden"
-        >
-          C
-        </kbd>
       </Button>
 
       {createOpen && current !== null && (

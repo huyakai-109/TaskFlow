@@ -9,6 +9,7 @@ import type { BoardSort, TaskStatus, TaskSummary } from '../../api/types'
 import { describeError, describeErrorCode } from '../../api/errorMessages'
 import { AssignAndMoveDialog } from '../../shared/components/AssignAndMoveDialog'
 import { Button } from '../../shared/components/Button'
+import { PlusIcon } from '../../shared/components/LineIcons'
 import { MoveRefusalDialog } from '../../shared/components/MoveRefusalDialog'
 import { MoveToast } from '../../shared/components/MoveToast'
 import { useAssignAndMoveTaskMutation } from '../../shared/hooks/useAssignAndMoveTaskMutation'
@@ -401,7 +402,7 @@ export function BoardPage() {
         <div className="rounded-xl border border-dashed border-dashed-border px-[var(--space-4)] py-[var(--space-6)] text-center text-text-muted">
           <p className="m-0 mb-[var(--space-1)] text-[length:var(--font-size-lg)] font-semibold text-text">No tasks in this project yet</p>
           <p className="m-0">Create the first task to get the board going.</p>
-          <Button type="button" variant="primary" className="mt-[var(--space-3)]" onClick={() => setNewTaskOpen(true)}>
+          <Button type="button" variant="primary" iconLeft={<PlusIcon />} className="mt-[var(--space-3)]" onClick={() => setNewTaskOpen(true)}>
             New task
           </Button>
         </div>

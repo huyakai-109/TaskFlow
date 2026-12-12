@@ -61,7 +61,7 @@ interface TopbarProps {
  *   switcher; the project name appears nowhere else on screen.
  * - far left: the sidebar toggle (desktop: collapse to the icon rail and back;
  *   390px: the menu button that opens the drawer).
- * - right: Search (`⌘K`) and New task (`C`) whenever there is a project to act
+ * - right: Search (Ctrl/Cmd+K) and New task (`C`) whenever there is a project to act
  *   on (the URL's, or the sticky last-used one), the bell, and the avatar
  *   menu (Profile, Theme, Log out); the theme lives only in that menu. There is no My tasks link here; it is
  *   in the sidebar, under the project block (shell mock v6).
