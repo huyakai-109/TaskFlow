@@ -479,10 +479,10 @@ Reference: Azure DevOps. Organisation home lists the projects, and a project swi
 /profile                          unchanged
 /accounts                         Admin only
 ```
-- **Project switcher:** the top of the sidebar, above the project navigation. It shows the current project name and "my role" and lists my projects, plus "All projects" and "+ New project" for creators. The last used project is remembered per user (local storage) and drives the landing redirect.
-- **Projects page:** cards or a list with name, description excerpt, **my role** chip, member count, open task count, and a **Create project** button only with `CreateProjects`. Empty state: "You're not in any project yet. Ask a project manager to add you", with Create for creators.
+- **Project switcher (as built, approved shell mock `docs/design/mocks/f12-projects-shell-mock.html`):** the project crumb of the top bar's breadcrumb `TaskFlow / [Project ⌄] / Page`, not a sidebar box. It lists my projects with role chips, plus "All projects" and "+ New project" for creators. The last used project is remembered per user (local storage); it is the sticky project that the sidebar keeps on every page, and it drives the landing redirect and the fallbacks.
+- **Projects page (as built):** title "Projects" (sidebar item "All projects"), cards with name, description, **my role** chip, "N members · M open", and a **Create project** button only with `CreateProjects`. Empty state: "You're not in any project yet. Ask a project manager to add you", with Create for creators. No tabs. My tasks (`/my-tasks`) has project filter chips ("All projects" default).
 - **Create project dialog:** name (required, 100 max) and description (1000 max). On success, go to the new board.
-- **Project navigation (as built):** Board, My tasks, Overdue, Team capacity, Reports, then Settings (Manager) or Members (Member). Each item is shown from the project's `myPermissions`. There is no count badge on My tasks.
+- **Project navigation (as built):** the sidebar is on every page for a non-Admin: the sticky project's block (tile, name, my role), Board, Overdue, Team capacity, Reports, Members (each from the project's `myPermissions`), a hairline, My tasks and All projects; "Project settings" (Manager) and the collapse arrow at the bottom. The top bar has the sidebar toggle at the far left and no My tasks link; there is no profile block in the sidebar (the avatar menu has Profile and Log out).
 - **Project settings → Members** (Manager only in the nav, read-only list for Members):
   - a table of avatar, name, role (dropdown for Managers), status (inactive tag) and remove
   - an "Add member" picker searching candidates (2+ characters) with a role choice
@@ -490,7 +490,7 @@ Reference: Azure DevOps. Organisation home lists the projects, and a project swi
   - a remove confirmation lists what will happen (open tasks unassigned, reviews released)
   - "Leave project" for oneself
 - **Admin detection (client):** the token permission `ManageUsers`. Fragile if another role ever receives it; see SPEC §14 backlog.
-- **Admin:** no project switcher, no project nav, and no bell. The sidebar shows Accounts and Profile. Accounts gains a "Locked until …" status and an **Unlock** action (PR1).
+- **Admin:** no project switcher, no project nav, no bell, no search, no New task. The top bar is the toggle, mark and name, theme toggle and avatar menu; the sidebar shows Accounts only. Accounts gains a "Locked until …" status and an **Unlock** action (PR1).
 - **Admin wording for orphaned projects (PR3, Accounts):**
   - The **Deactivate confirm** for a user with `soleManagerOfProjectCount > 0`: "{name} is the only manager of {N} project(s). If you deactivate this account, those projects keep working but nobody can manage their members or plan their work. To fix that later, reactivate {name}."
   - The **Account row and detail** for a *deactivated* user with `soleManagerOfProjectCount > 0`: a warning tag "Only manager of {N} project(s)" and the hint "Reactivate to restore management of those projects." The button next to the hint is labelled **Reactivate** (as built; the approved mock says "Activate").
