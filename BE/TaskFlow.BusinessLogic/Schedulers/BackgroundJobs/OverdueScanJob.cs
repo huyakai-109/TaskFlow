@@ -1,6 +1,7 @@
 using TaskFlow.BusinessLogic.Services;
 using TaskFlow.Common.Constants;
 using TaskFlow.Common.Helpers;
+using TaskFlow.DataAccess.Scoping;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -31,6 +32,12 @@ namespace TaskFlow.BusinessLogic.Schedulers.BackgroundJobs
                 var today = DateTimeHelper.GetDtOffset().ToDateInZone(timeZoneName);
 
                 await using var scope = scopeFactory.CreateAsyncScope();
+
+                // f12 §4.2: the scan reads every project's tasks - it runs as the
+                // system scope (no HttpContext here, so the default would see
+                // nothing). Set before any DbContext in this scope is used.
+                scope.ServiceProvider.GetRequiredService<IDataScopeOverride>().RunAsSystem();
+
                 var scanService = scope.ServiceProvider.GetRequiredService<ITaskOverdueScanService>();
 
                 await scanService.Run(today, context.CancellationToken);

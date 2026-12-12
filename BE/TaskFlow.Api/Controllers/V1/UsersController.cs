@@ -24,7 +24,6 @@ namespace TaskFlow.Api.Controllers.V1
     {
         [HttpGet]
         [Route("")]
-        [Authorize(Policy = Permissions.Tasks.ViewTasks)]
         [ProducesResponseType(typeof(ResultRes<List<UserRes>>), StatusCodes.Status200OK)]
         public async Task<IActionResult> GetList()
         {
@@ -32,7 +31,16 @@ namespace TaskFlow.Api.Controllers.V1
 
             try
             {
-                var users = await userService.GetList();
+                var actorUserId = this.User.Claims.GetUserId();
+
+                // f12 Q13 compat: Default's members only, until PR3.
+                var (errorCode, users) = await userService.GetList(ProjectConstants.DefaultProjectId, actorUserId);
+
+                if (!string.IsNullOrEmpty(errorCode))
+                {
+                    response.ErrorCode = errorCode;
+                    return BusinessFailure(response);
+                }
 
                 response.Success = true;
                 response.Result = Mapper.Map<List<UserRes>>(users);
@@ -47,16 +55,26 @@ namespace TaskFlow.Api.Controllers.V1
         }
 
         [HttpGet]
+        // f12 §3: GET projects/{projectId}/workload; GET users/workload is the
+        // Q13 compat route, bound to Default until PR3 removes it.
         [Route("workload")]
-        [Authorize(Policy = Permissions.Tasks.ViewTasks)]
+        [Route("~/api/v{version:apiVersion}/projects/{projectId:long}/workload")]
         [ProducesResponseType(typeof(ResultRes<List<WorkloadRes>>), StatusCodes.Status200OK)]
-        public async Task<IActionResult> GetWorkload()
+        public async Task<IActionResult> GetWorkload([FromRoute] long? projectId = null)
         {
             var response = new ResultRes<List<WorkloadRes>>();
 
             try
             {
-                var workload = await userService.GetWorkload();
+                var actorUserId = this.User.Claims.GetUserId();
+
+                var (errorCode, workload) = await userService.GetWorkload(projectId ?? ProjectConstants.DefaultProjectId, actorUserId);
+
+                if (!string.IsNullOrEmpty(errorCode))
+                {
+                    response.ErrorCode = errorCode;
+                    return BusinessFailure(response);
+                }
 
                 response.Success = true;
                 response.Result = Mapper.Map<List<WorkloadRes>>(workload);
@@ -351,8 +369,9 @@ namespace TaskFlow.Api.Controllers.V1
         // support avoids re-downloading an unchanged avatar.
         [HttpGet]
         [Route("{id:long}/avatar")]
-        // f12 R4: any signed-in user (Admin keeps its own avatar). PR2 adds the
-        // shares-a-project visibility rule; until then every user may read any avatar, as before.
+        // f12 R4: any signed-in user may call it; the service serves the picture
+        // only to the user, someone sharing a project with them, or a
+        // ManageUsers holder - anyone else gets the missing-user response.
         [Authorize]
         public async Task<IActionResult> GetAvatar([FromRoute] long id, CancellationToken cancellationToken)
         {
@@ -360,7 +379,9 @@ namespace TaskFlow.Api.Controllers.V1
 
             try
             {
-                var (errorCode, objectKey) = await userService.GetAvatarObjectKey(id);
+                var actorUserId = this.User.Claims.GetUserId();
+                var callerManagesUsers = this.User.Claims.GetUserRoleClaims().Contains(Permissions.Users.ManageUsers);
+                var (errorCode, objectKey) = await userService.GetAvatarObjectKey(id, actorUserId, callerManagesUsers);
                 if (!string.IsNullOrEmpty(errorCode))
                 {
                     response.ErrorCode = errorCode;

@@ -9,6 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 using TaskFlow.Api.Models.Responses.Auth;
 using TaskFlow.Api.Models.Responses.Base;
 using TaskFlow.Api.Models.Responses.Tasks;
+using TaskFlow.Common.Constants;
 using TaskFlow.Common.Enums;
 using TaskFlow.DataAccess.Entities;
 using TaskFlow.Tests.Fixtures;
@@ -218,6 +219,7 @@ namespace TaskFlow.Tests.Http
             await using var context = _dbFixture.CreateContext();
             var task = new TaskItem
             {
+                ProjectId = ProjectConstants.DefaultProjectId,
                 Title = title,
                 Status = status,
                 Priority = priority,
@@ -258,6 +260,7 @@ namespace TaskFlow.Tests.Http
                 await using var context = _dbFixture.CreateContext();
                 var roleEntity = await context.Set<Role>().SingleAsync(r => r.Name == role);
                 context.Add(new UserRole { UserId = newUserId, RoleId = roleEntity.Id });
+                await TestProjects.JoinDefaultAsync(context, newUserId, roleEntity);
                 await context.SaveChangesAsync();
             }
 

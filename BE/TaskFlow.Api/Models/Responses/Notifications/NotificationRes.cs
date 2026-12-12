@@ -8,6 +8,12 @@ namespace TaskFlow.Api.Models.Responses.Notifications
 
         public long TaskId { get; set; }
 
+        // f12 §3 / §6: additive - the task's project, for the bell's
+        // project tag (one inbox across projects, §4.4).
+        public long ProjectId { get; set; }
+
+        public string ProjectName { get; set; } = string.Empty;
+
         public TaskNotificationEvent Event { get; set; }
 
         public bool IsRead { get; set; }

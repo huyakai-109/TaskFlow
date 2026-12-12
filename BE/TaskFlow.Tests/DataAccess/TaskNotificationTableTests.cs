@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using TaskFlow.Common.Constants;
 using TaskFlow.Common.Enums;
 using TaskFlow.DataAccess.Entities;
 using TaskFlow.Tests.Fixtures;
@@ -32,6 +33,7 @@ namespace TaskFlow.Tests.DataAccess
             await using var seedContext = _fixture.CreateContext();
             var task = new TaskItem
             {
+                ProjectId = ProjectConstants.DefaultProjectId,
                 Title = "Needs rework",
                 Status = TaskWorkflowStatus.InProgress,
                 Priority = TaskPriority.Normal,

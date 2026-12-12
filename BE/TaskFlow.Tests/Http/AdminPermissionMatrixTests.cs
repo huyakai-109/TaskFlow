@@ -53,7 +53,7 @@ namespace TaskFlow.Tests.Http
             "/metrics",
             "GET api/v{version:apiVersion}/auth/check",
 
-            // Presence connection (Join itself requires ViewTasks, PresenceHubTests).
+            // Presence connection (Join itself requires project membership, PresenceHubTests).
             "/hubs/presence",
             "/hubs/presence/negotiate",
 
@@ -83,6 +83,65 @@ namespace TaskFlow.Tests.Http
             "POST api/v{version:apiVersion}/example",
         ];
 
+        // f12 PR2 Gate A Q2/Q10: project work carries no permission policy any
+        // more - access is the project-role check inside the service. Admin
+        // passes authorization on these routes but, holding no project
+        // membership (R9), gets the not-found response or an empty list
+        // (Admin_GetsNotFoundOrEmpty_OnProjectWorkRoutes). Listed separately
+        // so a new policy-free route still fails the allow-list test.
+        private static readonly string[] ProjectScopedRoutes =
+        [
+            "POST api/v{version:apiVersion}/tasks",
+            "GET api/v{version:apiVersion}/tasks",
+            "GET api/v{version:apiVersion}/tasks/board",
+            "GET api/v{version:apiVersion}/tasks/{id:long}",
+            "PUT api/v{version:apiVersion}/tasks/{id:long}",
+            "DELETE api/v{version:apiVersion}/tasks/{id:long}",
+            "PUT api/v{version:apiVersion}/tasks/{id:long}/status",
+            "PUT api/v{version:apiVersion}/tasks/{id:long}/reopen",
+            "PUT api/v{version:apiVersion}/tasks/{id:long}/priority",
+            "PUT api/v{version:apiVersion}/tasks/{id:long}/due-date",
+            "PUT api/v{version:apiVersion}/tasks/{id:long}/assignee",
+            "PUT api/v{version:apiVersion}/tasks/{id:long}/take-review",
+            "PUT api/v{version:apiVersion}/tasks/{id:long}/finish-review",
+            "PUT api/v{version:apiVersion}/tasks/{id:long}/step-off-review",
+            "GET api/v{version:apiVersion}/tasks/{taskId:long}/history",
+            "GET api/v{version:apiVersion}/tasks/{taskId:long}/time-entries",
+            "POST api/v{version:apiVersion}/tasks/{taskId:long}/time-entries",
+            "PUT api/v{version:apiVersion}/tasks/{taskId:long}/time-entries/{id:long}",
+            "DELETE api/v{version:apiVersion}/tasks/{taskId:long}/time-entries/{id:long}",
+            "GET api/v{version:apiVersion}/tasks/{taskId:long}/time-summary",
+            "GET api/v{version:apiVersion}/reports/scorecard",
+            "GET api/v{version:apiVersion}/reports/team",
+            "GET api/v{version:apiVersion}/reports/tasks",
+            "GET api/v{version:apiVersion}/reports/export",
+            "GET api/v{version:apiVersion}/notifications",
+            "PUT api/v{version:apiVersion}/notifications/{id:long}/read",
+            "PUT api/v{version:apiVersion}/notifications/read-all",
+            "GET api/v{version:apiVersion}/users",
+            "GET api/v{version:apiVersion}/users/workload",
+            // f12 PR2 Gate D2 (POST projects keeps its CreateProjects policy).
+            "GET api/v{version:apiVersion}/projects",
+            "GET api/v{version:apiVersion}/projects/{projectId:long}",
+            "PUT api/v{version:apiVersion}/projects/{projectId:long}",
+            "GET api/v{version:apiVersion}/projects/{projectId:long}/members",
+            "GET api/v{version:apiVersion}/projects/{projectId:long}/member-candidates",
+            "POST api/v{version:apiVersion}/projects/{projectId:long}/members",
+            "PUT api/v{version:apiVersion}/projects/{projectId:long}/members/{userId:long}/role",
+            "DELETE api/v{version:apiVersion}/projects/{projectId:long}/members/{userId:long}",
+            // f12 PR2 Gate D3: the project-scoped task collections, workload and reports.
+            "POST api/v{version:apiVersion}/projects/{projectId:long}/tasks",
+            "GET api/v{version:apiVersion}/projects/{projectId:long}/tasks",
+            "GET api/v{version:apiVersion}/projects/{projectId:long}/tasks/board",
+            "GET api/v{version:apiVersion}/projects/{projectId:long}/workload",
+            "GET api/v{version:apiVersion}/projects/{projectId:long}/reports/scorecard",
+            "GET api/v{version:apiVersion}/projects/{projectId:long}/reports/team",
+            "GET api/v{version:apiVersion}/projects/{projectId:long}/reports/tasks",
+            "GET api/v{version:apiVersion}/projects/{projectId:long}/reports/export",
+        ];
+
+        private const string AnyVersion = "00000000-0000-0000-0000-000000000001";
+
         [Fact]
         public async Task Login_AdminToken_CarriesOnlyManageUsers()
         {
@@ -95,40 +154,83 @@ namespace TaskFlow.Tests.Http
             Assert.Equal([Permissions.Users.ManageUsers], rolePolicies);
         }
 
+        // f12 PR2 Gate A Q2 (AC1 amended): Admin is in no project (R9), so on
+        // project work it gets exactly what a non-member gets - the operation's
+        // not-found response, or an empty list for lists and the bell - never
+        // a 403. Each request is shape-valid so it reaches the service; the
+        // task, entry and notification ids need not exist (R14: same answer).
         [Theory]
-        [InlineData("GET", "api/v1/tasks/board")]
-        [InlineData("GET", "api/v1/tasks")]
-        [InlineData("POST", "api/v1/tasks")]
-        [InlineData("GET", "api/v1/tasks/1")]
-        [InlineData("PUT", "api/v1/tasks/1/status")]
-        [InlineData("PUT", "api/v1/tasks/1/assignee")]
-        [InlineData("PUT", "api/v1/tasks/1/priority")]
-        [InlineData("PUT", "api/v1/tasks/1/reopen")]
-        [InlineData("PUT", "api/v1/tasks/1/take-review")]
-        [InlineData("DELETE", "api/v1/tasks/1")]
-        [InlineData("GET", "api/v1/tasks/1/history")]
-        [InlineData("GET", "api/v1/tasks/1/time-entries")]
-        [InlineData("POST", "api/v1/tasks/1/time-entries")]
-        [InlineData("GET", "api/v1/tasks/1/time-summary")]
-        [InlineData("GET", "api/v1/reports/scorecard")]
-        [InlineData("GET", "api/v1/reports/team")]
-        [InlineData("GET", "api/v1/reports/tasks")]
-        [InlineData("GET", "api/v1/reports/export")]
-        [InlineData("GET", "api/v1/notifications")]
-        [InlineData("PUT", "api/v1/notifications/1/read")]
-        [InlineData("PUT", "api/v1/notifications/read-all")]
-        [InlineData("GET", "api/v1/users")]
-        [InlineData("GET", "api/v1/users/workload")]
-        public async Task Admin_Gets403_OnTaskReportNotificationTimeLogAndPickerRoutes(string method, string url)
+        [InlineData("GET", "api/v1/tasks/board", null, ProjectControllerMS.Get.NotFound)]
+        [InlineData("POST", "api/v1/tasks", """{"title":"Admin probe"}""", TaskControllerMS.Create.ProjectNotFound)]
+        [InlineData("GET", "api/v1/tasks/1", null, TaskControllerMS.Get.NotFound)]
+        [InlineData("PUT", "api/v1/tasks/1/status", """{"status":"Todo","version":"00000000-0000-0000-0000-000000000001"}""", TaskControllerMS.Move.NotFound)]
+        [InlineData("PUT", "api/v1/tasks/1/assignee", """{"assigneeId":null,"version":"00000000-0000-0000-0000-000000000001"}""", TaskControllerMS.Assign.NotFound)]
+        [InlineData("PUT", "api/v1/tasks/1/priority", """{"priority":"High","version":"00000000-0000-0000-0000-000000000001"}""", TaskControllerMS.UpdatePriority.NotFound)]
+        [InlineData("PUT", "api/v1/tasks/1/reopen", """{"reason":"Admin probe","version":"00000000-0000-0000-0000-000000000001"}""", TaskControllerMS.Reopen.NotFound)]
+        [InlineData("PUT", "api/v1/tasks/1/take-review", """{"version":"00000000-0000-0000-0000-000000000001"}""", TaskControllerMS.TakeReview.NotFound)]
+        [InlineData("DELETE", "api/v1/tasks/1?version=" + AnyVersion, null, TaskControllerMS.Delete.NotFound)]
+        [InlineData("GET", "api/v1/tasks/1/history", null, TaskHistoryControllerMS.GetList.TaskNotFound)]
+        [InlineData("GET", "api/v1/tasks/1/time-entries", null, TimeEntryControllerMS.GetList.TaskNotFound)]
+        [InlineData("POST", "api/v1/tasks/1/time-entries", """{"kind":"Work","minutes":30,"workedOn":"2026-12-01"}""", TimeEntryControllerMS.Create.TaskNotFound)]
+        [InlineData("GET", "api/v1/tasks/1/time-summary", null, TimeEntryControllerMS.GetSummary.TaskNotFound)]
+        [InlineData("GET", "api/v1/reports/scorecard?from=2026-11-01&to=2026-11-30", null, ProjectControllerMS.Get.NotFound)]
+        [InlineData("GET", "api/v1/reports/team?from=2026-11-01&to=2026-11-30", null, ProjectControllerMS.Get.NotFound)]
+        [InlineData("GET", "api/v1/reports/tasks?from=2026-11-01&to=2026-11-30&metric=Done", null, ProjectControllerMS.Get.NotFound)]
+        [InlineData("GET", "api/v1/reports/export?from=2026-11-01&to=2026-11-30&dataset=Buckets", null, ProjectControllerMS.Get.NotFound)]
+        [InlineData("PUT", "api/v1/notifications/1/read", null, NotificationControllerMS.MarkRead.NotFound)]
+        [InlineData("GET", "api/v1/users", null, ProjectControllerMS.Get.NotFound)]
+        [InlineData("GET", "api/v1/users/workload", null, ProjectControllerMS.Get.NotFound)]
+        [InlineData("GET", "api/v1/projects/1/tasks/board", null, ProjectControllerMS.Get.NotFound)]
+        [InlineData("GET", "api/v1/projects/1/tasks", null, ProjectControllerMS.Get.NotFound)]
+        [InlineData("POST", "api/v1/projects/1/tasks", """{"title":"Admin probe"}""", TaskControllerMS.Create.ProjectNotFound)]
+        [InlineData("GET", "api/v1/projects/1/workload", null, ProjectControllerMS.Get.NotFound)]
+        [InlineData("GET", "api/v1/projects/1/reports/scorecard?from=2026-11-01&to=2026-11-30", null, ProjectControllerMS.Get.NotFound)]
+        [InlineData("GET", "api/v1/projects/1/reports/team?from=2026-11-01&to=2026-11-30", null, ProjectControllerMS.Get.NotFound)]
+        [InlineData("GET", "api/v1/projects/1/reports/tasks?from=2026-11-01&to=2026-11-30&metric=Done", null, ProjectControllerMS.Get.NotFound)]
+        [InlineData("GET", "api/v1/projects/1/reports/export?from=2026-11-01&to=2026-11-30&dataset=Buckets", null, ProjectControllerMS.Get.NotFound)]
+        public async Task Admin_GetsNotFound_OnProjectWorkRoutes(string method, string url, string? json, string expectedErrorCode)
         {
             var admin = await CreateUserAndLoginAsync("Admin");
 
             var response = await admin.Client.SendAsync(new HttpRequestMessage(new HttpMethod(method), url)
             {
-                Content = method is "POST" or "PUT" ? JsonContent.Create(new { }) : null,
+                Content = json == null ? null : new StringContent(json, Encoding.UTF8, "application/json"),
             });
+            var body = await response.Content.ReadFromJsonAsync<ExecutionRes>();
 
-            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Equal(expectedErrorCode, body!.ErrorCode);
+        }
+
+        // Lists and the bell: 200 and nothing, even when a Default task is
+        // assigned to the Admin and carries an unread notification for them
+        // (data from before PR1, Q6).
+        [Theory]
+        [InlineData("GET", "api/v1/tasks", null)]
+        [InlineData("GET", "api/v1/notifications", null)]
+        [InlineData("PUT", "api/v1/notifications/read-all", "{}")]
+        [InlineData("GET", "api/v1/projects", null)]
+        public async Task Admin_GetsEmptySuccess_OnProjectWorkLists(string method, string url, string? json)
+        {
+            var admin = await CreateUserAndLoginAsync("Admin");
+            await SeedDefaultTaskWithUnreadNotificationAsync(admin.UserId);
+
+            var response = await admin.Client.SendAsync(new HttpRequestMessage(new HttpMethod(method), url)
+            {
+                Content = json == null ? null : new StringContent(json, Encoding.UTF8, "application/json"),
+            });
+            using var body = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            var result = body.RootElement.GetProperty("result");
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            if (result.ValueKind == System.Text.Json.JsonValueKind.Array)
+            {
+                Assert.Equal(0, result.GetArrayLength());
+            }
+            else
+            {
+                Assert.Equal(0, result.GetInt32());
+            }
         }
 
         [Fact]
@@ -220,8 +322,10 @@ namespace TaskFlow.Tests.Http
         }
 
         // Fails if a route Admin must keep (profile, workflow, accounts) starts
-        // requiring a permission Admin no longer holds, or if a task/report
-        // route becomes reachable for Admin again.
+        // requiring a permission Admin no longer holds, or if any other route
+        // becomes passable for Admin by policy. f12 PR2: project-work routes
+        // are passable by policy on purpose and listed in ProjectScopedRoutes;
+        // the project check answers them (Admin_GetsNotFound_OnProjectWorkRoutes).
         [Fact]
         public void AdminReachableRoutes_MatchTheReviewedAllowList()
         {
@@ -233,19 +337,19 @@ namespace TaskFlow.Tests.Http
                 .Order(StringComparer.Ordinal)
                 .ToArray();
 
-            var expected = ExpectedAdminReachableRoutes.Order(StringComparer.Ordinal).ToArray();
+            var expected = ExpectedAdminReachableRoutes.Concat(ProjectScopedRoutes).Order(StringComparer.Ordinal).ToArray();
             Assert.True(
                 expected.SequenceEqual(reachable),
                 "Admin-reachable routes changed. Actual list:\n" + string.Join("\n", reachable.Select(r => $"\"{r}\",")));
         }
 
-        // f12 §8.4: a token issued before RemoveAdminProjectPermissions was
-        // applied still carries the old task claims, and the server honours
-        // them until the token expires (≤15 min, Jwt:ExpirationMinutes). This
-        // is accepted, not revoked (no deny-list, ADR 0006). The next login or
-        // refresh re-reads RoleClaims and drops them.
+        // f12 §8.4 (PR1): a token issued before RemoveAdminProjectPermissions
+        // still carries the old task claims. f12 PR2: task access no longer
+        // reads those claims - it is the project role, read from the database
+        // on every request - so the old token gets the same not-found as a new
+        // one, immediately rather than at expiry.
         [Fact]
-        public async Task AdminTokenIssuedBeforePr1_KeepsTaskAccessUntilItExpires_ThenANewTokenDoesNot()
+        public async Task AdminTokenIssuedBeforePr1_GetsTheSameNotFoundAsANewToken_ClaimsAreIgnored()
         {
             var admin = await CreateUserAndLoginAsync("Admin");
             string[] preF12AdminClaims =
@@ -264,8 +368,40 @@ namespace TaskFlow.Tests.Http
             var withOldToken = await oldClient.GetAsync("api/v1/tasks/board");
             var withNewToken = await admin.Client.GetAsync("api/v1/tasks/board");
 
-            Assert.Equal(HttpStatusCode.OK, withOldToken.StatusCode);
-            Assert.Equal(HttpStatusCode.Forbidden, withNewToken.StatusCode);
+            var oldBody = await withOldToken.Content.ReadFromJsonAsync<ExecutionRes>();
+            var newBody = await withNewToken.Content.ReadFromJsonAsync<ExecutionRes>();
+
+            Assert.Equal(HttpStatusCode.BadRequest, withOldToken.StatusCode);
+            Assert.Equal(ProjectControllerMS.Get.NotFound, oldBody!.ErrorCode);
+            Assert.Equal(HttpStatusCode.BadRequest, withNewToken.StatusCode);
+            Assert.Equal(ProjectControllerMS.Get.NotFound, newBody!.ErrorCode);
+        }
+
+        // A Default task assigned to the Admin with an unread notification for
+        // them - rows that predate PR1 (Q6). The Admin must still see none of it.
+        private async Task SeedDefaultTaskWithUnreadNotificationAsync(long adminUserId)
+        {
+            await using var context = _dbFixture.CreateContext();
+            var task = new TaskItem
+            {
+                ProjectId = ProjectConstants.DefaultProjectId,
+                Title = $"Admin list probe {Guid.NewGuid():N}",
+                Status = TaskFlow.Common.Enums.TaskWorkflowStatus.Todo,
+                Priority = TaskFlow.Common.Enums.TaskPriority.Normal,
+                AssigneeId = adminUserId,
+                Version = Guid.NewGuid(),
+            };
+            context.Add(task);
+            await context.SaveChangesAsync();
+
+            context.Add(new TaskNotification
+            {
+                RecipientUserId = adminUserId,
+                TaskId = task.Id,
+                Event = TaskFlow.Common.Enums.TaskNotificationEvent.Assigned,
+                IsRead = false,
+            });
+            await context.SaveChangesAsync();
         }
 
         // ---- Helpers ----
@@ -338,6 +474,7 @@ namespace TaskFlow.Tests.Http
                 await using var context = _dbFixture.CreateContext();
                 var roleEntity = await context.Set<Role>().SingleAsync(r => r.Name == roleName);
                 context.Add(new UserRole { UserId = user.Id, RoleId = roleEntity.Id });
+                await TestProjects.JoinDefaultAsync(context, user.Id, roleEntity);
                 await context.SaveChangesAsync();
             }
 

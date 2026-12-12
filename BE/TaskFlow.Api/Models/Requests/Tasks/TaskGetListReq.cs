@@ -28,6 +28,11 @@ namespace TaskFlow.Api.Models.Requests.Tasks
         [Range(1, long.MaxValue)]
         public long? ReviewerId { get; set; }
 
+        // f12 §3 / AC17: optional; a project the caller is not a member of
+        // gives an empty page (the membership filter scopes every row).
+        [Range(1, long.MaxValue)]
+        public long? ProjectId { get; set; }
+
         [EnumDataType(typeof(TaskSortOrder))]
         public TaskSortOrder Sort { get; set; } = TaskSortOrder.Priority;
 

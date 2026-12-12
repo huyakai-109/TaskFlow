@@ -79,10 +79,11 @@ namespace TaskFlow.Tests.DataAccess
         }
 
         // f12 §8.1: ids are fixed per row, never positional. Expected ids are the
-        // spec's literal blocks: Admin keeps only 15, Manager 1001-1017, Member 2001-2006.
+        // spec's literal blocks: Admin keeps only 15, Manager 1001-1018 (1018
+        // CreateProjects, f12 PR2 M1), Member 2001-2006.
         [Theory]
         [InlineData("Admin", new long[] { 15 })]
-        [InlineData("Manager", new long[] { 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1012, 1013, 1014, 1015, 1016, 1017 })]
+        [InlineData("Manager", new long[] { 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1012, 1013, 1014, 1015, 1016, 1017, 1018 })]
         [InlineData("Member", new long[] { 2001, 2002, 2003, 2004, 2005, 2006 })]
         public async Task RoleClaims_UseFixedSeedIds_MatchingRolePoliciesSeededClaims(string roleName, long[] expectedIds)
         {

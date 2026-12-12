@@ -16,26 +16,42 @@ namespace TaskFlow.BusinessLogic.Services
 {
     public interface IReportService
     {
-        Task<(string ErrorCode, ReportScorecardResDto? Result)> GetScorecard(long? userId, DateOnly from, DateOnly to, ReportGranularity granularity, long actorUserId, string[] callerPermissions);
+        Task<(string ErrorCode, ReportScorecardResDto? Result)> GetScorecard(long projectId, long? userId, DateOnly from, DateOnly to, ReportGranularity granularity, long actorUserId);
 
-        Task<(string ErrorCode, ReportTeamResDto? Result)> GetTeam(DateOnly from, DateOnly to);
+        Task<(string ErrorCode, ReportTeamResDto? Result)> GetTeam(long projectId, DateOnly from, DateOnly to, long actorUserId);
 
-        Task<(string ErrorCode, Pagination<ReportTaskResDto>? Page)> GetTasks(long? userId, DateOnly from, DateOnly to, ReportTaskMetric metric, int start, int length, long actorUserId, string[] callerPermissions);
+        Task<(string ErrorCode, Pagination<ReportTaskResDto>? Page)> GetTasks(long projectId, long? userId, DateOnly from, DateOnly to, ReportTaskMetric metric, int start, int length, long actorUserId);
 
-        Task<(string ErrorCode, byte[]? Content, string? FileName)> Export(long? userId, DateOnly from, DateOnly to, ReportGranularity granularity, ReportExportDataset dataset, long actorUserId, string[] callerPermissions);
+        Task<(string ErrorCode, byte[]? Content, string? FileName)> Export(long projectId, long? userId, DateOnly from, DateOnly to, ReportGranularity granularity, ReportExportDataset dataset, long actorUserId);
     }
 
     // f09-reports.md "Technical contract": everything computed on read from
     // Tasks + TaskHistories (ADR 0008 decision 1). No write path, no
     // tracking (R17). Validation order: range -> scope -> user -> compute.
-    public class ReportService(IConfiguration configuration, IUnitOfWork unitOfWork, ILogger<ReportService> logger) : IReportService
+    public class ReportService(IConfiguration configuration, IUnitOfWork unitOfWork, IProjectAccessService projectAccessService, ILogger<ReportService> logger) : IReportService
     {
         private readonly string _timeZone = configuration.GetSection(ConfigKeys.Workflow.TimeZone).Get<string>()!;
         private readonly int _limit = configuration.GetSection(ConfigKeys.Workflow.MaxInProgressPerAssignee).Get<int>();
 
-        public async Task<(string ErrorCode, ReportScorecardResDto? Result)> GetScorecard(long? userId, DateOnly from, DateOnly to, ReportGranularity granularity, long actorUserId, string[] callerPermissions)
+        public async Task<(string ErrorCode, ReportScorecardResDto? Result)> GetScorecard(long projectId, long? userId, DateOnly from, DateOnly to, ReportGranularity granularity, long actorUserId)
         {
             var stopwatch = Stopwatch.StartNew();
+
+            // f12 §3 / §4.1: the project first - a missing project and a
+            // non-member both get Project.Get.NotFound (R14), before any
+            // parameter is looked at; then the project role's permission.
+            var access = await projectAccessService.ForProject(projectId, actorUserId);
+            if (access == null)
+            {
+                return (ProjectControllerMS.Get.NotFound, null);
+            }
+
+            if (!access.Has(Permissions.Tasks.ViewTasks))
+            {
+                return (ProjectControllerMS.Access.Forbidden, null);
+            }
+
+            var callerPermissions = access.Permissions;
 
             var rangeError = ValidateRange(from, to, granularity, ReportControllerMS.GetScorecard.InvalidRange, ReportControllerMS.GetScorecard.RangeInFuture, ReportControllerMS.GetScorecard.RangeTooLarge, ReportControllerMS.GetScorecard.TooManyBuckets);
             if (!string.IsNullOrEmpty(rangeError))
@@ -53,14 +69,14 @@ namespace TaskFlow.BusinessLogic.Services
             if (userId.HasValue)
             {
                 subjectUser = await unitOfWork.GetRepository<User>().FindById(userId.Value);
-                if (subjectUser == null)
+                if (subjectUser == null || !await IsProjectMember(projectId, subjectUser.Id))
                 {
                     return (ReportControllerMS.GetScorecard.UserNotFound, null);
                 }
             }
 
             var teamScope = !userId.HasValue;
-            var (facts, dataAvailableSince) = await LoadFactsAsync(from, to);
+            var (facts, dataAvailableSince) = await LoadFactsAsync(projectId, from, to);
             var now = DateTimeHelper.GetDtOffset();
             var buckets = ReportBucketBuilder.Build(from, to, granularity, dataAvailableSince, now, _timeZone);
 
@@ -84,7 +100,7 @@ namespace TaskFlow.BusinessLogic.Services
             ReportTeamMedianDto? teamMedian = null;
             if (!teamScope && hasViewReports)
             {
-                teamMedian = await BuildTeamMedian(facts, from, to, totalsStartUtc, totalsEndUtc);
+                teamMedian = await BuildTeamMedian(projectId, facts, from, to, totalsStartUtc, totalsEndUtc);
             }
 
             var result = new ReportScorecardResDto
@@ -100,9 +116,23 @@ namespace TaskFlow.BusinessLogic.Services
             return (string.Empty, result);
         }
 
-        public async Task<(string ErrorCode, ReportTeamResDto? Result)> GetTeam(DateOnly from, DateOnly to)
+        public async Task<(string ErrorCode, ReportTeamResDto? Result)> GetTeam(long projectId, DateOnly from, DateOnly to, long actorUserId)
         {
             var stopwatch = Stopwatch.StartNew();
+
+            // f12 §3 / §4.1: the project first - a missing project and a
+            // non-member both get Project.Get.NotFound (R14), before any
+            // parameter is looked at; then the project role's permission.
+            var access = await projectAccessService.ForProject(projectId, actorUserId);
+            if (access == null)
+            {
+                return (ProjectControllerMS.Get.NotFound, null);
+            }
+
+            if (!access.Has(Permissions.Reports.ViewReports))
+            {
+                return (ProjectControllerMS.Access.Forbidden, null);
+            }
 
             var rangeError = ValidateRange(from, to, ReportGranularity.Week, ReportControllerMS.GetTeam.InvalidRange, ReportControllerMS.GetTeam.RangeInFuture, ReportControllerMS.GetTeam.RangeTooLarge, null);
             if (!string.IsNullOrEmpty(rangeError))
@@ -110,7 +140,7 @@ namespace TaskFlow.BusinessLogic.Services
                 return (rangeError, null);
             }
 
-            var (facts, dataAvailableSince) = await LoadFactsAsync(from, to);
+            var (facts, dataAvailableSince) = await LoadFactsAsync(projectId, from, to);
             var now = DateTimeHelper.GetDtOffset();
             var buckets = ReportBucketBuilder.Build(from, to, ReportGranularity.Week, dataAvailableSince, now, _timeZone);
 
@@ -120,7 +150,7 @@ namespace TaskFlow.BusinessLogic.Services
 
             var teamTotals = ReportCalculator.BuildMetricSet(facts, teamScope: true, holderId: null, from, to, totalsStartUtc, totalsEndUtc, _timeZone, includeLoad: anyDataInRange);
 
-            var roster = await BuildRosterAsync(facts, from, to);
+            var roster = await BuildRosterAsync(projectId, facts, from, to);
 
             // Roster-wide bulk form (groups facts by holder once) instead of
             // one BuildMetricSet pass per member - O(tasks + users), not
@@ -174,8 +204,23 @@ namespace TaskFlow.BusinessLogic.Services
             return (string.Empty, result);
         }
 
-        public async Task<(string ErrorCode, Pagination<ReportTaskResDto>? Page)> GetTasks(long? userId, DateOnly from, DateOnly to, ReportTaskMetric metric, int start, int length, long actorUserId, string[] callerPermissions)
+        public async Task<(string ErrorCode, Pagination<ReportTaskResDto>? Page)> GetTasks(long projectId, long? userId, DateOnly from, DateOnly to, ReportTaskMetric metric, int start, int length, long actorUserId)
         {
+            // f12 §3 / §4.1: the project first - a missing project and a
+            // non-member both get Project.Get.NotFound (R14), before any
+            // parameter is looked at; then the project role's permission.
+            var access = await projectAccessService.ForProject(projectId, actorUserId);
+            if (access == null)
+            {
+                return (ProjectControllerMS.Get.NotFound, null);
+            }
+
+            if (!access.Has(Permissions.Tasks.ViewTasks))
+            {
+                return (ProjectControllerMS.Access.Forbidden, null);
+            }
+
+            var callerPermissions = access.Permissions;
             var rangeError = ValidateRange(from, to, ReportGranularity.Day, ReportControllerMS.GetTasks.InvalidRange, ReportControllerMS.GetTasks.RangeInFuture, ReportControllerMS.GetTasks.RangeTooLarge, null, enforceDayLimit: false);
             if (!string.IsNullOrEmpty(rangeError))
             {
@@ -191,13 +236,13 @@ namespace TaskFlow.BusinessLogic.Services
             if (userId.HasValue)
             {
                 var subjectUser = await unitOfWork.GetRepository<User>().FindById(userId.Value);
-                if (subjectUser == null)
+                if (subjectUser == null || !await IsProjectMember(projectId, subjectUser.Id))
                 {
                     return (ReportControllerMS.GetTasks.UserNotFound, null);
                 }
             }
 
-            var (facts, _) = await LoadFactsAsync(from, to);
+            var (facts, _) = await LoadFactsAsync(projectId, from, to);
             var rows = BuildDrillDownRows(facts, userId, from, to, metric);
 
             var ordered = rows.OrderByDescending(r => r.OccurredAt).ThenByDescending(r => r.TaskId).ToList();
@@ -209,9 +254,25 @@ namespace TaskFlow.BusinessLogic.Services
             return (string.Empty, page);
         }
 
-        public async Task<(string ErrorCode, byte[]? Content, string? FileName)> Export(long? userId, DateOnly from, DateOnly to, ReportGranularity granularity, ReportExportDataset dataset, long actorUserId, string[] callerPermissions)
+        public async Task<(string ErrorCode, byte[]? Content, string? FileName)> Export(long projectId, long? userId, DateOnly from, DateOnly to, ReportGranularity granularity, ReportExportDataset dataset, long actorUserId)
         {
             var stopwatch = Stopwatch.StartNew();
+
+            // f12 §3 / §4.1: the project first - a missing project and a
+            // non-member both get Project.Get.NotFound (R14), before any
+            // parameter is looked at; then the project role's permission.
+            var access = await projectAccessService.ForProject(projectId, actorUserId);
+            if (access == null)
+            {
+                return (ProjectControllerMS.Get.NotFound, null, null);
+            }
+
+            if (!access.Has(Permissions.Reports.ExportReports))
+            {
+                return (ProjectControllerMS.Access.Forbidden, null, null);
+            }
+
+            var callerPermissions = access.Permissions;
 
             var rangeError = ValidateRange(from, to, granularity, ReportControllerMS.Export.InvalidRange, ReportControllerMS.Export.RangeInFuture, ReportControllerMS.Export.RangeTooLarge, ReportControllerMS.Export.TooManyBuckets);
             if (!string.IsNullOrEmpty(rangeError))
@@ -229,7 +290,7 @@ namespace TaskFlow.BusinessLogic.Services
             if (userId.HasValue)
             {
                 subjectUser = await unitOfWork.GetRepository<User>().FindById(userId.Value);
-                if (subjectUser == null)
+                if (subjectUser == null || !await IsProjectMember(projectId, subjectUser.Id))
                 {
                     return (ReportControllerMS.Export.UserNotFound, null, null);
                 }
@@ -241,7 +302,7 @@ namespace TaskFlow.BusinessLogic.Services
             }
 
             var teamScope = !userId.HasValue;
-            var (facts, dataAvailableSince) = await LoadFactsAsync(from, to);
+            var (facts, dataAvailableSince) = await LoadFactsAsync(projectId, from, to);
             var now = DateTimeHelper.GetDtOffset();
             var buckets = ReportBucketBuilder.Build(from, to, granularity, dataAvailableSince, now, _timeZone);
 
@@ -256,7 +317,7 @@ namespace TaskFlow.BusinessLogic.Services
                     break;
                 case ReportExportDataset.Members:
                     header = ReportCsvHeaders.Members;
-                    var roster = await BuildRosterAsync(facts, from, to);
+                    var roster = await BuildRosterAsync(projectId, facts, from, to);
                     var totalsStartUtc = buckets.Count > 0 ? buckets[0].MeasuredStartUtc : from.LocalStartOfDayToUtc(_timeZone);
                     var totalsEndUtc = buckets.Count > 0 ? buckets[^1].MeasuredEndUtcExclusive : to.AddDays(1).LocalStartOfDayToUtc(_timeZone);
                     rows = roster
@@ -287,7 +348,13 @@ namespace TaskFlow.BusinessLogic.Services
 
             var csvBytes = CsvBuilder.Build(header, rows);
             var subjectName = teamScope ? ReportRules.TeamSubject : (subjectUser?.UserName ?? userId!.Value.ToString());
-            var fileName = $"{ReportRules.ExportFileNamePrefix}-{Sanitize(subjectName)}-{from.ToString(DateTimeFormats.Date)}-{to.ToString(DateTimeFormats.Date)}-{dataset.ToString().ToLowerInvariant()}.{GlobalConstants.Files.CsvExtension}";
+            // f12 §5 (F09 row): the file name carries the project name. The
+            // caller is a member (checked above), so reading it leaks nothing.
+            var projectName = await unitOfWork.DbContext.Set<Project>().AsNoTracking()
+                .Where(p => p.Id == projectId)
+                .Select(p => p.Name)
+                .FirstOrDefaultAsync() ?? string.Empty;
+            var fileName = $"{ReportRules.ExportFileNamePrefix}-{Sanitize(projectName)}-{Sanitize(subjectName)}-{from.ToString(DateTimeFormats.Date)}-{to.ToString(DateTimeFormats.Date)}-{dataset.ToString().ToLowerInvariant()}.{GlobalConstants.Files.CsvExtension}";
 
             // R17: export logs the subject/range/dataset/row count, never
             // content. Dates are formatted explicitly (DateOnly's default
@@ -335,6 +402,14 @@ namespace TaskFlow.BusinessLogic.Services
             return string.Empty;
         }
 
+        // f12 §3: a report's userId must be a member of the project; anyone
+        // else gets the operation's existing *.UserNotFound.
+        private async Task<bool> IsProjectMember(long projectId, long userId)
+        {
+            return await unitOfWork.DbContext.Set<ProjectMember>()
+                .AnyAsync(pm => pm.ProjectId == projectId && pm.UserId == userId);
+        }
+
         private static bool IsSelfOnlyViolation(long? userId, long actorUserId, bool hasViewReports)
         {
             if (hasViewReports)
@@ -347,12 +422,23 @@ namespace TaskFlow.BusinessLogic.Services
 
         // ---- Queries (Technical contract: at most 4 round trips + chunking) ----
 
-        private async Task<(List<ReportTaskFacts> Facts, DateOnly? DataAvailableSince)> LoadFactsAsync(DateOnly from, DateOnly to)
+        //
+        // f12 §5 F09: reports are per project - both queries below are limited
+        // to projectId explicitly. IgnoreQueryFilters allow-list entry: the
+        // report must include soft-deleted tasks in range (and the earliest
+        // history of a since-deleted task), so the filter is dropped and the
+        // project is re-applied by hand. The caller's membership of projectId
+        // was checked by ForProject before this runs.
+        private async Task<(List<ReportTaskFacts> Facts, DateOnly? DataAvailableSince)> LoadFactsAsync(long projectId, DateOnly from, DateOnly to)
         {
-            // Query 1.
-            var earliest = await unitOfWork.DbContext.Set<TaskHistory>().AsNoTracking()
-                .OrderBy(h => h.CreatedAt)
-                .Select(h => (DateTimeOffset?)h.CreatedAt)
+            // Query 1: earliest history of this project's tasks only - a
+            // global minimum would reveal other projects' activity dates.
+            var projectTasks = unitOfWork.DbContext.Set<TaskItem>().IgnoreQueryFilters().Where(t => t.ProjectId == projectId);
+            var earliest = await (
+                from h in unitOfWork.DbContext.Set<TaskHistory>().AsNoTracking()
+                join t in projectTasks on h.TaskId equals t.Id
+                orderby h.CreatedAt
+                select (DateTimeOffset?)h.CreatedAt)
                 .FirstOrDefaultAsync();
             var dataAvailableSince = earliest?.ToDateInZone(_timeZone);
 
@@ -363,7 +449,8 @@ namespace TaskFlow.BusinessLogic.Services
             var candidateTasks = await unitOfWork.DbContext.Set<TaskItem>()
                 .IgnoreQueryFilters()
                 .AsNoTracking()
-                .Where(t => t.CreatedAt < toUtcExclusive
+                .Where(t => t.ProjectId == projectId
+                    && t.CreatedAt < toUtcExclusive
                     && !(t.Status == TaskWorkflowStatus.Done && t.CompletedAt < fromUtc)
                     && !(t.IsDeleted && t.UpdatedAt < fromUtc))
                 .Select(t => new { t.Id, t.Title, t.Status, t.Priority, t.AssigneeId, t.DueDate, t.IsDeleted, t.CreatedAt })
@@ -420,10 +507,14 @@ namespace TaskFlow.BusinessLogic.Services
 
         // R11 roster: every active user, plus any inactive or deleted user
         // with activity in range - resolved by name with IgnoreQueryFilters().
-        private async Task<List<User>> BuildRosterAsync(List<ReportTaskFacts> facts, DateOnly from, DateOnly to)
+        // f12 §5 F09: "every active user" is now every active member of the
+        // project; people with activity in range on this project's tasks
+        // (inactive, deleted, or since removed from the project) still appear.
+        private async Task<List<User>> BuildRosterAsync(long projectId, List<ReportTaskFacts> facts, DateOnly from, DateOnly to)
         {
+            var memberIds = unitOfWork.DbContext.Set<ProjectMember>().Where(pm => pm.ProjectId == projectId).Select(pm => pm.UserId);
             var activeUsers = await unitOfWork.DbContext.Set<User>().AsNoTracking()
-                .Where(u => u.DeactivatedAt == null)
+                .Where(u => u.DeactivatedAt == null && memberIds.Contains(u.Id))
                 .ToListAsync();
 
             var activityIds = CollectHolderIdsInRange(facts, from, to, _timeZone);
@@ -495,9 +586,9 @@ namespace TaskFlow.BusinessLogic.Services
 
         // ---- Team median (R12) ----
 
-        private async Task<ReportTeamMedianDto> BuildTeamMedian(List<ReportTaskFacts> facts, DateOnly from, DateOnly to, DateTimeOffset startUtc, DateTimeOffset endUtc)
+        private async Task<ReportTeamMedianDto> BuildTeamMedian(long projectId, List<ReportTaskFacts> facts, DateOnly from, DateOnly to, DateTimeOffset startUtc, DateTimeOffset endUtc)
         {
-            var roster = await BuildRosterAsync(facts, from, to);
+            var roster = await BuildRosterAsync(projectId, facts, from, to);
             var members = roster.Select(u => ReportCalculator.BuildMetricSet(facts, teamScope: false, u.Id, from, to, startUtc, endUtc, _timeZone, includeLoad: true)).ToList();
             return BuildTeamMedianFromMetricSets(members);
         }

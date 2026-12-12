@@ -9,6 +9,8 @@ using Microsoft.Extensions.DependencyInjection;
 using TaskFlow.Api.Models.Responses.Auth;
 using TaskFlow.Api.Models.Responses.Base;
 using TaskFlow.Api.Models.Responses.Tasks;
+using TaskFlow.Common.Constants;
+using TaskFlow.Common.Constants.Messages;
 using TaskFlow.Common.Enums;
 using TaskFlow.DataAccess.Entities;
 using TaskFlow.Tests.Fixtures;
@@ -261,14 +263,20 @@ namespace TaskFlow.Tests.Http
         // ---- AC18: caller without ViewTasks is forbidden, no data (regression) ----
 
         [Fact]
-        public async Task Board_CallerWithoutViewTasksPermission_IsForbidden_NoData()
+        // f12 PR2 (Gate A Q10): the compat board is Default's board; a caller
+        // in no role is not a member - Project.Get.NotFound, never a list.
+        public async Task Board_CallerNotAMemberOfDefault_GetsProjectNotFound_NoData()
         {
             await SeedTaskAsync("Should not be visible", TaskPriority.Urgent, dueDate: null);
             var noPermissionCaller = await CreateAuthenticatedClientAsync(role: null);
 
             var response = await noPermissionCaller.Client.GetAsync("api/v1/tasks/board");
+            var raw = await response.Content.ReadAsStringAsync();
+            var body = System.Text.Json.JsonSerializer.Deserialize<ExecutionRes>(raw, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
 
-            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Equal(ProjectControllerMS.Get.NotFound, body!.ErrorCode);
+            Assert.DoesNotContain("Should not be visible", raw);
         }
 
         // ---- AC19: any authenticated caller with ViewTasks sees every task (regression) ----
@@ -568,6 +576,7 @@ namespace TaskFlow.Tests.Http
             await using var context = _dbFixture.CreateContext();
             var task = new TaskItem
             {
+                ProjectId = ProjectConstants.DefaultProjectId,
                 Title = title,
                 Status = status,
                 Priority = priority,
@@ -607,6 +616,7 @@ namespace TaskFlow.Tests.Http
                 await using var context = _dbFixture.CreateContext();
                 var roleEntity = await context.Set<Role>().SingleAsync(r => r.Name == role);
                 context.Add(new UserRole { UserId = newUserId, RoleId = roleEntity.Id });
+                await TestProjects.JoinDefaultAsync(context, newUserId, roleEntity);
                 await context.SaveChangesAsync();
             }
 

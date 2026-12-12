@@ -3,6 +3,8 @@ using TaskFlow.BusinessLogic.Cache;
 using TaskFlow.BusinessLogic.Schedulers;
 using TaskFlow.BusinessLogic.Services;
 using TaskFlow.BusinessLogic.Storage;
+using TaskFlow.Api.Scoping;
+using TaskFlow.DataAccess.Scoping;
 using TaskFlow.Repositories.UoW;
 
 namespace TaskFlow.Api.Configurations
@@ -14,6 +16,7 @@ namespace TaskFlow.Api.Configurations
         public static void AddCoreDependencies(this IServiceCollection collection, IConfiguration configuration, bool skipQuartz = false)
         {
             collection.AddHttpContextAccessor();
+            collection.AddDataScope();
             collection.AddServices();
             collection.AddUnitOfWork(configuration);
             collection.AddCacheService(configuration);
@@ -27,8 +30,19 @@ namespace TaskFlow.Api.Configurations
             collection.AddStorage(configuration);
         }
 
+        // f12 §4.2: one HttpDataScope per DI scope, seen by MyDbContext as
+        // IDataScope and by jobs and the presence hub as IDataScopeOverride.
+        private static void AddDataScope(this IServiceCollection collection)
+        {
+            collection.AddScoped<HttpDataScope>();
+            collection.AddScoped<IDataScope>(sp => sp.GetRequiredService<HttpDataScope>());
+            collection.AddScoped<IDataScopeOverride>(sp => sp.GetRequiredService<HttpDataScope>());
+        }
+
         private static void AddServices(this IServiceCollection collection)
         {
+            collection.AddScoped<IProjectAccessService, ProjectAccessService>();
+            collection.AddScoped<IProjectService, ProjectService>();
             collection.AddScoped<IAuthService, AuthService>();
             collection.AddScoped<IExampleService, ExampleService>();
             collection.AddScoped<ITaskService, TaskService>();

@@ -6,6 +6,9 @@ namespace TaskFlow.BusinessLogic.Dtos.Tasks
     {
         public long Id { get; set; }
 
+        // f12 §3, additive.
+        public long ProjectId { get; set; }
+
         public string Title { get; set; } = string.Empty;
 
         public string? Description { get; set; }

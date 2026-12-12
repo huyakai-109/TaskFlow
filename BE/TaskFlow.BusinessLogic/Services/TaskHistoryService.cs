@@ -13,30 +13,33 @@ namespace TaskFlow.BusinessLogic.Services
 {
     public interface ITaskHistoryService
     {
-        Task<(string ErrorCode, Pagination<TaskHistoryResDto>? Page)> GetList(long taskId, int start, int length);
+        Task<(string ErrorCode, Pagination<TaskHistoryResDto>? Page)> GetList(long taskId, long actorUserId, int start, int length);
     }
 
-    public class TaskHistoryService(IConfiguration configuration, IUnitOfWork unitOfWork) : ITaskHistoryService
+    public class TaskHistoryService(IConfiguration configuration, IUnitOfWork unitOfWork, IProjectAccessService projectAccessService) : ITaskHistoryService
     {
         private readonly string _timeZone = configuration.GetSection(ConfigKeys.Workflow.TimeZone).Get<string>()!;
 
         // f04-audit.md T3: oldest first, ORDER BY CreatedAt, Id (AC18's
-        // deterministic tie-break). The existence check and the actor join
-        // both use IgnoreQueryFilters() - a soft-deleted task's trail still
-        // reads (AC20) and an entry by a since-deleted user still resolves a
-        // name - while a genuinely missing id still fails (AC19). No
-        // repository method exposes IgnoreQueryFilters, so this is the one
-        // read that goes through IUnitOfWork.DbContext directly rather than
-        // GetRepository<T>().
-        public async Task<(string ErrorCode, Pagination<TaskHistoryResDto>? Page)> GetList(long taskId, int start, int length)
+        // deterministic tie-break). A soft-deleted task's trail still reads
+        // (AC20) and a genuinely missing id still fails (AC19). f12 §4.2: the
+        // existence check is ForTask(includeDeleted: true), which also
+        // requires membership of the task's project - a non-member gets the
+        // same TaskNotFound as a missing id (R14). The actor join still uses
+        // IgnoreQueryFilters() on Users so an entry by a since-deleted user
+        // resolves a name; that goes through IUnitOfWork.DbContext directly
+        // because no repository method exposes IgnoreQueryFilters.
+        public async Task<(string ErrorCode, Pagination<TaskHistoryResDto>? Page)> GetList(long taskId, long actorUserId, int start, int length)
         {
-            var taskExists = await unitOfWork.DbContext.Set<TaskItem>()
-                .IgnoreQueryFilters()
-                .AnyAsync(t => t.Id == taskId);
-
-            if (!taskExists)
+            var access = await projectAccessService.ForTask(taskId, actorUserId, includeDeleted: true);
+            if (access == null)
             {
                 return (TaskHistoryControllerMS.GetList.TaskNotFound, null);
+            }
+
+            if (!access.Has(Permissions.Tasks.ViewTasks))
+            {
+                return (ProjectControllerMS.Access.Forbidden, null);
             }
 
             var histories = await unitOfWork.GetRepository<TaskHistory>().QueryAll();

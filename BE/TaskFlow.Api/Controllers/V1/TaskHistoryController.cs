@@ -6,6 +6,7 @@ using TaskFlow.Api.Models.Responses.TaskHistories;
 using TaskFlow.BusinessLogic.Services;
 using TaskFlow.Common.Constants;
 using TaskFlow.Common.Constants.Messages;
+using TaskFlow.Common.Helpers;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -20,7 +21,6 @@ namespace TaskFlow.Api.Controllers.V1
     {
         [HttpGet]
         [Route("")]
-        [Authorize(Policy = Permissions.Tasks.ViewTasks)]
         [ProducesResponseType(typeof(PaginationResultRes<List<TaskHistoryRes>>), StatusCodes.Status200OK)]
         public async Task<IActionResult> GetList([FromRoute] long taskId, [FromQuery] TaskHistoryGetListReq request)
         {
@@ -28,12 +28,14 @@ namespace TaskFlow.Api.Controllers.V1
 
             try
             {
-                var (errorCode, page) = await taskHistoryService.GetList(taskId, request.Start, request.Length);
+                var actorUserId = this.User.Claims.GetUserId();
+
+                var (errorCode, page) = await taskHistoryService.GetList(taskId, actorUserId, request.Start, request.Length);
 
                 if (!string.IsNullOrEmpty(errorCode))
                 {
                     response.ErrorCode = errorCode;
-                    return BadRequest(response);
+                    return BusinessFailure(response);
                 }
 
                 response.Success = true;

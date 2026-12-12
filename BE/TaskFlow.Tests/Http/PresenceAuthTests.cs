@@ -77,6 +77,7 @@ namespace TaskFlow.Tests.Http
                 await using var context = _dbFixture.CreateContext();
                 var roleEntity = await context.Set<Role>().SingleAsync(r => r.Name == "Member");
                 context.Add(new UserRole { UserId = user.Id, RoleId = roleEntity.Id });
+                await TestProjects.JoinDefaultAsync(context, user.Id, roleEntity);
                 await context.SaveChangesAsync();
             }
 

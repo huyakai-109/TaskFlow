@@ -53,6 +53,9 @@
 
                 // ADR 0009 / f11 M2: appended at the end -> 1017.
                 (1017, Permissions.Tasks.ReviewTasks),
+
+                // f12 §8.2 M1 (AddProjects): system Manager may create projects.
+                (1018, Permissions.Projects.CreateProjects),
             ];
 
             public static readonly string[] AllowedPermissions = [.. SeededClaims.Select(c => c.Permission)];

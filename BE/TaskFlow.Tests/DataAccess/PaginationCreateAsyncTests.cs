@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using TaskFlow.BusinessLogic.Dtos.Base;
+using TaskFlow.Common.Constants;
 using TaskFlow.Common.Enums;
 using TaskFlow.DataAccess.Entities;
 using TaskFlow.Tests.Fixtures;
@@ -28,6 +29,7 @@ namespace TaskFlow.Tests.DataAccess
             {
                 context.Add(new TaskItem
                 {
+                    ProjectId = ProjectConstants.DefaultProjectId,
                     Title = $"Paged task {i}",
                     Status = TaskWorkflowStatus.Backlog,
                     Priority = TaskPriority.Normal,

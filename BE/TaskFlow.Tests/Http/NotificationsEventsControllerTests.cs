@@ -6,6 +6,7 @@ using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using MySqlConnector;
 using TaskFlow.Api.Models.Responses.Auth;
 using TaskFlow.Api.Models.Responses.Base;
 using TaskFlow.Api.Models.Responses.Notifications;
@@ -196,19 +197,48 @@ namespace TaskFlow.Tests.Http
             var doomed = await CreateAuthenticatedClientAsync("Member");
             var task = await CreateTaskAtReviewAsync(mgr.Client, holder);
 
-            await using (var context = _dbFixture.CreateContext())
+            // f12 PR2 (Gate D1 decision): ProjectMembers.UserId (ON DELETE
+            // RESTRICT) blocks the hard delete, and removing the membership
+            // first would turn the request into a not-found before it writes.
+            // So the user row alone is deleted with foreign-key checks off on
+            // ONE explicit connection opened here (mydb_test only - the
+            // fixture refuses any other database). The same connection turns
+            // the checks back on and removes the dangling membership row in
+            // the finally block below. Never copy this into production code
+            // or a shared fixture.
+            Assert.EndsWith("_test", new MySqlConnectionStringBuilder(_dbFixture.ConnectionString).Database, StringComparison.OrdinalIgnoreCase);
+            await using var fkOffConnection = new MySqlConnection(_dbFixture.ConnectionString);
+            await fkOffConnection.OpenAsync();
+            await ExecuteAsync(fkOffConnection, "DELETE FROM `UserRoles` WHERE `UserId` = @id", doomed.UserId);
+            await ExecuteAsync(fkOffConnection, "DELETE FROM `UserTokens` WHERE `UserId` = @id", doomed.UserId);
+            try
             {
-                context.RemoveRange(context.Set<UserRole>().Where(ur => ur.UserId == doomed.UserId));
-                context.RemoveRange(context.Set<UserToken>().Where(t => t.UserId == doomed.UserId));
-                context.Remove(await context.Set<User>().SingleAsync(u => u.Id == doomed.UserId));
-                await context.SaveChangesAsync();
+                await ExecuteAsync(fkOffConnection, "SET FOREIGN_KEY_CHECKS = 0");
+                await ExecuteAsync(fkOffConnection, "DELETE FROM `Users` WHERE `Id` = @id", doomed.UserId);
+
+                var response = await doomed.Client.PutAsJsonAsync($"api/v1/tasks/{task.Id}/take-review", new { version = task.Version });
+                var body = await response.Content.ReadFromJsonAsync<ResultRes<TaskDetailRes>>(JsonOptions);
+
+                Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+                Assert.Equal(TaskControllerMS.TakeReview.Exception, body!.ErrorCode);
+            }
+            finally
+            {
+                try
+                {
+                    await ExecuteAsync(fkOffConnection, "DELETE FROM `ProjectMembers` WHERE `UserId` = @id", doomed.UserId);
+                }
+                finally
+                {
+                    await ExecuteAsync(fkOffConnection, "SET FOREIGN_KEY_CHECKS = 1");
+                }
             }
 
-            var response = await doomed.Client.PutAsJsonAsync($"api/v1/tasks/{task.Id}/take-review", new { version = task.Version });
-            var body = await response.Content.ReadFromJsonAsync<ResultRes<TaskDetailRes>>(JsonOptions);
-
-            Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
-            Assert.Equal(TaskControllerMS.TakeReview.Exception, body!.ErrorCode);
+            // No orphan membership row is left behind (any user, not only doomed).
+            await using (var orphanCheck = new MySqlCommand("SELECT COUNT(*) FROM `ProjectMembers` pm LEFT JOIN `Users` u ON u.`Id` = pm.`UserId` WHERE u.`Id` IS NULL", fkOffConnection))
+            {
+                Assert.Equal(0L, Convert.ToInt64(await orphanCheck.ExecuteScalarAsync()));
+            }
 
             // Create already wrote one Assigned notification for this task
             // (mgr != holder) - the FK failure under test must add no
@@ -252,19 +282,19 @@ namespace TaskFlow.Tests.Http
         }
 
         [Fact]
-        public async Task ReviewQueue_IsEmpty_WhenCallerLacksReviewTasks()
+        public async Task ReviewQueue_IsEmpty_WhenCallerHasReviewTasksInNoProject()
         {
             var mgr = await CreateAuthenticatedClientAsync("Manager");
             var m1 = await CreateAuthenticatedClientAsync("Member");
             await CreateTaskAtReviewAsync(mgr.Client, m1);
 
-            // AC15/AC20: a caller with ViewTasks but no ReviewTasks - every
-            // seeded role has ReviewTasks after M2, so this needs a crafted
-            // role (role: null has no ViewTasks either, which 403s on the
-            // GetList call itself rather than exercising R15's own filter).
-            var noReviewTasks = await CreateClientWithoutReviewTasksAsync();
+            // AC15/AC20. f12 PR2: ReviewTasks comes from a project role and
+            // both roles hold it, so the caller without it is one in no
+            // project. GET tasks is cross-project and needs no policy any more,
+            // so this reaches R15's own filter (empty, not a 403).
+            var nonMember = await CreateAuthenticatedClientAsync(null);
 
-            Assert.Equal(0, await GetReviewQueueTotalAsync(noReviewTasks.Client));
+            Assert.Equal(0, await GetReviewQueueTotalAsync(nonMember.Client));
         }
 
         [Fact]
@@ -402,6 +432,7 @@ namespace TaskFlow.Tests.Http
             await using var context = _dbFixture.CreateContext();
             var task = new TaskItem
             {
+                ProjectId = ProjectConstants.DefaultProjectId,
                 Title = $"Legacy notification fixture {Guid.NewGuid():N}",
                 Status = TaskWorkflowStatus.InProgress,
                 Priority = TaskPriority.Normal,
@@ -464,6 +495,7 @@ namespace TaskFlow.Tests.Http
             await using var context = _dbFixture.CreateContext();
             var task = new TaskItem
             {
+                ProjectId = ProjectConstants.DefaultProjectId,
                 Title = $"Legacy done {Guid.NewGuid():N}",
                 Status = TaskWorkflowStatus.Done,
                 Priority = TaskPriority.Normal,
@@ -517,31 +549,6 @@ namespace TaskFlow.Tests.Http
             return body!.Pagination!.TotalItems;
         }
 
-        // AC15: every seeded role carries ReviewTasks after M2 - a caller
-        // with the Member permission set minus ReviewTasks needs a crafted
-        // role, seeded directly (CreateAuthenticatedClientAsync resolves any
-        // role by name, so this reuses it once the role exists).
-        private async Task<(HttpClient Client, long UserId)> CreateClientWithoutReviewTasksAsync()
-        {
-            var roleName = $"NoReviewTasks-{Guid.NewGuid():N}";
-
-            await using (var context = _dbFixture.CreateContext())
-            {
-                var role = new Role { Name = roleName, NormalizedName = roleName.ToUpperInvariant(), DisplayName = roleName };
-                context.Add(role);
-                await context.SaveChangesAsync();
-
-                foreach (var permission in RolePolicies.Member.AllowedPermissions.Where(p => p != Permissions.Tasks.ReviewTasks))
-                {
-                    context.Add(new RoleClaim { RoleId = role.Id, ClaimType = RolePolicies.ClaimType, ClaimValue = permission });
-                }
-
-                await context.SaveChangesAsync();
-            }
-
-            return await CreateAuthenticatedClientAsync(roleName);
-        }
-
         private async Task<(HttpClient Client, long UserId)> CreateAuthenticatedClientAsync(string? role)
         {
             var userName = $"f11events-{Guid.NewGuid():N}";
@@ -568,6 +575,7 @@ namespace TaskFlow.Tests.Http
                 await using var context = _dbFixture.CreateContext();
                 var roleEntity = await context.Set<Role>().SingleAsync(r => r.Name == role);
                 context.Add(new UserRole { UserId = newUserId, RoleId = roleEntity.Id });
+                await TestProjects.JoinDefaultAsync(context, newUserId, roleEntity);
                 await context.SaveChangesAsync();
             }
 
@@ -581,6 +589,19 @@ namespace TaskFlow.Tests.Http
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", loginBody!.Result!.Token);
 
             return (client, newUserId);
+        }
+
+        // Only for the real-database-failure test above: runs one statement on
+        // the explicit connection that test opened (parameterised).
+        private static async Task ExecuteAsync(MySqlConnection connection, string sql, long? id = null)
+        {
+            await using var command = new MySqlCommand(sql, connection);
+            if (id.HasValue)
+            {
+                command.Parameters.AddWithValue("@id", id.Value);
+            }
+
+            await command.ExecuteNonQueryAsync();
         }
     }
 }

@@ -423,7 +423,9 @@ namespace TaskFlow.Tests.Http
         // ---- AC16 (assign) + AC17 + AC22 ----
 
         [Fact]
-        public async Task Assign_Refuses_WhenCallerLacksAssignTasksPermission_EvenWhenTargetIsAtCapacity_CountUnchanged()
+        // f12 PR2 (Gate A Q10): a caller in no role is in no project - the
+        // task's not-found instead of 403 (R14). Still no side effect.
+        public async Task Assign_Refuses_WhenCallerIsNotAProjectMember_EvenWhenTargetIsAtCapacity_CountUnchanged()
         {
             var mover = await CreateAuthenticatedClientAsync("Manager");
             var a = await CreateAuthenticatedClientAsync("Member");
@@ -436,8 +438,10 @@ namespace TaskFlow.Tests.Http
 
             var noPermissionCaller = await CreateAuthenticatedClientAsync(role: null);
             var response = await noPermissionCaller.Client.PutAsJsonAsync($"api/v1/tasks/{task.Id}/assignee", new { assigneeId = b.UserId, version = task.Version });
+            var body = await response.Content.ReadFromJsonAsync<ExecutionRes>();
 
-            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Equal(TaskControllerMS.Assign.NotFound, body!.ErrorCode);
             Assert.Equal(1, await CountActiveInProgressAsync(a.UserId));
             Assert.Equal(3, await CountActiveInProgressAsync(b.UserId));
         }
@@ -570,16 +574,15 @@ namespace TaskFlow.Tests.Http
             var configuration = _factory.Services.GetRequiredService<IConfiguration>();
             await using var contextA = _dbFixture.CreateContext();
             await using var contextB = _dbFixture.CreateContext();
-            var serviceA = new TaskService(configuration, new UnitOfWork(contextA, new HttpContextAccessor()), NullLogger<TaskService>.Instance);
-            var serviceB = new TaskService(configuration, new UnitOfWork(contextB, new HttpContextAccessor()), NullLogger<TaskService>.Instance);
+            var serviceA = TestServices.CreateTaskService(configuration, contextA);
+            var serviceB = TestServices.CreateTaskService(configuration, contextB);
 
             // D12: cross-user reassignment needs AssignAnyone (Manager/Admin).
-            var permissions = new[] { Permissions.Tasks.AssignTasks, Permissions.Tasks.AssignAnyone };
             var assignX = new TaskAssignReqDto { AssigneeId = b.UserId, Version = taskX.Version };
             var assignY = new TaskAssignReqDto { AssigneeId = b.UserId, Version = taskY.Version };
 
-            var resultA = serviceA.Assign(taskX.Id, assignX, mover.UserId, permissions);
-            var resultB = serviceB.Assign(taskY.Id, assignY, mover.UserId, permissions);
+            var resultA = serviceA.Assign(taskX.Id, assignX, mover.UserId);
+            var resultB = serviceB.Assign(taskY.Id, assignY, mover.UserId);
             await Task.WhenAll(resultA, resultB);
 
             var outcomes = new[] { await resultA, await resultB };
@@ -706,6 +709,7 @@ namespace TaskFlow.Tests.Http
                 await using var context = _dbFixture.CreateContext();
                 var roleEntity = await context.Set<Role>().SingleAsync(r => r.Name == role);
                 context.Add(new UserRole { UserId = newUserId, RoleId = roleEntity.Id });
+                await TestProjects.JoinDefaultAsync(context, newUserId, roleEntity);
                 await context.SaveChangesAsync();
             }
 

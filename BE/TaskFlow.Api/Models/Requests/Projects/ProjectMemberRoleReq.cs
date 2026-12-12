@@ -1,0 +1,15 @@
+using System.ComponentModel.DataAnnotations;
+using TaskFlow.Common.Enums;
+
+namespace TaskFlow.Api.Models.Requests.Projects
+{
+    public class ProjectMemberRoleReq
+    {
+        [Required]
+        [EnumDataType(typeof(ProjectRole))]
+        public ProjectRole Role { get; set; }
+
+        [Required]
+        public Guid? Version { get; set; }
+    }
+}

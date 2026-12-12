@@ -22,6 +22,7 @@
             Reports.ViewReports,
             Reports.ExportReports,
             Tasks.ReviewTasks,
+            Projects.CreateProjects,
         ];
 
         /// <summary>
@@ -77,6 +78,16 @@
         public struct Users
         {
             public const string ManageUsers = "ManageUsers";
+        }
+
+        // f12 R1/R6 / ADR 0011 §2: CreateProjects is the one system-level
+        // project claim (token, policy, seeded to system Manager).
+        // ManageProjectMembers is a project-level permission only: it comes
+        // from ProjectRolePolicies, never from the token, so it is not in All.
+        public struct Projects
+        {
+            public const string CreateProjects = "CreateProjects";
+            public const string ManageProjectMembers = "ManageProjectMembers";
         }
     }
 }

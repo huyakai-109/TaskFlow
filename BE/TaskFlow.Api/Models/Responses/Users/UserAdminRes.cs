@@ -23,6 +23,12 @@ namespace TaskFlow.Api.Models.Responses.Users
 
         public int AccessFailedCount { get; set; }
 
+        // f12 §4.5 (Q7, amended after Gate A): non-deleted projects where this
+        // user holds a Manager row and no OTHER active Manager exists, whatever
+        // this user's own state. The only project information Admin gets: a
+        // number, no names or ids.
+        public int SoleManagerOfProjectCount { get; set; }
+
         public DateTimeOffset CreatedAt { get; set; }
 
         public string? AvatarUrl { get; set; }

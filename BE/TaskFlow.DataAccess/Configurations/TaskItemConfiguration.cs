@@ -27,7 +27,24 @@ namespace TaskFlow.DataAccess.Configurations
                 .HasForeignKey(i => i.ReviewerId)
                 .OnDelete(DeleteBehavior.Restrict);
 
-            builder.HasQueryFilter(i => !i.IsDeleted);
+            // f12 R17 / §7: no navigation property, matching the user FKs above.
+            builder
+                .HasOne<Project>()
+                .WithMany()
+                .HasForeignKey(i => i.ProjectId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            // Query filter (soft delete + project membership): declared in
+            // MyDbContext.ApplyProjectScopeFilters, which reads the context's
+            // data scope (f12 §4.2).
+
+            // f12 §5 F03/F10, §7: the board and list queries (ProjectId = x,
+            // IsDeleted = 0, Status). The one composite that does not lead with
+            // IsDeleted: ProjectId must lead so this index also serves the FK
+            // (EF then creates no separate IX_Tasks_ProjectId). Created by M3's
+            // hand-written single ALTER TABLE.
+            builder.HasIndex(i => new { i.ProjectId, i.IsDeleted, i.Status })
+                .HasDatabaseName("IX_Tasks_ProjectId_IsDeleted_Status");
 
             // IsDeleted leads every composite: MySQL has no filtered indexes,
             // so the query filter appends "IsDeleted = 0" to every read.

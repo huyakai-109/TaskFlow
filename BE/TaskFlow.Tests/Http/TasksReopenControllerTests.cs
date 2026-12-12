@@ -201,18 +201,21 @@ namespace TaskFlow.Tests.Http
             // behaves the same as Move's for its own SaveChanges().
             var (task, _, _) = await AdvanceToDoneAsync();
 
+            // f12: the reopener must be a Manager of the task's project
+            // (Default); system Admin (user 1) is no longer a project member (R9).
+            var reopener = await CreateAuthenticatedClientAsync("Manager");
+
             var configuration = _factory.Services.GetRequiredService<IConfiguration>();
 
             await using var contextA = _dbFixture.CreateContext();
             await using var contextB = _dbFixture.CreateContext();
-            var serviceA = new TaskService(configuration, new UnitOfWork(contextA, new HttpContextAccessor()), NullLogger<TaskService>.Instance);
-            var serviceB = new TaskService(configuration, new UnitOfWork(contextB, new HttpContextAccessor()), NullLogger<TaskService>.Instance);
+            var serviceA = TestServices.CreateTaskService(configuration, contextA);
+            var serviceB = TestServices.CreateTaskService(configuration, contextB);
 
             var reopenDto = new TaskReopenReqDto { Reason = "Racing reopen", Version = task.Version };
-            var permissions = new[] { Permissions.Tasks.ReopenTasks };
 
-            var outcomeA = serviceA.Reopen(task.Id, reopenDto, 1, permissions);
-            var outcomeB = serviceB.Reopen(task.Id, reopenDto, 1, permissions);
+            var outcomeA = serviceA.Reopen(task.Id, reopenDto, reopener.UserId);
+            var outcomeB = serviceB.Reopen(task.Id, reopenDto, reopener.UserId);
             await Task.WhenAll(outcomeA, outcomeB);
 
             var outcomes = new[] { await outcomeA, await outcomeB };
@@ -339,6 +342,7 @@ namespace TaskFlow.Tests.Http
                 await using var context = _dbFixture.CreateContext();
                 var roleEntity = await context.Set<Role>().SingleAsync(r => r.Name == role);
                 context.Add(new UserRole { UserId = newUserId, RoleId = roleEntity.Id });
+                await TestProjects.JoinDefaultAsync(context, newUserId, roleEntity);
                 await context.SaveChangesAsync();
             }
 

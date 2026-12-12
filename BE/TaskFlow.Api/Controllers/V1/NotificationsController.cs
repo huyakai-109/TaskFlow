@@ -21,7 +21,6 @@ namespace TaskFlow.Api.Controllers.V1
     {
         [HttpGet]
         [Route("")]
-        [Authorize(Policy = Permissions.Tasks.ViewTasks)]
         [ProducesResponseType(typeof(PaginationResultRes<List<NotificationRes>>), StatusCodes.Status200OK)]
         public async Task<IActionResult> GetList([FromQuery] NotificationGetListReq request)
         {
@@ -48,7 +47,6 @@ namespace TaskFlow.Api.Controllers.V1
 
         [HttpPut]
         [Route("{id:long}/read")]
-        [Authorize(Policy = Permissions.Tasks.ViewTasks)]
         [ProducesResponseType(typeof(ExecutionRes), StatusCodes.Status200OK)]
         public async Task<IActionResult> MarkRead([FromRoute] long id)
         {
@@ -63,7 +61,7 @@ namespace TaskFlow.Api.Controllers.V1
                 if (!string.IsNullOrEmpty(errorCode))
                 {
                     response.ErrorCode = errorCode;
-                    return BadRequest(response);
+                    return BusinessFailure(response);
                 }
 
                 response.Success = true;
@@ -79,7 +77,6 @@ namespace TaskFlow.Api.Controllers.V1
 
         [HttpPut]
         [Route("read-all")]
-        [Authorize(Policy = Permissions.Tasks.ViewTasks)]
         [ProducesResponseType(typeof(ResultRes<int>), StatusCodes.Status200OK)]
         public async Task<IActionResult> MarkAllRead([FromBody] NotificationReadAllReq request)
         {

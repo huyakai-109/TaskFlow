@@ -11,6 +11,7 @@ using TaskFlow.Api.Models.Responses.Base;
 using TaskFlow.Api.Models.Responses.TaskHistories;
 using TaskFlow.Api.Models.Responses.Tasks;
 using TaskFlow.Common.Constants.Messages;
+using TaskFlow.Common.Constants;
 using TaskFlow.Common.Enums;
 using TaskFlow.DataAccess.Entities;
 using TaskFlow.Tests.Fixtures;
@@ -102,6 +103,7 @@ namespace TaskFlow.Tests.Http
             await using var seedContext = _dbFixture.CreateContext();
             var task = new TaskItem
             {
+                ProjectId = ProjectConstants.DefaultProjectId,
                 Title = "Tie-break fixture",
                 Status = TaskWorkflowStatus.Backlog,
                 Priority = TaskPriority.Normal,
@@ -161,15 +163,20 @@ namespace TaskFlow.Tests.Http
         // ---- AC16: 403 without ViewTasks ----
 
         [Fact]
-        public async Task GetList_Refuses_WhenCallerLacksViewTasksPermission()
+        // f12 PR2 (Gate A Q10): ViewTasks is a project-role permission now. A
+        // caller in no role is in no project, so the task does not exist for
+        // them: the operation's not-found, not a 403 (R14).
+        public async Task GetList_Refuses_WhenCallerIsNotAMemberOfTheTasksProject()
         {
             var creator = await CreateAuthenticatedClientAsync("Member");
             var task = await CreateTaskAsync(creator.Client);
-            var noPermissionCaller = await CreateAuthenticatedClientAsync(role: null);
+            var nonMember = await CreateAuthenticatedClientAsync(role: null);
 
-            var response = await noPermissionCaller.Client.GetAsync($"api/v1/tasks/{task.Id}/history");
+            var response = await nonMember.Client.GetAsync($"api/v1/tasks/{task.Id}/history");
+            var body = await response.Content.ReadFromJsonAsync<ExecutionRes>();
 
-            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Equal(TaskHistoryControllerMS.GetList.TaskNotFound, body!.ErrorCode);
         }
 
         // ---- Helpers ----
@@ -233,6 +240,7 @@ namespace TaskFlow.Tests.Http
                 await using var context = _dbFixture.CreateContext();
                 var roleEntity = await context.Set<Role>().SingleAsync(r => r.Name == role);
                 context.Add(new UserRole { UserId = newUserId, RoleId = roleEntity.Id });
+                await TestProjects.JoinDefaultAsync(context, newUserId, roleEntity);
                 await context.SaveChangesAsync();
             }
 
