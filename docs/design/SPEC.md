@@ -431,3 +431,13 @@ Approved visual target: `docs/design/mocks/f12-accounts-mock.html` (dark and lig
 - **Widths**: the table at 601 px and up (columns 26 / 17 / 25 / 32 %, select capped at 128 px); below 601 px each row is a card (same `<table>` elements restyled): identity and role select on the first line, status (badge, then the muted line), then the actions with the primary action first. Touch targets 44 px at 390.
 - **Accessibility**: filter chips are buttons with `aria-pressed` in a labelled group; the lock badge always carries the text "Locked", colour is never the only signal; toasts use the existing `MoveToast` live region.
 - **Deviations from the mock**: the avatar keeps the app's flat palette (the mock's gradient circles are not an app style); the lock badge uses the app's SVG lock icon, not the emoji; the toast is the existing bottom-right `MoveToast`; column widths 26 / 17 / 25 / 32 instead of 30 / 14 / 24 / 32 so the role select is not clipped at 768. `--color-warning` text on `--color-warning-surface` is about 3.9:1 in the light theme (the mock uses a darker amber); a darker warning text token is proposed, not added here.
+
+## 14. Projects UI (F12 PR3, added 2026-12-12)
+
+Approved visual target: `docs/design/mocks/f12-projects-mock.html` (dark and light, 1440 / 768 / 390). The approved mock wins over this section where they differ; behaviour and contract are in `docs/features/f12-roles-and-projects.md` §3, §4.4, §11 and ADR 0011.
+
+- **Switcher** at the top of the sidebar (first item of the menu drawer at 390): current project and "You are Manager/Member"; menu lists my projects with role chips, "All projects", and "New project" only with `CreateProjects`. The last used project is kept per user in local storage and drives the landing redirect.
+- **Routes:** `/projects`, `/projects/:projectId/{board, overdue, team-capacity, reports/{me,team,members/:userId}, settings/members}`, `/my-tasks`, `/tasks/:id`, `/accounts`, `/profile`. Unknown or forbidden `:projectId` renders Not found. Legacy `/board`, `/overdue`, `/team-capacity`, `/reports...` redirect to the last used project's route, or `/projects`.
+- **Gating inside a project** uses `myPermissions` from `GET projects/{id}`; system gates (`ManageUsers`, `CreateProjects`) stay on the token.
+- **Project chip** on My tasks rows and bell items: one neutral chip, same colour for every project, links to that project's board. Task detail shows a breadcrumb "Project > #id".
+- **Admin:** no switcher, no project navigation, no bell; Accounts carries the sole-manager wording (spec §11).
