@@ -472,6 +472,7 @@ Reference: Azure DevOps. Organisation home lists the projects, and a project swi
 /projects/:projectId/overdue      Overdue list
 /projects/:projectId/team-capacity
 /projects/:projectId/reports/{me,team,members/:userId}
+/projects/:projectId/settings            General tab (Manager): edit name and description
 /projects/:projectId/settings/members
 /my-tasks                         cross-project, project tag on each row
 /tasks/:id                        unchanged (task decides its project; header shows a project breadcrumb)
@@ -481,16 +482,18 @@ Reference: Azure DevOps. Organisation home lists the projects, and a project swi
 - **Project switcher:** the top of the sidebar, above the project navigation. It shows the current project name and "my role" and lists my projects, plus "All projects" and "+ New project" for creators. The last used project is remembered per user (local storage) and drives the landing redirect.
 - **Projects page:** cards or a list with name, description excerpt, **my role** chip, member count, open task count, and a **Create project** button only with `CreateProjects`. Empty state: "You're not in any project yet. Ask a project manager to add you", with Create for creators.
 - **Create project dialog:** name (required, 100 max) and description (1000 max). On success, go to the new board.
+- **Project navigation (as built):** Board, My tasks, Overdue, Team capacity, Reports, then Settings (Manager) or Members (Member). Each item is shown from the project's `myPermissions`. There is no count badge on My tasks.
 - **Project settings → Members** (Manager only in the nav, read-only list for Members):
   - a table of avatar, name, role (dropdown for Managers), status (inactive tag) and remove
   - an "Add member" picker searching candidates (2+ characters) with a role choice
   - the last-Manager guard is shown before the request (disabled control with an explanation), and the server code is still handled
   - a remove confirmation lists what will happen (open tasks unassigned, reviews released)
   - "Leave project" for oneself
+- **Admin detection (client):** the token permission `ManageUsers`. Fragile if another role ever receives it; see SPEC §14 backlog.
 - **Admin:** no project switcher, no project nav, and no bell. The sidebar shows Accounts and Profile. Accounts gains a "Locked until …" status and an **Unlock** action (PR1).
 - **Admin wording for orphaned projects (PR3, Accounts):**
   - The **Deactivate confirm** for a user with `soleManagerOfProjectCount > 0`: "{name} is the only manager of {N} project(s). If you deactivate this account, those projects keep working but nobody can manage their members or plan their work. To fix that later, reactivate {name}."
-  - The **Account row and detail** for a *deactivated* user with `soleManagerOfProjectCount > 0`: a warning tag "Only manager of {N} project(s)" and the hint "Reactivate to restore management of those projects." The **Activate** button sits next to the hint.
+  - The **Account row and detail** for a *deactivated* user with `soleManagerOfProjectCount > 0`: a warning tag "Only manager of {N} project(s)" and the hint "Reactivate to restore management of those projects." The button next to the hint is labelled **Reactivate** (as built; the approved mock says "Activate").
   - Admin never sees project names. The copy says "project(s)" with the count only.
 - **User with no project:** the Projects empty state. My tasks shows empty, the bell is empty.
 - **Project context on existing screens:** the board, overdue, team capacity and reports read `:projectId` from the URL. Pickers list only that project's members. My tasks and bell rows show a project tag that links into the project. An unknown or forbidden `:projectId` renders the standard Not found page (same as a missing route).

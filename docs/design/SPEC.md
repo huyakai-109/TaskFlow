@@ -441,3 +441,12 @@ Approved visual target: `docs/design/mocks/f12-projects-mock.html` (dark and lig
 - **Gating inside a project** uses `myPermissions` from `GET projects/{id}`; system gates (`ManageUsers`, `CreateProjects`) stay on the token.
 - **Project chip** on My tasks rows and bell items: one neutral chip, same colour for every project, links to that project's board. Task detail shows a breadcrumb "Project > #id".
 - **Admin:** no switcher, no project navigation, no bell; Accounts carries the sole-manager wording (spec §11).
+- **Project settings:** two tabs for Managers, **General** (edit name and description; same limits as create, 100 and 1000) and **Members**. Members see only the read-only Members list. The page title is "Project settings" for Managers and "Members" for Members.
+- **Sidebar nav inside a project** follows the approved mock's order (Board, My tasks, Overdue, Team capacity, Reports); each item is shown from the project's `myPermissions`, not from the user's system role. There is **no count badge on My tasks** (the mock shows one; not built).
+- **Accounts wording** (spec §11): the Deactivate confirmation and the "Only manager of N project(s)" tag as in the approved mock. The button next to the hint is labelled **Reactivate** (the mock says "Activate"; the app and its tests already use "Reactivate").
+- **Admin detection** on the client is the token permission `ManageUsers` (the Admin holds only that among the system gates).
+- **Keyboard:** the switcher opens with Enter or Space, arrows/Home/End move, Esc closes and returns focus; if it is opened before the project list loads, focus moves to the current project when the list arrives (unless the user has already moved). A dialog opened from the mobile drawer closes alone on Esc; the drawer stays open.
+
+**Backlog / known limits**
+- Admin is detected by `ManageUsers`. This is fragile: if another role is ever given `ManageUsers`, that user would get the Admin shell. Revisit with a dedicated system-role claim.
+- The approved mock still shows the My tasks count badge, "Activate", and a Member nav without Team capacity and Reports; the owner will update the mock.
