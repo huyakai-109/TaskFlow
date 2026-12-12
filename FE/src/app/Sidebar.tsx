@@ -65,27 +65,6 @@ function AccountsIcon() {
   )
 }
 
-function CollapseIcon({ collapsed }: { collapsed: boolean }) {
-  return (
-    <svg
-      aria-hidden="true"
-      width="14"
-      height="14"
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.6"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={clsx('transition-transform duration-200 motion-reduce:transition-none', collapsed && 'rotate-180')}
-    >
-      <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" />
-      <path d="M6 2.5v11" />
-      <path d="M10 6.5 8.5 8l1.5 1.5" />
-    </svg>
-  )
-}
-
 function CloseIcon() {
   return (
     <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
@@ -375,7 +354,6 @@ function MobileSidebarDrawer({ onClose, triggerRef }: MobileSidebarDrawerProps) 
 
 interface SidebarProps {
   collapsed: boolean
-  onToggleCollapse: () => void
   mobileOpen: boolean
   onCloseMobile: () => void
   mobileTriggerRef: RefObject<HTMLButtonElement | null>
@@ -387,7 +365,8 @@ interface SidebarProps {
  * always present on every page. No brand, no switcher, no profile block (the
  * top bar has the brand, the project crumb and the avatar menu). The current
  * project's block, a hairline, My tasks and All projects, then at the bottom
- * "Project settings" (Manager) and the collapse arrow. The current project is
+ * "Project settings" (Manager, only when it has access). The only collapse
+ * control is the top bar's far-left toggle. The current project is
  * sticky: the one in the URL, else the last one used (`useProjectScope`).
  * Collapsed (60px): icons only, a hairline between the two groups. Admin:
  * Accounts only.
@@ -397,8 +376,11 @@ interface SidebarProps {
  * button). Below 601px: hidden in favour of `MobileSidebarDrawer`, opened from
  * the top bar's menu button.
  */
-export function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile, mobileTriggerRef }: SidebarProps) {
+export function Sidebar({ collapsed, mobileOpen, onCloseMobile, mobileTriggerRef }: SidebarProps) {
   const isAdmin = useIsAdmin()
+  const current = useCurrentProject()
+  // The pinned bottom area exists only when it has something in it (a Manager's Project settings); a Member's sidebar just ends.
+  const canManageSettings = useProjectPermission('ManageProjectMembers') && current !== null && !isAdmin
 
   return (
     <>
@@ -411,25 +393,11 @@ export function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile
       >
         <SidebarContent collapsed={collapsed} />
 
-        <div className={clsx('mt-auto flex gap-[2px] border-t border-border pt-[var(--space-2)]', collapsed ? 'flex-col items-stretch' : 'items-center')}>
-          {!isAdmin && (
-            <div className={clsx(!collapsed && 'min-w-0 flex-1')}>
-              <ProjectSettingsLink collapsed={collapsed} />
-            </div>
-          )}
-          <button
-            type="button"
-            aria-expanded={!collapsed}
-            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            className={clsx(
-              'inline-flex size-8 shrink-0 cursor-pointer items-center justify-center self-center rounded-control border-0 bg-transparent text-text-muted hover:bg-column hover:text-text',
-              !collapsed && 'ml-auto',
-            )}
-            onClick={onToggleCollapse}
-          >
-            <CollapseIcon collapsed={collapsed} />
-          </button>
-        </div>
+        {canManageSettings && (
+          <div className="mt-auto border-t border-border pt-[var(--space-2)]">
+            <ProjectSettingsLink collapsed={collapsed} />
+          </div>
+        )}
       </aside>
 
       {mobileOpen && <MobileSidebarDrawer onClose={onCloseMobile} triggerRef={mobileTriggerRef} />}

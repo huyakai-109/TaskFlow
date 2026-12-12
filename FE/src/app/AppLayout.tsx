@@ -68,7 +68,6 @@ export function AppLayout() {
       <div className="flex min-h-0 flex-1">
         <Sidebar
           collapsed={collapsed}
-          onToggleCollapse={() => setCollapsed((value) => !value)}
           mobileOpen={mobileOpen}
           onCloseMobile={() => setMobileOpen(false)}
           mobileTriggerRef={mobileMenuButtonRef}

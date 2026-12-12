@@ -232,7 +232,10 @@ describe.each([
     expect(within(sidebar).queryByRole('link', { name: /profile/i })).toBeNull()
     expect(within(sidebar).queryByRole('button', { name: /log out/i })).toBeNull()
     expect(Boolean(within(sidebar).queryByRole('link', { name: 'Project settings' }))).toBe(canSettings)
-    expect(within(sidebar).getByRole('button', { name: 'Collapse sidebar' })).not.toBeNull()
+    // The top bar's toggle is the only collapse control: the sidebar has no button of its own.
+    expect(within(sidebar).queryByRole('button')).toBeNull()
+    // Project settings is pinned in its own bottom area; a Member has no such area at all (no empty bar).
+    expect(sidebar.querySelector('.mt-auto') !== null).toBe(canSettings)
   })
 
   it('Members goes to the members page; Project settings (Manager) to settings', async () => {
