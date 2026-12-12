@@ -51,3 +51,28 @@ describe('useDialogA11y — focus trap (f12, additive)', () => {
     expect(document.activeElement).toBe(screen.getByText('last'))
   })
 })
+
+describe('useDialogA11y — stacked dialogs (bug fix: Esc closed the mobile drawer behind a Create dialog)', () => {
+  function Stack({ outerClose, innerClose, showInner }: { outerClose: () => void; innerClose: () => void; showInner: boolean }) {
+    return (
+      <>
+        <Harness onClose={outerClose} trap />
+        {showInner && <Harness onClose={innerClose} trap />}
+      </>
+    )
+  }
+
+  it('Esc closes only the topmost dialog; the one behind reacts again once it is gone', () => {
+    const outer = vi.fn()
+    const inner = vi.fn()
+    const { rerender } = render(<Stack outerClose={outer} innerClose={inner} showInner />)
+
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(inner).toHaveBeenCalledTimes(1)
+    expect(outer).not.toHaveBeenCalled()
+
+    rerender(<Stack outerClose={outer} innerClose={inner} showInner={false} />)
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(outer).toHaveBeenCalledTimes(1)
+  })
+})

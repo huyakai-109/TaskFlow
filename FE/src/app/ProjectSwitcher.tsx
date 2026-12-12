@@ -63,6 +63,7 @@ export function ProjectSwitcher({ collapsed = false, inline = false, onNavigate 
   const [createOpen, setCreateOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const buttonRef = useRef<HTMLButtonElement>(null)
+  const movedRef = useRef(false)
   const menuId = useId()
   const projects = projectsQuery.data ?? []
 
@@ -73,11 +74,6 @@ export function ProjectSwitcher({ collapsed = false, inline = false, onNavigate 
       return
     }
 
-    // Focus the current project's item (or the first one) when the menu opens.
-    const items = rootRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]')
-    const active = rootRef.current?.querySelector<HTMLElement>('[role="menuitem"][aria-current="true"]')
-    ;(active ?? items?.[0])?.focus()
-
     function onPointerDown(event: PointerEvent) {
       if (event.target instanceof Node && rootRef.current?.contains(event.target) !== true) {
         setOpen(false)
@@ -87,6 +83,24 @@ export function ProjectSwitcher({ collapsed = false, inline = false, onNavigate 
     document.addEventListener('pointerdown', onPointerDown)
     return () => document.removeEventListener('pointerdown', onPointerDown)
   }, [open])
+
+  // Focus the current project's item (or the first one) when the menu opens,
+  // and again when the project list arrives after it was opened early, unless
+  // the user has already moved within the menu.
+  useEffect(() => {
+    if (!open) {
+      movedRef.current = false
+      return
+    }
+
+    if (movedRef.current) {
+      return
+    }
+
+    const items = rootRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]')
+    const active = rootRef.current?.querySelector<HTMLElement>('[role="menuitem"][aria-current="true"]')
+    ;(active ?? items?.[0])?.focus()
+  }, [open, projects.length])
 
   function close(returnFocus: boolean) {
     setOpen(false)
@@ -99,6 +113,10 @@ export function ProjectSwitcher({ collapsed = false, inline = false, onNavigate 
   function onMenuKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]'))
     const index = items.indexOf(document.activeElement as HTMLElement)
+
+    if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+      movedRef.current = true
+    }
 
     if (event.key === 'ArrowDown') {
       event.preventDefault()

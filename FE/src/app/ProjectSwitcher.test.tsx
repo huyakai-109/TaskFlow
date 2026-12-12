@@ -136,3 +136,34 @@ describe('ProjectSwitcher (approved mock sections 1 and 10)', () => {
     expect(await screen.findByText('projects page')).not.toBeNull()
   })
 })
+
+describe('ProjectSwitcher — focus when opened before the list has loaded (bug fix)', () => {
+  it('moves focus to the current project once the list arrives, never leaving it on "All projects"', async () => {
+    let resolve: (value: typeof PROJECTS) => void = () => {}
+    getProjects.mockReturnValue(new Promise((r) => (resolve = r)))
+    renderSwitcher(['ViewTasks'])
+
+    fireEvent.click(screen.getByRole('button', { name: /Website Redesign/ }))
+    expect(screen.getAllByRole('menuitem')).toHaveLength(1)
+
+    await act(async () => resolve(PROJECTS))
+
+    const current = await screen.findByRole('menuitem', { name: /Website Redesign/ })
+    expect(document.activeElement).toBe(current)
+  })
+
+  it('does not steal focus once the user has moved within the menu', async () => {
+    let resolve: (value: typeof PROJECTS) => void = () => {}
+    getProjects.mockReturnValue(new Promise((r) => (resolve = r)))
+    renderSwitcher(['ViewTasks'])
+    fireEvent.click(screen.getByRole('button', { name: /Website Redesign/ }))
+    const all = screen.getByRole('menuitem', { name: /All projects/ })
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(all)
+
+    await act(async () => resolve(PROJECTS))
+    await screen.findByRole('menuitem', { name: /Mobile App/ })
+
+    expect(document.activeElement).toBe(all)
+  })
+})
