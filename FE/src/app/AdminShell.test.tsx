@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter, Outlet, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { setAccessToken } from '../api/client'
@@ -39,6 +39,7 @@ vi.mock('../features/accounts/AccountsPage', () => ({ AccountsPage: () => <p>acc
 import { AppLayout } from './AppLayout'
 import { HomeRedirect } from './HomeRedirect'
 import { RequirePermission } from './RequirePermission'
+import { RequireProjectPermission } from './RequireProjectPermission'
 import { RequireTaskAccess } from './RequireTaskAccess'
 
 // f12: the Admin holds `ManageUsers` only; project rights come from the project (`myPermissions`), so the token of a
@@ -52,7 +53,7 @@ const EMPTY_PAGE = { success: true, result: [], pagination: { totalItems: 0 } }
 const PROJECT_ITEM = { id: 1, name: 'Website Redesign', description: null, myRole: 'Manager', memberCount: 3, openTaskCount: 2, createdAt: '2026-01-01T00:00:00Z' }
 
 beforeEach(() => {
-  // jsdom has no matchMedia (ThemeToggle, useSidebarCollapse).
+  // jsdom has no matchMedia (useSidebarCollapse).
   vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn(), addListener: vi.fn(), removeListener: vi.fn() }))
   window.localStorage.clear()
   api.getBoard.mockResolvedValue(EMPTY_BOARD)
@@ -97,7 +98,17 @@ function renderApp(path: string, permissions: string[]) {
               <Route path="projects/:projectId/overdue" element={<p>overdue page</p>} />
               <Route path="projects/:projectId/team-capacity" element={<p>capacity page</p>} />
               <Route path="projects/:projectId/reports" element={<p>reports page</p>} />
-              <Route path="projects/:projectId/settings/members" element={<p>members page</p>} />
+              <Route
+                path="projects/:projectId/settings"
+                element={
+                  <RequireProjectPermission permission="ManageProjectMembers" redirectToBoard>
+                    <Outlet />
+                  </RequireProjectPermission>
+                }
+              >
+                <Route index element={<p>settings page</p>} />
+                <Route path="members" element={<p>members page</p>} />
+              </Route>
               <Route path="my-tasks" element={<p>my tasks page</p>} />
               <Route path="tasks/:id" element={<p>task page</p>} />
             </Route>
@@ -131,25 +142,27 @@ describe('Admin shell (session with ManageUsers: account administration only)', 
     expect(screen.queryByRole('button', { name: /all projects/i })).toBeNull()
   })
 
-  it('top bar: logo and name, theme toggle and the avatar menu only (approved shell mock, section 7)', async () => {
+  it('top bar: logo and name and the avatar menu only; no theme button (approved shell mock, sections 7 and 9)', async () => {
     renderApp('/accounts', ADMIN)
 
     expect(screen.getByRole('link', { name: 'TaskFlow home' }).getAttribute('href')).toBe('/accounts')
-    expect(screen.getByRole('button', { name: /switch to (light|dark) mode/i })).not.toBeNull()
+    expect(screen.queryByRole('button', { name: /switch to (light|dark) mode/i })).toBeNull()
+    expect(screen.getByRole('link', { name: 'TaskFlow home' }).querySelector('svg')).not.toBeNull() // the AppLogo mark
     expect(screen.getByRole('button', { name: /^Account menu/ })).not.toBeNull()
     expect(screen.queryByRole('link', { name: 'My tasks' })).toBeNull()
     expect(screen.getByRole('navigation', { name: 'Breadcrumb' }).textContent).toBe('')
     await screen.findByText('accounts page')
   })
 
-  it('has no search, New task or notification bell in the top bar, and keeps the theme toggle and menu', () => {
+  it('has no search, New task, notification bell or theme button in the top bar, and keeps the avatar menu', () => {
     renderApp('/accounts', ADMIN)
 
     expect(screen.queryByLabelText('Search or jump to…')).toBeNull()
     expect(screen.queryByPlaceholderText('Search or jump to…')).toBeNull()
     expect(screen.queryByRole('button', { name: /new task/i })).toBeNull()
     expect(screen.queryByRole('button', { name: /^Notifications/ })).toBeNull()
-    expect(screen.getByRole('button', { name: /switch to (light|dark) mode/i })).not.toBeNull()
+    expect(screen.queryByRole('button', { name: /switch to (light|dark) mode/i })).toBeNull()
+    expect(screen.getByRole('button', { name: /^Account menu/ })).not.toBeNull()
   })
 
   it('390px drawer: Accounts only', () => {
@@ -197,7 +210,7 @@ describe.each([
     api.getProject.mockResolvedValue(fakeProject({ myRole: myRole as 'Manager' | 'Member', myPermissions }))
   })
 
-  it('top bar: toggle, logo, breadcrumb with the project crumb, search, New task, theme, bell, avatar; no My tasks link, no Accounts', async () => {
+  it('top bar: toggle, logo, breadcrumb with the project crumb, search, New task, bell, avatar; no theme button, no My tasks link, no Accounts', async () => {
     renderApp('/projects/1/board', token)
 
     expect(await screen.findByText('board page')).not.toBeNull()
@@ -213,6 +226,7 @@ describe.each([
     expect(screen.getByRole('button', { name: /^Notifications/ })).not.toBeNull()
     expect(screen.getByRole('button', { name: /^Account menu/ })).not.toBeNull()
     expect(screen.queryByRole('link', { name: 'Accounts' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /switch to (light|dark) mode/i })).toBeNull()
     expect(api.getProject).toHaveBeenCalledWith(1, expect.anything())
     expect(api.getAccounts).not.toHaveBeenCalled()
   })
@@ -227,7 +241,7 @@ describe.each([
     expect(within(sidebar).getByText('Website Redesign')).not.toBeNull()
     expect(within(sidebar).getByText(myRole as string)).not.toBeNull()
     const nav = within(sidebar).getByRole('navigation', { name: 'Project' })
-    expect(Array.from(nav.querySelectorAll('a')).map((a) => a.textContent)).toEqual(['Board', 'Overdue', 'Team capacity', 'Reports', 'Members'])
+    expect(Array.from(nav.querySelectorAll('a')).map((a) => a.textContent)).toEqual(canSettings ? PROJECT_NAV : PROJECT_NAV.filter((label) => label !== 'Members'))
     expect(within(sidebar).queryByText('TaskFlow')).toBeNull()
     expect(within(sidebar).queryByRole('link', { name: /profile/i })).toBeNull()
     expect(within(sidebar).queryByRole('button', { name: /log out/i })).toBeNull()
@@ -238,14 +252,59 @@ describe.each([
     expect(sidebar.querySelector('.mt-auto') !== null).toBe(canSettings)
   })
 
-  it('Members goes to the members page; Project settings (Manager) to settings', async () => {
+  it('Members and Project settings are the Manager\'s: links for a Manager, absent for a Member', async () => {
     renderApp('/projects/1/board', token)
     await screen.findByText('board page')
     const sidebar = screen.getAllByRole('complementary')[0]
 
-    expect(within(sidebar).getByRole('link', { name: 'Members' }).getAttribute('href')).toBe('/projects/1/settings/members')
     if (canSettings) {
+      expect(within(sidebar).getByRole('link', { name: 'Members' }).getAttribute('href')).toBe('/projects/1/settings/members')
       expect(within(sidebar).getByRole('link', { name: 'Project settings' }).getAttribute('href')).toBe('/projects/1/settings')
+    } else {
+      expect(within(sidebar).queryByRole('link', { name: 'Members' })).toBeNull()
+      expect(within(sidebar).queryByRole('link', { name: 'Project settings' })).toBeNull()
+    }
+  })
+
+  it(canSettings ? 'a Manager opens the Members and settings pages' : 'a Member who types the Members or settings URL is sent to the board (no error page)', async () => {
+    renderApp('/projects/1/settings/members', token)
+
+    expect(await screen.findByText(canSettings ? 'members page' : 'board page')).not.toBeNull()
+    expect(screen.queryByText('not found page')).toBeNull()
+  })
+
+  it('Project settings (Manager) has the gear icon, not the sun glyph of the Theme row; same 16px size as the other items', async () => {
+    renderApp('/projects/1/board', token)
+    await screen.findByText('board page')
+    const sidebar = screen.getAllByRole('complementary')[0]
+    const link = within(sidebar).queryByRole('link', { name: 'Project settings' })
+
+    if (!canSettings) {
+      expect(link).toBeNull()
+      return
+    }
+
+    const svg = (link as HTMLElement).querySelector('svg') as SVGElement
+    expect(svg.getAttribute('width')).toBe('16')
+    expect(svg.getAttribute('stroke-width')).toBe('2.4')
+    expect(svg.querySelector('path')?.getAttribute('d')).toMatch(/^M12\.22 2h/) // Lucide settings
+    expect(svg.querySelector('circle')?.getAttribute('r')).toBe('3')
+    expect(svg.querySelectorAll('path')).toHaveLength(1) // the sun glyph is a ring plus eight rays
+  })
+
+  it(canSettings ? 'the Overdue item has a line clock icon like the other items' : 'the Overdue item has a line clock icon like the other items (Member)', async () => {
+    renderApp('/projects/1/board', token)
+    await screen.findByText('board page')
+    const sidebar = screen.getAllByRole('complementary')[0]
+    const icons = within(sidebar).getByRole('navigation', { name: 'Project' }).querySelectorAll('a > svg')
+    const overdue = within(sidebar).getByRole('link', { name: /^Overdue/ })
+
+    expect(overdue.querySelector('svg circle')).not.toBeNull()
+    expect(overdue.querySelector('svg polyline')).not.toBeNull()
+    expect(overdue.querySelector('.bg-danger')).toBeNull() // no red dot
+    for (const icon of Array.from(icons)) {
+      expect(icon.getAttribute('width')).toBe('16')
+      expect(icon.getAttribute('height')).toBe('16')
     }
   })
 
@@ -321,7 +380,7 @@ describe.each([
       expect(await screen.findByText('my tasks page')).not.toBeNull()
       const sidebar = screen.getAllByRole('complementary')[0]
       expect(await within(sidebar).findByText('Website Redesign')).not.toBeNull()
-      expect(Array.from(within(sidebar).getByRole('navigation', { name: 'Project' }).querySelectorAll('a')).map((a) => a.textContent)).toEqual(['Board', 'Overdue', 'Team capacity', 'Reports', 'Members'])
+      expect(Array.from(within(sidebar).getByRole('navigation', { name: 'Project' }).querySelectorAll('a')).map((a) => a.textContent)).toEqual(canSettings ? PROJECT_NAV : PROJECT_NAV.filter((label) => label !== 'Members'))
       expect(screen.getByRole('button', { name: /new task/i })).not.toBeNull()
       expect(screen.getByPlaceholderText('Search or jump to…')).not.toBeNull()
       expect(screen.queryByRole('button', { name: /^Project:/ })).toBeNull()

@@ -4,7 +4,7 @@ import { Fragment } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 
 import { NotificationBell } from '../features/notifications/components/NotificationBell'
-import { ThemeToggle } from '../shared/components/ThemeToggle'
+import { AppLogo } from '../shared/components/AppLogo'
 import { useAuthSession } from '../shared/hooks/useAuthSession'
 import { useCurrentProject } from '../shared/hooks/useCurrentProject'
 import { useIsAdmin } from '../shared/hooks/useIsAdmin'
@@ -62,12 +62,12 @@ interface TopbarProps {
  * - far left: the sidebar toggle (desktop: collapse to the icon rail and back;
  *   390px: the menu button that opens the drawer).
  * - right: Search (`⌘K`) and New task (`C`) whenever there is a project to act
- *   on (the URL's, or the sticky last-used one), the theme toggle, the bell, and
- *   the avatar menu (Profile, Log out). There is no My tasks link here; it is
+ *   on (the URL's, or the sticky last-used one), the bell, and the avatar
+ *   menu (Profile, Theme, Log out); the theme lives only in that menu. There is no My tasks link here; it is
  *   in the sidebar, under the project block (shell mock v6).
- * - Admin: toggle, mark and name, theme toggle and avatar only.
- * - 390px: menu button, the mark, a compact project crumb; search and the
- *   theme toggle move into the drawer / menus.
+ * - Admin: toggle, mark and name, and the avatar only.
+ * - 390px: menu button, the mark, a compact project crumb; search moves into
+ *   the menus.
  */
 export function Topbar({ onOpenMobileMenu, mobileMenuButtonRef, collapsed, onToggleCollapse, projectPending }: TopbarProps) {
   const location = useLocation()
@@ -114,9 +114,7 @@ export function Topbar({ onOpenMobileMenu, mobileMenuButtonRef, collapsed, onTog
         aria-label="TaskFlow home"
         className="flex shrink-0 items-center gap-[var(--space-2)] text-text no-underline"
       >
-        <span className="flex size-[22px] items-center justify-center rounded-logo bg-accent text-[length:var(--font-size-xs)] font-bold text-on-accent">
-          T
-        </span>
+        <AppLogo />
         <span className="text-[length:var(--font-size-md)] font-bold max-[600px]:hidden">TaskFlow</span>
       </Link>
 
@@ -158,9 +156,6 @@ export function Topbar({ onOpenMobileMenu, mobileMenuButtonRef, collapsed, onTog
 
       <div className="ml-auto flex shrink-0 items-center gap-[var(--space-3)] max-[600px]:gap-[var(--space-1)]">
         {!isAdmin && current !== null && <TopbarTaskTools />}
-        <span className="max-[440px]:hidden">
-          <ThemeToggle />
-        </span>
         {!isAdmin && <NotificationBell />}
         <AvatarMenu />
       </div>

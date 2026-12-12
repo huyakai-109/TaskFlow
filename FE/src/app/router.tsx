@@ -109,7 +109,11 @@ export const router = createBrowserRouter([
                   },
                   {
                     path: 'settings',
-                    element: <ProjectSettingsLayout />,
+                    element: (
+                      <RequireProjectPermission permission="ManageProjectMembers" redirectToBoard>
+                        <ProjectSettingsLayout />
+                      </RequireProjectPermission>
+                    ),
                     children: [
                       { index: true, element: <ProjectGeneralPage /> },
                       { path: 'members', element: <ProjectMembersPage /> },

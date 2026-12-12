@@ -3,7 +3,8 @@ import { useRef } from 'react'
 import type { ReactNode, RefObject } from 'react'
 import { NavLink } from 'react-router-dom'
 
-import { ThemeToggle } from '../shared/components/ThemeToggle'
+import { ClockIcon, SettingsIcon } from '../shared/components/LineIcons'
+import { AppLogo } from '../shared/components/AppLogo'
 import { useCurrentProject, useProjectPermission } from '../shared/hooks/useCurrentProject'
 import { useDialogA11y } from '../shared/hooks/useDialogA11y'
 import { useIsAdmin } from '../shared/hooks/useIsAdmin'
@@ -99,7 +100,7 @@ function Counter({ count, collapsed }: { count: number; collapsed: boolean }) {
     )
   }
 
-  return <span className="ml-auto text-text-muted">{count}</span>
+  return <span className="ml-auto font-semibold text-danger">{count}</span>
 }
 
 /** Visible only when the sidebar is collapsed, on hover/focus of the nav item — plain CSS tooltip, no new dependency. */
@@ -126,7 +127,7 @@ function OverdueNavLink({ projectId, collapsed, onNavigate }: NavProps & { proje
 
   return (
     <NavLink to={`/projects/${projectId}/overdue`} className={navLinkClass(collapsed)} onClick={onNavigate}>
-      <span className="size-2 shrink-0 rounded-pill bg-danger" aria-hidden="true" />
+      <ClockIcon />
       {!collapsed && 'Overdue'}
       <Counter count={overdueCount} collapsed={collapsed} />
       {collapsed && <CollapsedTooltip>Overdue{overdueCount > 0 && ` (${overdueCount})`}</CollapsedTooltip>}
@@ -140,15 +141,6 @@ function ProjectsIcon() {
       <rect x="2" y="2.5" width="12" height="3" rx="1" />
       <rect x="2" y="7" width="12" height="3" rx="1" />
       <rect x="2" y="11.5" width="12" height="2.5" rx="1" />
-    </svg>
-  )
-}
-
-function SettingsIcon() {
-  return (
-    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-      <circle cx="8" cy="8" r="2" />
-      <path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4" />
     </svg>
   )
 }
@@ -189,12 +181,12 @@ function ProjectHead({ collapsed }: { collapsed: boolean }) {
  * Overdue (with its count), Team capacity, Reports, Members. Reports is visible
  * to every project role: `ViewReports` only changes what `reports` redirects to
  * and whether the scope picker/Export show (`docs/design/SPEC.md` section 11.1,
- * ADR 0008). Members goes to the read-only list for a Member and to the
- * Members tab for a Manager; "Project settings" is the Manager's, pinned at the
- * bottom (`ProjectSettingsLink`).
+ * ADR 0008). Members (the Members tab) is the Manager's, like "Project
+ * settings", which is pinned at the bottom (`ProjectSettingsLink`).
  */
 function ProjectNav({ collapsed, onNavigate }: NavProps) {
   const current = useCurrentProject()
+  const canManage = useProjectPermission('ManageProjectMembers')
 
   if (current === null) {
     return null
@@ -220,11 +212,13 @@ function ProjectNav({ collapsed, onNavigate }: NavProps) {
         {!collapsed && 'Reports'}
         {collapsed && <CollapsedTooltip>Reports</CollapsedTooltip>}
       </NavLink>
-      <NavLink to={`/projects/${projectId}/settings/members`} className={navLinkClass(collapsed)} onClick={onNavigate}>
-        <MembersIcon />
-        {!collapsed && 'Members'}
-        {collapsed && <CollapsedTooltip>Members</CollapsedTooltip>}
-      </NavLink>
+      {canManage && (
+        <NavLink to={`/projects/${projectId}/settings/members`} className={navLinkClass(collapsed)} onClick={onNavigate}>
+          <MembersIcon />
+          {!collapsed && 'Members'}
+          {collapsed && <CollapsedTooltip>Members</CollapsedTooltip>}
+        </NavLink>
+      )}
     </nav>
   )
 }
@@ -337,16 +331,12 @@ function MobileSidebarDrawer({ onClose, triggerRef }: MobileSidebarDrawerProps) 
           >
             <CloseIcon />
           </button>
+          <AppLogo />
           <span className="text-[length:var(--font-size-md)] font-bold">TaskFlow</span>
         </div>
 
         <SidebarContent collapsed={false} onNavigate={closeAndReturnFocus} />
         <ProjectSettingsLink collapsed={false} onNavigate={closeAndReturnFocus} />
-
-        <div className="mt-auto flex items-center gap-[var(--space-2)] border-t border-border pt-[var(--space-3)] text-[length:var(--font-size-base)] text-text-muted">
-          <ThemeToggle />
-          Theme
-        </div>
       </aside>
     </div>
   )

@@ -15,7 +15,7 @@ const ALLOWLIST = new Set([
   // the same kind of brand-style mark as the Sidebar logo, not a button.
   '/src/app/ProjectSwitcher.tsx',
   // The top bar's TaskFlow mark: the same brand mark the sidebar used to carry.
-  '/src/app/Topbar.tsx',
+  '/src/shared/components/AppLogo.tsx',
   // The project card's square project tile (shell mock, section 3), not a button.
   '/src/features/projects/ProjectsPage.tsx',
   // A navigation `<Link>` styled to match `Button`'s primary look — stays an

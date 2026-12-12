@@ -1,10 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 
+const ITEM_SELECTOR = '[role="menuitem"], [role="menuitemradio"]'
+
+/** The items of one menu, not those of a flyout (a nested `role="menu"`) opened inside it. */
+function itemsOf(menu: HTMLElement): HTMLElement[] {
+  return Array.from(menu.querySelectorAll<HTMLElement>(ITEM_SELECTOR)).filter((item) => item.closest('[role="menu"]') === menu)
+}
+
 /**
  * The keyboard and focus behaviour of a menu button (project switcher, account
  * menu): the button's own click (Enter, Space) opens it; on open focus goes to
- * the item marked `aria-current="true"`, else the first `[role="menuitem"]`
+ * the item marked `aria-current="true"`, else the first `[role="menuitem"]` or `menuitemradio`
  * (and again when `focusKey` changes, so a list that arrives after opening
  * still gets the right item focused, unless the user has already moved);
  * ArrowUp/ArrowDown/Home/End move; Escape closes, stops there (it never
@@ -42,9 +49,10 @@ export function useMenu(focusKey: unknown = null) {
       return
     }
 
-    const items = rootRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]')
-    const active = rootRef.current?.querySelector<HTMLElement>('[role="menuitem"][aria-current="true"]')
-    ;(active ?? items?.[0])?.focus()
+    const menu = rootRef.current?.querySelector<HTMLElement>('[role="menu"]')
+    const items = menu === null || menu === undefined ? [] : itemsOf(menu)
+    const active = items.find((item) => item.getAttribute('aria-current') === 'true')
+    ;(active ?? items[0])?.focus()
   }, [open, focusKey])
 
   function close(returnFocus: boolean) {
@@ -56,7 +64,7 @@ export function useMenu(focusKey: unknown = null) {
   }
 
   function onMenuKeyDown(event: KeyboardEvent<HTMLElement>) {
-    const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]'))
+    const items = itemsOf(event.currentTarget)
     const index = items.indexOf(document.activeElement as HTMLElement)
 
     if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
