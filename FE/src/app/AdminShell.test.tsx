@@ -3,24 +3,36 @@ import { act, cleanup, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { setAccessToken } from '../api/client'
 import { clearSession, setSession } from '../shared/lib/authSession'
+import { writeLastProjectId } from '../shared/lib/lastProject'
+import { MANAGER_PERMISSIONS, MEMBER_PERMISSIONS, fakeProject } from '../test/projectFixtures'
 
 const api = vi.hoisted(() => ({
   getBoard: vi.fn(),
   getTaskPage: vi.fn(),
   getOverdueTasks: vi.fn(),
-  getUsers: vi.fn(),
   getAccounts: vi.fn(),
   getNotifications: vi.fn(),
   getWorkflow: vi.fn(),
+  getProjects: vi.fn(),
+  getProject: vi.fn(),
+  getProjectMembers: vi.fn(),
+  getMe: vi.fn(),
   joinScope: vi.fn(),
 }))
 
 vi.mock('../api/tasks', () => ({ getBoard: api.getBoard, getTaskPage: api.getTaskPage, getOverdueTasks: api.getOverdueTasks }))
-vi.mock('../api/users', () => ({ getUsers: api.getUsers, getAccounts: api.getAccounts }))
+vi.mock('../api/users', () => ({ getAccounts: api.getAccounts }))
 vi.mock('../api/notifications', () => ({ getNotifications: api.getNotifications }))
 vi.mock('../api/workflow', () => ({ getWorkflow: api.getWorkflow }))
-vi.mock('../shared/lib/presenceConnection', () => ({ joinScope: api.joinScope, getScopeViewers: () => 'unknown' }))
+vi.mock('../api/projects', () => ({ getProjects: api.getProjects, getProject: api.getProject, getProjectMembers: api.getProjectMembers }))
+vi.mock('../api/profile', () => ({ getMe: api.getMe }))
+vi.mock('../shared/lib/presenceConnection', () => ({
+  joinScope: api.joinScope,
+  getScopeViewers: () => 'unknown',
+  subscribeJoinRefused: () => () => {},
+}))
 vi.mock('../features/accounts/AccountsPage', () => ({ AccountsPage: () => <p>accounts page</p> }))
 
 import { AppLayout } from './AppLayout'
@@ -28,23 +40,29 @@ import { HomeRedirect } from './HomeRedirect'
 import { RequirePermission } from './RequirePermission'
 import { RequireTaskAccess } from './RequireTaskAccess'
 
+// f12: the Admin holds `ManageUsers` only; project rights come from the project (`myPermissions`), so the token of a
+// Manager/Member only matters for the system gate (`CreateProjects`).
 const ADMIN = ['ManageUsers']
-const MANAGER = ['ViewTasks', 'CreateTasks', 'UpdateTasks', 'MoveTasks', 'AssignTasks', 'PlanTasks', 'AssignAnyone', 'ViewReports']
-const MEMBER = ['ViewTasks', 'CreateTasks', 'UpdateTasks', 'MoveTasks', 'AssignTasks']
+const SYSTEM_MANAGER = ['CreateProjects']
+const SYSTEM_MEMBER = ['ViewTasks']
 
 const EMPTY_BOARD = { columns: [] }
 const EMPTY_PAGE = { success: true, result: [], pagination: { totalItems: 0 } }
+const PROJECT_ITEM = { id: 1, name: 'Website Redesign', description: null, myRole: 'Manager', memberCount: 3, openTaskCount: 2, createdAt: '2026-01-01T00:00:00Z' }
 
 beforeEach(() => {
   // jsdom has no matchMedia (ThemeToggle, useSidebarCollapse).
   vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn(), addListener: vi.fn(), removeListener: vi.fn() }))
+  window.localStorage.clear()
   api.getBoard.mockResolvedValue(EMPTY_BOARD)
   api.getTaskPage.mockResolvedValue(EMPTY_PAGE)
   api.getOverdueTasks.mockResolvedValue(EMPTY_PAGE)
-  api.getUsers.mockResolvedValue([])
   api.getAccounts.mockResolvedValue([])
   api.getNotifications.mockResolvedValue(EMPTY_PAGE)
   api.getWorkflow.mockResolvedValue({})
+  api.getProjects.mockResolvedValue([PROJECT_ITEM])
+  api.getProjectMembers.mockResolvedValue([])
+  api.getMe.mockResolvedValue({ id: 1, userName: 'someone', displayName: null, role: 'Member', avatarUrl: null })
 })
 
 afterEach(() => {
@@ -73,13 +91,16 @@ function renderApp(path: string, permissions: string[]) {
               }
             />
             <Route element={<RequireTaskAccess />}>
-              <Route path="board" element={<p>board page</p>} />
+              <Route path="projects" element={<p>projects page</p>} />
+              <Route path="projects/:projectId/board" element={<p>board page</p>} />
+              <Route path="projects/:projectId/overdue" element={<p>overdue page</p>} />
+              <Route path="projects/:projectId/team-capacity" element={<p>capacity page</p>} />
+              <Route path="projects/:projectId/reports" element={<p>reports page</p>} />
+              <Route path="projects/:projectId/settings/members" element={<p>members page</p>} />
               <Route path="my-tasks" element={<p>my tasks page</p>} />
-              <Route path="overdue" element={<p>overdue page</p>} />
-              <Route path="team-capacity" element={<p>capacity page</p>} />
-              <Route path="reports" element={<p>reports page</p>} />
               <Route path="tasks/:id" element={<p>task page</p>} />
             </Route>
+            <Route path="*" element={<p>not found page</p>} />
           </Route>
         </Routes>
       </MemoryRouter>
@@ -87,25 +108,26 @@ function renderApp(path: string, permissions: string[]) {
   )
 }
 
-const TASK_NAV = ['My tasks', 'Board', 'Reports', 'Team capacity', 'Overdue']
+const PROJECT_NAV = ['Board', 'My tasks', 'Overdue', 'Team capacity', 'Reports']
 
-describe('Admin shell (session with ManageUsers and no ViewTasks)', () => {
-  it('lands on /accounts from "/" instead of /board', async () => {
+describe('Admin shell (session with ManageUsers: account administration only)', () => {
+  it('lands on /accounts from "/"', async () => {
     renderApp('/', ADMIN)
 
     expect(await screen.findByText('accounts page')).not.toBeNull()
-    expect(screen.queryByText('board page')).toBeNull()
+    expect(screen.queryByText('projects page')).toBeNull()
   })
 
-  it('shows only the Accounts nav item: no task nav, no Views block', () => {
+  it('shows only the Accounts nav item: no switcher, no project nav, no Project heading', () => {
     renderApp('/accounts', ADMIN)
 
     const nav = screen.getAllByRole('navigation', { name: 'Primary' })[0]
     expect(Array.from(nav.querySelectorAll('a')).map((a) => a.textContent)).toEqual(['Accounts'])
-    for (const label of TASK_NAV) {
+    for (const label of [...PROJECT_NAV, 'Projects', 'Settings', 'Members']) {
       expect(screen.queryByRole('link', { name: label })).toBeNull()
     }
-    expect(screen.queryByText('Views')).toBeNull()
+    expect(screen.queryByRole('button', { name: /all projects/i })).toBeNull()
+    expect(screen.queryByText('Project')).toBeNull()
   })
 
   it('has no search, New task or notification bell in the top bar, and keeps the theme toggle and menu', () => {
@@ -118,55 +140,114 @@ describe('Admin shell (session with ManageUsers and no ViewTasks)', () => {
     expect(screen.getByRole('button', { name: /switch to (light|dark) mode/i })).not.toBeNull()
   })
 
-  it.each(['/board', '/my-tasks', '/tasks/12', '/reports', '/team-capacity', '/overdue'])('redirects %s to /accounts', async (path) => {
-    renderApp(path, ADMIN)
+  it.each(['/projects', '/projects/1/board', '/my-tasks', '/tasks/12', '/projects/1/reports', '/projects/1/team-capacity', '/projects/1/overdue'])(
+    'redirects %s to /accounts',
+    async (path) => {
+      renderApp(path, ADMIN)
 
-    expect(await screen.findByText('accounts page')).not.toBeNull()
-  })
+      expect(await screen.findByText('accounts page')).not.toBeNull()
+    },
+  )
 
-  it('fires no task endpoint, notification poll, task-side roster, workflow call or presence Join; only the Admin account list may load', async () => {
-    renderApp('/board', ADMIN)
+  it('fires no project, task, notification or presence call; only its own profile may load', async () => {
+    renderApp('/projects/1/board', ADMIN)
     await screen.findByText('accounts page')
     await act(async () => {
       await Promise.resolve()
     })
 
+    expect(api.getProjects).not.toHaveBeenCalled()
+    expect(api.getProject).not.toHaveBeenCalled()
+    expect(api.getProjectMembers).not.toHaveBeenCalled()
     expect(api.getBoard).not.toHaveBeenCalled()
     expect(api.getTaskPage).not.toHaveBeenCalled()
     expect(api.getOverdueTasks).not.toHaveBeenCalled()
     expect(api.getNotifications).not.toHaveBeenCalled()
-    expect(api.getUsers).not.toHaveBeenCalled()
     expect(api.getWorkflow).not.toHaveBeenCalled()
     expect(api.joinScope).not.toHaveBeenCalled()
-    expect(api.getAccounts).toHaveBeenCalled()
   })
 })
 
 describe.each([
-  ['Manager', MANAGER],
-  ['Member', MEMBER],
-])('%s shell is unchanged', (_role, permissions) => {
-  it('lands on /board and shows the task nav, Views, search, New task and the bell, but no Accounts', async () => {
-    renderApp('/', permissions)
+  ['Manager', SYSTEM_MANAGER, 'Manager', MANAGER_PERMISSIONS, 'Settings'],
+  ['Member', SYSTEM_MEMBER, 'Member', MEMBER_PERMISSIONS, 'Members'],
+])('%s shell inside a project', (_label, token, myRole, myPermissions, settingsLabel) => {
+  beforeEach(() => {
+    api.getProject.mockResolvedValue(fakeProject({ myRole: myRole as 'Manager' | 'Member', myPermissions }))
+  })
+
+  it('shows the switcher with my role, the project nav, search, New task and the bell, but no Accounts', async () => {
+    renderApp('/projects/1/board', token)
 
     expect(await screen.findByText('board page')).not.toBeNull()
-    for (const label of TASK_NAV) {
+    expect(screen.getByRole('button', { name: /website redesign/i }).textContent).toContain(`You are ${myRole}`)
+    for (const label of PROJECT_NAV) {
       expect(screen.getAllByRole('link', { name: new RegExp(label) }).length).toBeGreaterThan(0)
     }
-    expect(screen.getByText('Views')).not.toBeNull()
+    expect(screen.getAllByRole('link', { name: settingsLabel }).length).toBeGreaterThan(0)
     expect(screen.queryByRole('link', { name: 'Accounts' })).toBeNull()
     expect(screen.getByPlaceholderText('Search or jump to…')).not.toBeNull()
     expect(screen.getByRole('button', { name: /new task/i })).not.toBeNull()
     expect(screen.getByRole('button', { name: /^Notifications/ })).not.toBeNull()
-    // Proves the spies are wired: the same shell does call the task endpoints for these roles.
-    expect(api.getBoard).toHaveBeenCalled()
-    expect(api.getUsers).toHaveBeenCalled()
+    expect(api.getProject).toHaveBeenCalledWith(1, expect.anything())
     expect(api.getAccounts).not.toHaveBeenCalled()
   })
 
-  it('keeps task routes reachable', async () => {
-    renderApp('/my-tasks', permissions)
+  it('keeps My tasks reachable, without a project nav or New task (it is cross-project)', async () => {
+    renderApp('/my-tasks', token)
 
     expect(await screen.findByText('my tasks page')).not.toBeNull()
+    expect(screen.queryByRole('link', { name: 'Board' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /new task/i })).toBeNull()
+    expect(api.getProject).not.toHaveBeenCalled()
+  })
+})
+
+describe('Landing and Not found (f12 §11)', () => {
+  it('"/" lands on the Projects page when there is no remembered project', async () => {
+    renderApp('/', SYSTEM_MEMBER)
+
+    expect(await screen.findByText('projects page')).not.toBeNull()
+  })
+
+  describe('with a remembered project', () => {
+    beforeEach(() => {
+      // The session reads the user id from the access token's `nameid` claim.
+      setAccessToken(`x.${btoa(JSON.stringify({ nameid: '5' }))}.y`)
+    })
+
+    afterEach(() => setAccessToken(null))
+
+    it('"/" lands on the board of the last used project when it is still one of mine', async () => {
+      api.getProject.mockResolvedValue(fakeProject())
+      writeLastProjectId(5, 1)
+      renderApp('/', SYSTEM_MEMBER)
+
+      expect(await screen.findByText('board page')).not.toBeNull()
+    })
+
+    it('"/" lands on the Projects page when the remembered project is no longer one of mine', async () => {
+      writeLastProjectId(5, 42)
+      renderApp('/', SYSTEM_MEMBER)
+
+      expect(await screen.findByText('projects page')).not.toBeNull()
+    })
+  })
+
+  it('an unknown or forbidden project renders the Not found page and never says the project exists', async () => {
+    const { ApiError } = await import('../api/client')
+    api.getProject.mockRejectedValue(new ApiError(400, { success: false, errorCode: 'Project.Get.NotFound' }, 'nope'))
+    renderApp('/projects/99/board', SYSTEM_MEMBER)
+
+    expect(await screen.findByRole('heading', { name: /page not found/i })).not.toBeNull()
+    expect(screen.queryByText('board page')).toBeNull()
+    expect(screen.queryByText(/forbidden|permission/i)).toBeNull()
+  })
+
+  it('a non-numeric project id renders Not found without asking the server', async () => {
+    renderApp('/projects/abc/board', SYSTEM_MEMBER)
+
+    expect(await screen.findByRole('heading', { name: /page not found/i })).not.toBeNull()
+    expect(api.getProject).not.toHaveBeenCalled()
   })
 })

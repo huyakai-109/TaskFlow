@@ -1,10 +1,12 @@
 import type { RefObject } from 'react'
+import { Fragment } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 
 import { NotificationBell } from '../features/notifications/components/NotificationBell'
 import { ThemeToggle } from '../shared/components/ThemeToggle'
 import { useAuthSession } from '../shared/hooks/useAuthSession'
-import { useHasPermission } from '../shared/hooks/useHasPermission'
+import { useCurrentProject } from '../shared/hooks/useCurrentProject'
+import { useIsAdmin } from '../shared/hooks/useIsAdmin'
 import { useUsersQuery } from '../shared/hooks/useUsersQuery'
 import { userLabel } from '../shared/lib/userLabel'
 
@@ -18,28 +20,33 @@ function MenuIcon() {
   )
 }
 
-interface Crumb {
-  parent: string | null
-  current: string
-}
+/**
+ * Breadcrumb segments, last one current (`docs/design/SPEC.md` §3, §14; approved
+ * mock section 1: "Website Redesign › Board"). Project pages lead with the
+ * project's name; cross-project pages have a single segment.
+ */
+function crumbFor(pathname: string, projectName: string | null, memberName: string | null): string[] {
+  const project = projectName ?? '…'
+  const projectMatch = /^\/projects\/[^/]+\/(.*)$/.exec(pathname)
 
-/** `docs/design/SPEC.md` §3: "parent / current", parent muted 15/400, current 15/600. Task detail uses its own back-link form instead (handled separately below). */
-function crumbFor(pathname: string): Crumb {
-  if (pathname === '/board') return { parent: null, current: 'Board' }
-  if (pathname === '/my-tasks') return { parent: null, current: 'My tasks' }
-  if (pathname === '/team-capacity') return { parent: null, current: 'Team capacity' }
-  if (pathname === '/profile') return { parent: null, current: 'Profile' }
-  if (pathname === '/accounts') return { parent: null, current: 'Accounts' }
-  if (pathname === '/overdue') return { parent: 'Views', current: 'Overdue' }
-  return { parent: null, current: 'TaskFlow' }
-}
+  if (projectMatch !== null) {
+    const rest = projectMatch[1].replace(/\/$/, '')
+    if (rest === 'board') return [project, 'Board']
+    if (rest === 'overdue') return [project, 'Overdue']
+    if (rest === 'team-capacity') return [project, 'Team capacity']
+    if (rest === 'reports/team') return [project, 'Reports', 'Team']
+    if (rest === 'reports/me') return [project, 'Reports', 'Me']
+    if (rest.startsWith('reports/members/')) return [project, 'Reports', memberName ?? '…']
+    if (rest === 'settings') return [project, 'Settings']
+    if (rest === 'settings/members') return [project, 'Members']
+    return [project]
+  }
 
-/** §11.1 — "Reports / Team", "Reports / Me", "Reports / {displayName}". */
-function reportsCrumb(pathname: string, memberName: string | null): Crumb | null {
-  if (pathname === '/reports/team') return { parent: 'Reports', current: 'Team' }
-  if (pathname === '/reports/me') return { parent: 'Reports', current: 'Me' }
-  if (pathname.startsWith('/reports/members/')) return { parent: 'Reports', current: memberName ?? '…' }
-  return null
+  if (pathname === '/projects') return ['Projects']
+  if (pathname === '/my-tasks') return ['My tasks']
+  if (pathname === '/profile') return ['Profile']
+  if (pathname === '/accounts') return ['Accounts']
+  return ['TaskFlow']
 }
 
 interface TopbarProps {
@@ -59,10 +66,10 @@ export function Topbar({ onOpenMobileMenu, mobileMenuButtonRef }: TopbarProps) {
   const params = useParams<{ id: string }>()
   const { userId: reportMemberId } = useParams<{ userId: string }>()
   const { userId: ownUserId } = useAuthSession()
-  // f12: a session without `ViewTasks` (the Admin) gets no search, New task or
-  // bell, and the task-side roster (a 403 for it) is not requested.
-  const canViewTasks = useHasPermission('ViewTasks')
-  const usersQuery = useUsersQuery({ enabled: canViewTasks })
+  // f12: the Admin gets no search, New task or bell, and no project roster is requested.
+  const isAdmin = useIsAdmin()
+  const current = useCurrentProject()
+  const usersQuery = useUsersQuery({ enabled: !isAdmin })
 
   const isTaskDetail = location.pathname.startsWith('/tasks/')
   const reportMember =
@@ -70,7 +77,8 @@ export function Topbar({ onOpenMobileMenu, mobileMenuButtonRef }: TopbarProps) {
   const reportMemberName =
     reportMemberId !== undefined && Number(reportMemberId) === ownUserId ? 'Me' : (reportMember === null ? null : userLabel(reportMember))
 
-  const crumb = reportsCrumb(location.pathname, reportMemberName) ?? crumbFor(location.pathname)
+  const projectName = current?.project.name ?? null
+  const segments = crumbFor(location.pathname, projectName, reportMemberName)
 
   return (
     <header className="flex min-h-[57px] items-center gap-[var(--space-3)] border-b border-border bg-surface px-[var(--space-5)] py-[var(--space-2)] max-[600px]:px-[var(--space-4)]">
@@ -85,23 +93,36 @@ export function Topbar({ onOpenMobileMenu, mobileMenuButtonRef }: TopbarProps) {
       </button>
 
       {isTaskDetail ? (
-        <Link
-          to="/board"
-          className="text-[length:var(--font-size-md)] text-text-muted no-underline hover:underline"
-        >
-          ‹ Board / <span className="font-mono">#{params.id}</span>
-        </Link>
+        <p className="m-0 flex min-w-0 items-baseline gap-[var(--space-1)] text-[length:var(--font-size-md)] text-text-muted">
+          {current !== null ? (
+            <Link to={`/projects/${current.projectId}/board`} className="truncate text-accent-ink no-underline hover:underline">
+              {current.project.name}
+            </Link>
+          ) : (
+            <span>…</span>
+          )}
+          <span aria-hidden="true">›</span>
+          <span className="font-mono">#{params.id}</span>
+        </p>
       ) : (
-        <p className="m-0 flex items-baseline gap-[var(--space-1)] text-[length:var(--font-size-md)]">
-          {crumb.parent !== null && <span className="text-text-muted">{crumb.parent} /</span>}
-          <span className="font-semibold text-text">{crumb.current}</span>
+        <p className="m-0 flex min-w-0 items-baseline gap-[var(--space-1)] text-[length:var(--font-size-md)]">
+          {segments.map((segment, index) => (
+            <Fragment key={index}>
+              {index > 0 && (
+                <span aria-hidden="true" className="text-text-muted">
+                  ›
+                </span>
+              )}
+              <span className={index === segments.length - 1 ? 'truncate font-semibold text-text' : 'truncate text-text-muted'}>{segment}</span>
+            </Fragment>
+          ))}
         </p>
       )}
 
       <div className="ml-auto flex items-center gap-[var(--space-3)] max-[600px]:gap-[var(--space-2)]">
-        {canViewTasks && <TopbarTaskTools />}
+        {!isAdmin && current !== null && <TopbarTaskTools />}
         <ThemeToggle />
-        {canViewTasks && <NotificationBell />}
+        {!isAdmin && <NotificationBell />}
       </div>
     </header>
   )

@@ -3,15 +3,16 @@ import { useRef } from 'react'
 import type { ReactNode, RefObject } from 'react'
 import { NavLink } from 'react-router-dom'
 
-import { useAccountsQuery } from '../features/accounts/hooks/useAccountsQuery'
+import { useMeQuery } from '../features/profile/hooks/useMeQuery'
 import { Avatar } from '../shared/components/Avatar'
-import { useAuthSession } from '../shared/hooks/useAuthSession'
+import { useCurrentProject, useProjectPermission } from '../shared/hooks/useCurrentProject'
 import { useDialogA11y } from '../shared/hooks/useDialogA11y'
-import { useHasPermission } from '../shared/hooks/useHasPermission'
-import { useOverdueTasksQuery } from '../shared/hooks/useOverdueTasksQuery'
-import { useUsersQuery } from '../shared/hooks/useUsersQuery'
+import { useIsAdmin } from '../shared/hooks/useIsAdmin'
 import { useLogout } from '../shared/hooks/useLogout'
+import { useOverdueTasksQuery } from '../shared/hooks/useOverdueTasksQuery'
 import { userLabel } from '../shared/lib/userLabel'
+
+import { ProjectSwitcher } from './ProjectSwitcher'
 
 function BoardIcon() {
   return (
@@ -142,100 +143,138 @@ function CollapsedTooltip({ children }: { children: ReactNode }) {
 interface SidebarNavProps {
   collapsed: boolean
   onNavigate?: () => void
+  /** The mobile drawer puts the switcher's menu in the flow instead of floating it. */
+  inlineSwitcher?: boolean
 }
 
-/** The "Views" block (Overdue + its count). Its own component so the overdue query only runs when it is mounted, i.e. for sessions with `ViewTasks`. */
-function ViewsNav({ collapsed, onNavigate }: SidebarNavProps) {
+/** Overdue + its count. Its own component so the overdue query only runs when it is mounted, i.e. inside a project. */
+function OverdueNavLink({ projectId, collapsed, onNavigate }: SidebarNavProps & { projectId: number }) {
   const overdueTasksQuery = useOverdueTasksQuery()
   const overdueCount = overdueTasksQuery.data?.pages.at(-1)?.pagination?.totalItems ?? 0
 
   return (
-    <div className="flex flex-col gap-[2px]">
-      {!collapsed && (
-        <span className="px-[var(--space-2)] text-[length:var(--font-size-2xs)] font-semibold uppercase tracking-[0.44px] text-text-muted">
-          Views
-        </span>
-      )}
-      <NavLink to="/overdue" className={navLinkClass(collapsed)} onClick={onNavigate}>
-        <span className="size-2 shrink-0 rounded-pill bg-danger" aria-hidden="true" />
-        {!collapsed && 'Overdue'}
-        <Counter count={overdueCount} collapsed={collapsed} />
-        {collapsed && <CollapsedTooltip>Overdue{overdueCount > 0 && ` (${overdueCount})`}</CollapsedTooltip>}
-      </NavLink>
-    </div>
+    <NavLink to={`/projects/${projectId}/overdue`} className={navLinkClass(collapsed)} onClick={onNavigate}>
+      <span className="size-2 shrink-0 rounded-pill bg-danger" aria-hidden="true" />
+      {!collapsed && 'Overdue'}
+      <Counter count={overdueCount} collapsed={collapsed} />
+      {collapsed && <CollapsedTooltip>Overdue{overdueCount > 0 && ` (${overdueCount})`}</CollapsedTooltip>}
+    </NavLink>
+  )
+}
+
+function ProjectsIcon() {
+  return (
+    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="2" y="2.5" width="12" height="3" rx="1" />
+      <rect x="2" y="7" width="12" height="3" rx="1" />
+      <rect x="2" y="11.5" width="12" height="2.5" rx="1" />
+    </svg>
+  )
+}
+
+function SettingsIcon() {
+  return (
+    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="8" cy="8" r="2" />
+      <path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4" />
+    </svg>
   )
 }
 
 /**
- * Nav links, "Views" and the signed-in-user footer — the part of the
- * sidebar shared between the desktop rail and the mobile drawer
- * (`docs/design/SPEC.md` §3). Kept as its own component so neither copy
- * drifts from the other.
+ * The switcher, the project's own nav, "My tasks" and the signed-in-user
+ * footer: the part of the sidebar shared between the desktop rail and the
+ * mobile drawer (`docs/design/SPEC.md` §3, §14; approved mock
+ * `docs/design/mocks/f12-projects-mock.html`). Kept as its own component so
+ * neither copy drifts from the other.
+ *
+ * - Admin: no switcher, no project nav, only Accounts (f12 R2).
+ * - Inside a project: the project's Board, My tasks, Overdue, Team capacity,
+ *   Reports, and below a "Project" heading Settings (Manager) or Members.
+ * - Anywhere else (Projects page, My tasks, Profile): Projects and My tasks.
  */
-function SidebarNav({ collapsed, onNavigate }: SidebarNavProps) {
+function SidebarNav({ collapsed, onNavigate, inlineSwitcher = false }: SidebarNavProps) {
   const logout = useLogout()
-  const { userId } = useAuthSession()
-  // f12: a session without `ViewTasks` (the Admin) gets an account-administration
-  // shell: no task nav, no Views block, and no task-side query. Its footer reads
-  // the signed-in user from the Admin list instead of the task roster.
-  const canViewTasks = useHasPermission('ViewTasks')
-  const usersQuery = useUsersQuery({ enabled: canViewTasks })
-  // Item 5 (Account administration): fully hidden from the sidebar for
-  // anyone without `ManageUsers` — gated on the permission embedded in the
-  // token (`useHasPermission`), never a role-name string. Presentation
-  // only; `RequirePermission` (router) and the server's own policy are the
-  // real boundary.
-  const canManageUsers = useHasPermission('ManageUsers')
-  const accountsQuery = useAccountsQuery({ enabled: !canViewTasks && canManageUsers })
-
-  const currentUser = (canViewTasks ? usersQuery.data : accountsQuery.data)?.find((user) => user.id === userId) ?? null
+  const isAdmin = useIsAdmin()
+  const current = useCurrentProject()
+  const canManageProject = useProjectPermission('ManageProjectMembers')
+  const meQuery = useMeQuery()
+  const currentUser = meQuery.data ?? null
+  const projectId = current?.projectId ?? null
 
   return (
     <>
+      {!isAdmin && <ProjectSwitcher collapsed={collapsed} inline={inlineSwitcher} onNavigate={onNavigate} />}
+
       <nav aria-label="Primary" className="flex flex-col gap-[2px]">
-        {canViewTasks && (
-          <>
-            <NavLink to="/my-tasks" className={navLinkClass(collapsed)} onClick={onNavigate}>
-              <MyTasksIcon />
-              {!collapsed && 'My tasks'}
-              {collapsed && <CollapsedTooltip>My tasks</CollapsedTooltip>}
-            </NavLink>
-            <NavLink to="/board" className={navLinkClass(collapsed)} onClick={onNavigate}>
-              <BoardIcon />
-              {!collapsed && 'Board'}
-              {collapsed && <CollapsedTooltip>Board</CollapsedTooltip>}
-            </NavLink>
-            {/*
-             * Reports takes Activity's slot (same position, no counter) —
-             * `docs/design/SPEC.md` §11.1/ADR 0008: Activity added no insight
-             * over the per-task history already on Task detail; Reports reads
-             * the same F04 trail but turns it into per-member performance
-             * figures. Visible to every role (`ViewReports` only changes what
-             * `/reports` redirects to and whether the scope picker/Export show,
-             * not whether the nav item itself renders).
-             */}
-            <NavLink to="/reports" className={navLinkClass(collapsed)} onClick={onNavigate}>
-              <ReportsIcon />
-              {!collapsed && 'Reports'}
-              {collapsed && <CollapsedTooltip>Reports</CollapsedTooltip>}
-            </NavLink>
-            <NavLink to="/team-capacity" className={navLinkClass(collapsed)} onClick={onNavigate}>
-              <TeamCapacityIcon />
-              {!collapsed && 'Team capacity'}
-              {collapsed && <CollapsedTooltip>Team capacity</CollapsedTooltip>}
-            </NavLink>
-          </>
-        )}
-        {canManageUsers && (
+        {isAdmin && (
           <NavLink to="/accounts" className={navLinkClass(collapsed)} onClick={onNavigate}>
             <AccountsIcon />
             {!collapsed && 'Accounts'}
             {collapsed && <CollapsedTooltip>Accounts</CollapsedTooltip>}
           </NavLink>
         )}
+        {!isAdmin && projectId !== null && (
+          <NavLink to={`/projects/${projectId}/board`} className={navLinkClass(collapsed)} onClick={onNavigate}>
+            <BoardIcon />
+            {!collapsed && 'Board'}
+            {collapsed && <CollapsedTooltip>Board</CollapsedTooltip>}
+          </NavLink>
+        )}
+        {!isAdmin && projectId === null && (
+          <NavLink to="/projects" end className={navLinkClass(collapsed)} onClick={onNavigate}>
+            <ProjectsIcon />
+            {!collapsed && 'Projects'}
+            {collapsed && <CollapsedTooltip>Projects</CollapsedTooltip>}
+          </NavLink>
+        )}
+        {!isAdmin && (
+          <NavLink to="/my-tasks" className={navLinkClass(collapsed)} onClick={onNavigate}>
+            <MyTasksIcon />
+            {!collapsed && 'My tasks'}
+            {collapsed && <CollapsedTooltip>My tasks</CollapsedTooltip>}
+          </NavLink>
+        )}
+        {!isAdmin && projectId !== null && (
+          <>
+            <OverdueNavLink projectId={projectId} collapsed={collapsed} onNavigate={onNavigate} />
+            <NavLink to={`/projects/${projectId}/team-capacity`} className={navLinkClass(collapsed)} onClick={onNavigate}>
+              <TeamCapacityIcon />
+              {!collapsed && 'Team capacity'}
+              {collapsed && <CollapsedTooltip>Team capacity</CollapsedTooltip>}
+            </NavLink>
+            {/*
+             * Reports takes Activity's slot (`docs/design/SPEC.md` §11.1/ADR 0008).
+             * Visible to every project role: `ViewReports` only changes what
+             * `reports` redirects to and whether the scope picker/Export show.
+             */}
+            <NavLink to={`/projects/${projectId}/reports`} className={navLinkClass(collapsed)} onClick={onNavigate}>
+              <ReportsIcon />
+              {!collapsed && 'Reports'}
+              {collapsed && <CollapsedTooltip>Reports</CollapsedTooltip>}
+            </NavLink>
+          </>
+        )}
       </nav>
 
-      {canViewTasks && <ViewsNav collapsed={collapsed} onNavigate={onNavigate} />}
+      {!isAdmin && projectId !== null && (
+        <div className="flex flex-col gap-[2px]">
+          {!collapsed && (
+            <span className="px-[var(--space-2)] text-[length:var(--font-size-2xs)] font-semibold uppercase tracking-[0.44px] text-text-muted">
+              Project
+            </span>
+          )}
+          <NavLink
+            to={canManageProject ? `/projects/${projectId}/settings` : `/projects/${projectId}/settings/members`}
+            className={navLinkClass(collapsed)}
+            onClick={onNavigate}
+          >
+            {canManageProject ? <SettingsIcon /> : <TeamCapacityIcon />}
+            {!collapsed && (canManageProject ? 'Settings' : 'Members')}
+            {collapsed && <CollapsedTooltip>{canManageProject ? 'Settings' : 'Members'}</CollapsedTooltip>}
+          </NavLink>
+        </div>
+      )}
 
       <div
         className={clsx(
@@ -248,18 +287,14 @@ function SidebarNav({ collapsed, onNavigate }: SidebarNavProps) {
         )}
       >
         {currentUser !== null && (
-          <NavLink to="/profile" className="group relative flex shrink-0 items-center justify-center" onClick={onNavigate}>
+          <NavLink to="/profile" aria-label="Profile" className="group relative flex shrink-0 items-center justify-center" onClick={onNavigate}>
             <Avatar
               userId={currentUser.id}
               name={userLabel(currentUser)}
               avatarUrl={currentUser.avatarUrl}
               size={26}
             />
-            {collapsed && (
-              <CollapsedTooltip>
-                {userLabel(currentUser)} · {currentUser.role}
-              </CollapsedTooltip>
-            )}
+            {collapsed && <CollapsedTooltip>{userLabel(currentUser)} · Profile</CollapsedTooltip>}
           </NavLink>
         )}
         {!collapsed && currentUser !== null && (
@@ -267,13 +302,13 @@ function SidebarNav({ collapsed, onNavigate }: SidebarNavProps) {
             <span className="truncate text-[length:var(--font-size-base)] font-medium text-text">
               {userLabel(currentUser)}
             </span>
-            <span className="text-[length:var(--font-size-xs)] text-text-muted">{currentUser.role}</span>
+            <span className="text-[length:var(--font-size-xs)] text-text-muted">Profile</span>
           </NavLink>
         )}
         <button
           type="button"
           className={clsx(
-            'inline-flex size-[26px] shrink-0 cursor-pointer items-center justify-center rounded-control border border-border bg-surface text-text-muted hover:bg-column hover:text-text',
+            'inline-flex size-[26px] shrink-0 cursor-pointer items-center justify-center rounded-control border border-border bg-surface text-text-muted hover:bg-column hover:text-text max-[600px]:size-10',
             !collapsed && 'ml-auto',
           )}
           aria-label="Log out"
@@ -319,7 +354,7 @@ function MobileSidebarDrawer({ onClose, triggerRef }: MobileSidebarDrawerProps) 
         role="dialog"
         aria-modal="true"
         aria-label="Primary navigation"
-        className="relative flex h-full w-[240px] flex-col gap-[var(--space-5)] border-r border-border bg-sidebar p-[var(--space-4)]"
+        className="relative flex h-full w-[300px] max-w-[85vw] flex-col gap-[var(--space-5)] overflow-y-auto border-r border-border bg-sidebar p-[var(--space-4)]"
       >
         <div className="flex items-center gap-[var(--space-2)]">
           <span className="flex size-[26px] items-center justify-center rounded-logo bg-accent text-[length:var(--font-size-sm)] font-semibold text-on-accent">
@@ -336,7 +371,7 @@ function MobileSidebarDrawer({ onClose, triggerRef }: MobileSidebarDrawerProps) 
             <CloseIcon />
           </button>
         </div>
-        <SidebarNav collapsed={false} onNavigate={closeAndReturnFocus} />
+        <SidebarNav collapsed={false} onNavigate={closeAndReturnFocus} inlineSwitcher />
       </aside>
     </div>
   )

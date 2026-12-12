@@ -3,9 +3,12 @@ import { createBrowserRouter } from 'react-router-dom'
 
 import { AppLayout } from './AppLayout'
 import { HomeRedirect } from './HomeRedirect'
+import { LegacyProjectRedirect } from './LegacyProjectRedirect'
+import { ProjectIndexRedirect } from './ProjectIndexRedirect'
 import { ReportsIndexRedirect } from './ReportsIndexRedirect'
 import { RequireAuth } from './RequireAuth'
 import { RequirePermission } from './RequirePermission'
+import { RequireProjectPermission } from './RequireProjectPermission'
 import { RequireTaskAccess } from './RequireTaskAccess'
 import { AccountsPage } from '../features/accounts/AccountsPage'
 import { BoardPage } from '../features/board/BoardPage'
@@ -16,6 +19,10 @@ import { MyTasksPage } from '../features/my-tasks/MyTasksPage'
 import { NotFoundPage } from '../features/not-found/NotFoundPage'
 import { OverdueListPage } from '../features/overdue/OverdueListPage'
 import { ProfilePage } from '../features/profile/ProfilePage'
+import { ProjectGeneralPage } from '../features/projects/ProjectGeneralPage'
+import { ProjectMembersPage } from '../features/projects/ProjectMembersPage'
+import { ProjectSettingsLayout } from '../features/projects/ProjectSettingsLayout'
+import { ProjectsPage } from '../features/projects/ProjectsPage'
 import { TaskDetailPage } from '../features/task-detail/TaskDetailPage'
 import { TeamCapacityPage } from '../features/team-capacity/TeamCapacityPage'
 
@@ -54,47 +61,72 @@ export const router = createBrowserRouter([
           {
             element: <RequireTaskAccess />,
             children: [
-              { path: 'board', element: <BoardPage /> },
+              { path: 'projects', element: <ProjectsPage /> },
+              // f12 §11: every project screen lives under `/projects/:projectId`. `AppLayout`
+              // loads that project and renders Not found for an unknown, forbidden or
+              // removed one before any of these mounts (R14), so none of them handles it.
+              {
+                path: 'projects/:projectId',
+                children: [
+                  { index: true, element: <ProjectIndexRedirect /> },
+                  { path: 'board', element: <BoardPage /> },
+                  { path: 'overdue', element: <OverdueListPage /> },
+                  { path: 'team-capacity', element: <TeamCapacityPage /> },
+                  // F09 Reports (`f09-reports.md` §11.1): `reports` redirects by the project
+                  // permission, `reports/me` is open to every member, `reports/team` and
+                  // `reports/members/:userId` need `ViewReports` in this project.
+                  { path: 'reports', element: <ReportsIndexRedirect /> },
+                  {
+                    path: 'reports/me',
+                    element: (
+                      <Suspense fallback={<ReportsSkeleton />}>
+                        <ReportsPage />
+                      </Suspense>
+                    ),
+                    errorElement: <ReportsErrorBoundary />,
+                  },
+                  {
+                    path: 'reports/team',
+                    element: (
+                      <RequireProjectPermission permission="ViewReports">
+                        <Suspense fallback={<ReportsSkeleton />}>
+                          <ReportsPage />
+                        </Suspense>
+                      </RequireProjectPermission>
+                    ),
+                    errorElement: <ReportsErrorBoundary />,
+                  },
+                  {
+                    path: 'reports/members/:userId',
+                    element: (
+                      <RequireProjectPermission permission="ViewReports">
+                        <Suspense fallback={<ReportsSkeleton />}>
+                          <ReportsPage />
+                        </Suspense>
+                      </RequireProjectPermission>
+                    ),
+                    errorElement: <ReportsErrorBoundary />,
+                  },
+                  {
+                    path: 'settings',
+                    element: <ProjectSettingsLayout />,
+                    children: [
+                      { index: true, element: <ProjectGeneralPage /> },
+                      { path: 'members', element: <ProjectMembersPage /> },
+                    ],
+                  },
+                ],
+              },
               { path: 'my-tasks', element: <MyTasksPage /> },
-              { path: 'overdue', element: <OverdueListPage /> },
-              { path: 'team-capacity', element: <TeamCapacityPage /> },
-              // F09 Reports (`f09-reports.md` §11.1): `/reports` redirects by
-              // permission, `/reports/me` is open to everyone, `/reports/team`
-              // and `/reports/members/:userId` are gated — `/activity` is gone,
-              // with no redirect (falls to `*`, the Inbox precedent, Q5).
-              { path: 'reports', element: <ReportsIndexRedirect /> },
-              {
-                path: 'reports/me',
-                element: (
-                  <Suspense fallback={<ReportsSkeleton />}>
-                    <ReportsPage />
-                  </Suspense>
-                ),
-                errorElement: <ReportsErrorBoundary />,
-              },
-              {
-                path: 'reports/team',
-                element: (
-                  <RequirePermission permission="ViewReports">
-                    <Suspense fallback={<ReportsSkeleton />}>
-                      <ReportsPage />
-                    </Suspense>
-                  </RequirePermission>
-                ),
-                errorElement: <ReportsErrorBoundary />,
-              },
-              {
-                path: 'reports/members/:userId',
-                element: (
-                  <RequirePermission permission="ViewReports">
-                    <Suspense fallback={<ReportsSkeleton />}>
-                      <ReportsPage />
-                    </Suspense>
-                  </RequirePermission>
-                ),
-                errorElement: <ReportsErrorBoundary />,
-              },
               { path: 'tasks/:id', element: <TaskDetailPage /> },
+              // Pre-F12 URLs: kept working by redirecting into the last used project (or `/projects`).
+              { path: 'board', element: <LegacyProjectRedirect /> },
+              { path: 'overdue', element: <LegacyProjectRedirect /> },
+              { path: 'team-capacity', element: <LegacyProjectRedirect /> },
+              { path: 'reports', element: <LegacyProjectRedirect /> },
+              { path: 'reports/me', element: <LegacyProjectRedirect /> },
+              { path: 'reports/team', element: <LegacyProjectRedirect /> },
+              { path: 'reports/members/:userId', element: <LegacyProjectRedirect /> },
             ],
           },
           { path: '*', element: <NotFoundPage /> },

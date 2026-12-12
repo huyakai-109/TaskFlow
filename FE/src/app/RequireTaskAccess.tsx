@@ -1,17 +1,18 @@
 import { Navigate, Outlet } from 'react-router-dom'
 
 import { useAuthSession } from '../shared/hooks/useAuthSession'
-import { useHasPermission } from '../shared/hooks/useHasPermission'
+import { useIsAdmin } from '../shared/hooks/useIsAdmin'
 
 /**
- * Layout route around every task-side screen (board, my tasks, task detail,
- * reports, team capacity, overdue). A session without `ViewTasks` (the Admin,
- * f12) is sent to `/accounts` instead of mounting a page whose every request
- * would 403. Presentation only: the server refuses these routes regardless.
+ * Layout route around every project-side screen (projects, board, my tasks,
+ * task detail, reports, team capacity, overdue, settings). The Admin (f12 R2:
+ * account administration only, never a project) is sent to `/accounts` instead
+ * of mounting a page whose every request would be refused. Presentation only:
+ * the server refuses these routes regardless.
  */
 export function RequireTaskAccess() {
   const { permissions } = useAuthSession()
-  const canViewTasks = useHasPermission('ViewTasks')
+  const isAdmin = useIsAdmin()
 
   if (permissions.length === 0) {
     return (
@@ -21,5 +22,5 @@ export function RequireTaskAccess() {
     )
   }
 
-  return canViewTasks ? <Outlet /> : <Navigate to="/accounts" replace />
+  return isAdmin ? <Navigate to="/accounts" replace /> : <Outlet />
 }

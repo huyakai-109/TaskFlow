@@ -1,8 +1,13 @@
 import { useRef, useState } from 'react'
 import { Outlet } from 'react-router-dom'
 
+import { NotFoundPage } from '../features/not-found/NotFoundPage'
+import { Button } from '../shared/components/Button'
+import { ProjectContext } from '../shared/lib/projectContext'
+
 import { Sidebar } from './Sidebar'
 import { Topbar } from './Topbar'
+import { useProjectScope } from './useProjectScope'
 import { useSidebarCollapse } from './useSidebarCollapse'
 
 /**
@@ -27,13 +32,21 @@ import { useSidebarCollapse } from './useSidebarCollapse'
  * non-scrolling, without touching each one individually. The caption stays
  * in the accessibility tree (`sr-only` hides visually, not from assistive
  * tech) — this is a layout fix, not an accessibility one.
+ *
+ * f12: this is also where the current project is decided and provided
+ * (`useProjectScope`, `ProjectContext`), so the sidebar's switcher and nav, the
+ * topbar's New task and the page all read the same project. An unknown,
+ * forbidden or removed project renders the standard Not found page in place of
+ * the route (never "forbidden", R14); nothing else about the shell changes.
  */
 export function AppLayout() {
   const [collapsed, setCollapsed] = useSidebarCollapse()
   const [mobileOpen, setMobileOpen] = useState(false)
   const mobileMenuButtonRef = useRef<HTMLButtonElement>(null)
+  const scope = useProjectScope()
 
   return (
+    <ProjectContext.Provider value={scope.value}>
     <div className="relative flex h-dvh overflow-hidden">
       <Sidebar
         collapsed={collapsed}
@@ -45,9 +58,27 @@ export function AppLayout() {
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <Topbar onOpenMobileMenu={() => setMobileOpen(true)} mobileMenuButtonRef={mobileMenuButtonRef} />
         <main className="min-h-0 flex-1 overflow-y-auto p-[var(--space-5)] max-[600px]:px-[var(--space-4)]">
-          <Outlet />
+          {scope.status === 'loading' && (
+            <p role="status" className="text-[length:var(--font-size-sm)] text-text-muted">
+              Loading project…
+            </p>
+          )}
+          {scope.status === 'notFound' && <NotFoundPage />}
+          {scope.status === 'error' && (
+            <div
+              role="alert"
+              className="flex flex-col items-start gap-[var(--space-3)] rounded-md border border-danger-border bg-danger-surface p-[var(--space-4)] text-danger"
+            >
+              <p className="m-0">The project could not be loaded. Check your connection and try again.</p>
+              <Button type="button" size="sm" onClick={scope.retry}>
+                Try again
+              </Button>
+            </div>
+          )}
+          {(scope.status === 'none' || scope.status === 'ready') && <Outlet />}
         </main>
       </div>
     </div>
+    </ProjectContext.Provider>
   )
 }
