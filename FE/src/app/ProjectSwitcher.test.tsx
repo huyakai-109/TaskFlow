@@ -62,11 +62,12 @@ async function openMenu() {
 }
 
 describe('ProjectSwitcher (approved mock sections 1 and 10)', () => {
-  it('shows the current project and my role when closed', async () => {
+  it('is the project crumb: shows the current project name (and no repeated role line) when closed', async () => {
     renderSwitcher(['ViewTasks'])
 
-    const button = screen.getByRole('button', { name: /Website Redesign/ })
-    expect(button.textContent).toContain('You are Manager')
+    const button = screen.getByRole('button', { name: 'Project: Website Redesign' })
+    expect(button.textContent).toContain('Website Redesign')
+    expect(button.textContent).not.toContain('You are')
     expect(button.getAttribute('aria-haspopup')).toBe('menu')
     expect(button.getAttribute('aria-expanded')).toBe('false')
   })
@@ -165,5 +166,21 @@ describe('ProjectSwitcher — focus when opened before the list has loaded (bug 
     await screen.findByRole('menuitem', { name: /Mobile App/ })
 
     expect(document.activeElement).toBe(all)
+  })
+})
+
+describe('ProjectSwitcher: Esc closes only the topmost layer', () => {
+  it('the Esc that closes the menu never reaches a layer behind it (a drawer or dialog listens on the document)', async () => {
+    renderSwitcher(['ViewTasks'])
+    const behind = vi.fn()
+    document.addEventListener('keydown', behind)
+    fireEvent.click(screen.getByRole('button', { name: /Website Redesign/ }))
+    await screen.findAllByRole('menuitem')
+
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
+
+    document.removeEventListener('keydown', behind)
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(behind).not.toHaveBeenCalled()
   })
 })

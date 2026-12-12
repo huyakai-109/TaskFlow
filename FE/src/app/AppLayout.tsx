@@ -1,18 +1,21 @@
-import { useRef, useState } from 'react'
-import { Outlet } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { Outlet, useLocation } from 'react-router-dom'
 
 import { NotFoundPage } from '../features/not-found/NotFoundPage'
 import { Button } from '../shared/components/Button'
+import { useIsAdmin } from '../shared/hooks/useIsAdmin'
 import { ProjectContext } from '../shared/lib/projectContext'
 
+import { documentTitle } from './pageSegments'
 import { Sidebar } from './Sidebar'
 import { Topbar } from './Topbar'
 import { useProjectScope } from './useProjectScope'
 import { useSidebarCollapse } from './useSidebarCollapse'
 
 /**
- * `docs/design/SPEC.md` §3: sidebar beside the content, a topbar pinned
- * above it. The whole shell is exactly the viewport height (`h-dvh`) with no
+ * `docs/design/SPEC.md` §3, §14: a full-width topbar pinned above the sidebar
+ * and the content (f12 approved shell mock). The sidebar belongs to the project
+ * (and to the Admin); the Home level and Profile have none. The whole shell is exactly the viewport height (`h-dvh`) with no
  * page-level scroll — `<main>` is the one scrollable region, and the sidebar
  * and topbar never scroll away with it (layout fix; they used to be
  * `position: static` and scrolled off with the page at narrow viewport
@@ -34,8 +37,9 @@ import { useSidebarCollapse } from './useSidebarCollapse'
  * tech) — this is a layout fix, not an accessibility one.
  *
  * f12: this is also where the current project is decided and provided
- * (`useProjectScope`, `ProjectContext`), so the sidebar's switcher and nav, the
- * topbar's New task and the page all read the same project. An unknown,
+ * (`useProjectScope`, `ProjectContext`), so the topbar's switcher crumb and New task, the
+ * sidebar's nav and the page all read the same project. It also sets the
+ * browser tab title (`Page - Project - TaskFlow`). An unknown,
  * forbidden or removed project renders the standard Not found page in place of
  * the route (never "forbidden", R14); nothing else about the shell changes.
  */
@@ -44,20 +48,30 @@ export function AppLayout() {
   const [mobileOpen, setMobileOpen] = useState(false)
   const mobileMenuButtonRef = useRef<HTMLButtonElement>(null)
   const scope = useProjectScope()
+  const isAdmin = useIsAdmin()
+  const { pathname } = useLocation()
+  const projectPending = scope.status === 'loading' && scope.projectId !== null
+
+  useEffect(() => {
+    document.title = documentTitle(pathname, scope.value?.project.name ?? null)
+  }, [pathname, scope.value?.project.name])
+
+  const rail = isAdmin || scope.value !== null ? 'show' : projectPending ? 'reserve' : 'none'
 
   return (
     <ProjectContext.Provider value={scope.value}>
-    <div className="relative flex h-dvh overflow-hidden">
-      <Sidebar
-        collapsed={collapsed}
-        onToggleCollapse={() => setCollapsed((value) => !value)}
-        mobileOpen={mobileOpen}
-        onCloseMobile={() => setMobileOpen(false)}
-        mobileTriggerRef={mobileMenuButtonRef}
-      />
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-        <Topbar onOpenMobileMenu={() => setMobileOpen(true)} mobileMenuButtonRef={mobileMenuButtonRef} />
-        <main className="min-h-0 flex-1 overflow-y-auto p-[var(--space-5)] max-[600px]:px-[var(--space-4)]">
+    <div className="relative flex h-dvh flex-col overflow-hidden">
+      <Topbar onOpenMobileMenu={() => setMobileOpen(true)} mobileMenuButtonRef={mobileMenuButtonRef} projectPending={projectPending} />
+      <div className="flex min-h-0 flex-1">
+        <Sidebar
+          rail={rail}
+          collapsed={collapsed}
+          onToggleCollapse={() => setCollapsed((value) => !value)}
+          mobileOpen={mobileOpen}
+          onCloseMobile={() => setMobileOpen(false)}
+          mobileTriggerRef={mobileMenuButtonRef}
+        />
+        <main className="min-h-0 min-w-0 flex-1 overflow-y-auto p-[var(--space-5)] max-[600px]:px-[var(--space-4)]">
           {scope.status === 'loading' && (
             <p role="status" className="text-[length:var(--font-size-sm)] text-text-muted">
               Loading project…

@@ -1,3 +1,4 @@
+import clsx from 'clsx'
 import type { RefObject } from 'react'
 import { Fragment } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
@@ -10,6 +11,9 @@ import { useIsAdmin } from '../shared/hooks/useIsAdmin'
 import { useUsersQuery } from '../shared/hooks/useUsersQuery'
 import { userLabel } from '../shared/lib/userLabel'
 
+import { AvatarMenu } from './AvatarMenu'
+import { pageSegments } from './pageSegments'
+import { ProjectSwitcher } from './ProjectSwitcher'
 import { TopbarTaskTools } from './TopbarTaskTools'
 
 function MenuIcon() {
@@ -20,109 +24,145 @@ function MenuIcon() {
   )
 }
 
-/**
- * Breadcrumb segments, last one current (`docs/design/SPEC.md` §3, §14; approved
- * mock section 1: "Website Redesign › Board"). Project pages lead with the
- * project's name; cross-project pages have a single segment.
- */
-function crumbFor(pathname: string, projectName: string | null, memberName: string | null): string[] {
-  const project = projectName ?? '…'
-  const projectMatch = /^\/projects\/[^/]+\/(.*)$/.exec(pathname)
+function MyTasksIcon() {
+  return (
+    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="2" y="2" width="12" height="12" rx="2.5" />
+      <path d="m5.2 8.2 2 2 3.6-4" />
+    </svg>
+  )
+}
 
-  if (projectMatch !== null) {
-    const rest = projectMatch[1].replace(/\/$/, '')
-    if (rest === 'board') return [project, 'Board']
-    if (rest === 'overdue') return [project, 'Overdue']
-    if (rest === 'team-capacity') return [project, 'Team capacity']
-    if (rest === 'reports/team') return [project, 'Reports', 'Team']
-    if (rest === 'reports/me') return [project, 'Reports', 'Me']
-    if (rest.startsWith('reports/members/')) return [project, 'Reports', memberName ?? '…']
-    if (rest === 'settings') return [project, 'Settings']
-    if (rest === 'settings/members') return [project, 'Members']
-    return [project]
-  }
-
-  if (pathname === '/projects') return ['Projects']
-  if (pathname === '/my-tasks') return ['My tasks']
-  if (pathname === '/profile') return ['Profile']
-  if (pathname === '/accounts') return ['Accounts']
-  return ['TaskFlow']
+function Separator() {
+  return (
+    <span aria-hidden="true" className="text-text-muted opacity-50">
+      /
+    </span>
+  )
 }
 
 interface TopbarProps {
   onOpenMobileMenu: () => void
   mobileMenuButtonRef: RefObject<HTMLButtonElement | null>
+  /** The URL names a project that is not loaded yet (so the crumb holds its place instead of jumping in). */
+  projectPending: boolean
 }
 
 /**
- * `docs/design/SPEC.md` §3 — one topbar for every page, pinned above
- * `<main>` (layout fix; it used to be BoardPage's own toolbar, scoped to one
- * page). Breadcrumb on the left (back-link form on Task detail); search
- * (`⌘K`), New task (`C`), theme toggle and the notification bell on the
- * right, all working from any page now instead of only the Board.
+ * One top bar for every page, full width above the sidebar and the page (f12
+ * approved shell mock `docs/design/mocks/f12-projects-shell-mock.html`,
+ * section 1; modelled on Azure DevOps):
+ *
+ * - left: the TaskFlow mark and name (a link to the Home level), then the
+ *   breadcrumb `/ [Project ⌄] / Page`. The project crumb is the project
+ *   switcher; the project name appears nowhere else on screen.
+ * - right: Search (`⌘K`) and New task (`C`) inside a project, the My tasks
+ *   link, the theme toggle, the bell, and the avatar menu (Profile, Log out).
+ * - Admin: mark and name, theme toggle and avatar only; no switcher, search,
+ *   New task, bell or My tasks.
+ * - 390px: menu button, the mark, a compact project crumb; search, My tasks
+ *   and the theme toggle move into the drawer / menus.
  */
-export function Topbar({ onOpenMobileMenu, mobileMenuButtonRef }: TopbarProps) {
+export function Topbar({ onOpenMobileMenu, mobileMenuButtonRef, projectPending }: TopbarProps) {
   const location = useLocation()
-  const params = useParams<{ id: string }>()
   const { userId: reportMemberId } = useParams<{ userId: string }>()
   const { userId: ownUserId } = useAuthSession()
-  // f12: the Admin gets no search, New task or bell, and no project roster is requested.
   const isAdmin = useIsAdmin()
   const current = useCurrentProject()
   const usersQuery = useUsersQuery({ enabled: !isAdmin })
 
-  const isTaskDetail = location.pathname.startsWith('/tasks/')
   const reportMember =
     reportMemberId !== undefined ? (usersQuery.data?.find((user) => user.id === Number(reportMemberId)) ?? null) : null
   const reportMemberName =
     reportMemberId !== undefined && Number(reportMemberId) === ownUserId ? 'Me' : (reportMember === null ? null : userLabel(reportMember))
 
-  const projectName = current?.project.name ?? null
-  const segments = crumbFor(location.pathname, projectName, reportMemberName)
+  const segments = pageSegments(location.pathname, reportMemberName)
+  const inProject = !isAdmin && (current !== null || projectPending)
+  const onMyTasks = location.pathname === '/my-tasks'
 
   return (
-    <header className="flex min-h-[57px] items-center gap-[var(--space-3)] border-b border-border bg-surface px-[var(--space-5)] py-[var(--space-2)] max-[600px]:px-[var(--space-4)]">
+    <header className="flex min-h-[52px] shrink-0 items-center gap-[var(--space-3)] border-b border-border bg-surface px-[var(--space-4)] py-[var(--space-2)] max-[600px]:gap-[var(--space-2)] max-[600px]:px-[var(--space-3)]">
       <button
         type="button"
         ref={mobileMenuButtonRef}
         aria-label="Open menu"
-        className="inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-control border border-border bg-surface text-text min-[601px]:hidden"
+        className="inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-control border border-border bg-surface text-text min-[601px]:hidden"
         onClick={onOpenMobileMenu}
       >
         <MenuIcon />
       </button>
 
-      {isTaskDetail ? (
-        <p className="m-0 flex min-w-0 items-baseline gap-[var(--space-1)] text-[length:var(--font-size-md)] text-text-muted">
-          {current !== null ? (
-            <Link to={`/projects/${current.projectId}/board`} className="truncate text-accent-ink no-underline hover:underline">
-              {current.project.name}
-            </Link>
-          ) : (
-            <span>…</span>
-          )}
-          <span aria-hidden="true">›</span>
-          <span className="font-mono">#{params.id}</span>
-        </p>
-      ) : (
-        <p className="m-0 flex min-w-0 items-baseline gap-[var(--space-1)] text-[length:var(--font-size-md)]">
-          {segments.map((segment, index) => (
-            <Fragment key={index}>
-              {index > 0 && (
-                <span aria-hidden="true" className="text-text-muted">
-                  ›
+      <Link
+        to={isAdmin ? '/accounts' : '/projects'}
+        aria-label="TaskFlow home"
+        className="flex shrink-0 items-center gap-[var(--space-2)] text-text no-underline"
+      >
+        <span className="flex size-[22px] items-center justify-center rounded-logo bg-accent text-[length:var(--font-size-xs)] font-bold text-on-accent">
+          T
+        </span>
+        <span className="text-[length:var(--font-size-md)] font-bold max-[600px]:hidden">TaskFlow</span>
+      </Link>
+
+      <nav aria-label="Breadcrumb" className="min-w-0">
+        <ol className="m-0 flex min-w-0 list-none items-center gap-[var(--space-2)] p-0 text-[length:var(--font-size-md)] text-text-muted">
+          {inProject && (
+            <li className="flex min-w-0 items-center gap-[var(--space-2)]">
+              <span className="max-[600px]:hidden">
+                <Separator />
+              </span>
+              {current !== null ? (
+                <ProjectSwitcher />
+              ) : (
+                <span role="status" className="px-[8px] text-text-muted">
+                  …
                 </span>
               )}
-              <span className={index === segments.length - 1 ? 'truncate font-semibold text-text' : 'truncate text-text-muted'}>{segment}</span>
-            </Fragment>
-          ))}
-        </p>
-      )}
+            </li>
+          )}
+          {segments.map((segment, index) => {
+            const last = index === segments.length - 1
 
-      <div className="ml-auto flex items-center gap-[var(--space-3)] max-[600px]:gap-[var(--space-2)]">
-        {!isAdmin && current !== null && <TopbarTaskTools />}
-        <ThemeToggle />
+            return (
+              <Fragment key={index}>
+                <li aria-hidden="true" className={clsx(inProject && 'max-[600px]:hidden')}>
+                  <Separator />
+                </li>
+                <li
+                  aria-current={last ? 'page' : undefined}
+                  className={clsx('truncate', last && 'font-semibold text-text', inProject && 'max-[600px]:hidden')}
+                >
+                  {segment}
+                </li>
+              </Fragment>
+            )
+          })}
+        </ol>
+      </nav>
+
+      <div className="ml-auto flex shrink-0 items-center gap-[var(--space-3)] max-[600px]:gap-[var(--space-1)]">
+        {!isAdmin && (
+          <TopbarTaskTools
+            inProject={current !== null}
+            middle={
+              <Link
+                to="/my-tasks"
+                aria-current={onMyTasks ? 'page' : undefined}
+                className={
+                  'inline-flex min-h-8 items-center gap-[6px] rounded-control px-[var(--space-2)] text-[length:var(--font-size-base)] no-underline hover:bg-column max-[600px]:hidden ' +
+                  (onMyTasks ? 'font-semibold text-text' : 'text-text-muted hover:text-text')
+                }
+              >
+                <MyTasksIcon />
+                My tasks
+              </Link>
+            }
+          />
+        )}
+        <span className="max-[440px]:hidden">
+          <ThemeToggle />
+        </span>
         {!isAdmin && <NotificationBell />}
+        <AvatarMenu />
       </div>
     </header>
   )

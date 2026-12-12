@@ -3,16 +3,11 @@ import { useRef } from 'react'
 import type { ReactNode, RefObject } from 'react'
 import { NavLink } from 'react-router-dom'
 
-import { useMeQuery } from '../features/profile/hooks/useMeQuery'
-import { Avatar } from '../shared/components/Avatar'
+import { ThemeToggle } from '../shared/components/ThemeToggle'
 import { useCurrentProject, useProjectPermission } from '../shared/hooks/useCurrentProject'
 import { useDialogA11y } from '../shared/hooks/useDialogA11y'
 import { useIsAdmin } from '../shared/hooks/useIsAdmin'
-import { useLogout } from '../shared/hooks/useLogout'
 import { useOverdueTasksQuery } from '../shared/hooks/useOverdueTasksQuery'
-import { userLabel } from '../shared/lib/userLabel'
-
-import { ProjectSwitcher } from './ProjectSwitcher'
 
 function BoardIcon() {
   return (
@@ -23,11 +18,20 @@ function BoardIcon() {
   )
 }
 
-function MyTasksIcon() {
+function MembersIcon() {
   return (
     <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
       <circle cx="8" cy="5" r="2.5" />
       <path d="M2.5 14c0-3.3 2.5-5 5.5-5s5.5 1.7 5.5 5" />
+    </svg>
+  )
+}
+
+function MyTasksIcon() {
+  return (
+    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="2" y="2" width="12" height="12" rx="2.5" />
+      <path d="m5.2 8.2 2 2 3.6-4" />
     </svg>
   )
 }
@@ -90,15 +94,6 @@ function CloseIcon() {
   )
 }
 
-function LogoutIcon() {
-  return (
-    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M6.5 2H3.5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" />
-      <path d="M10.5 11 14 8l-3.5-3M14 8H5.5" />
-    </svg>
-  )
-}
-
 const navLinkBaseClass = 'group relative flex min-h-[34px] items-center gap-[var(--space-2)] rounded-control px-[var(--space-2)] text-[length:var(--font-size-base)] no-underline'
 
 function navLinkClass(collapsed: boolean) {
@@ -140,15 +135,13 @@ function CollapsedTooltip({ children }: { children: ReactNode }) {
   )
 }
 
-interface SidebarNavProps {
+interface NavProps {
   collapsed: boolean
   onNavigate?: () => void
-  /** The mobile drawer puts the switcher's menu in the flow instead of floating it. */
-  inlineSwitcher?: boolean
 }
 
 /** Overdue + its count. Its own component so the overdue query only runs when it is mounted, i.e. inside a project. */
-function OverdueNavLink({ projectId, collapsed, onNavigate }: SidebarNavProps & { projectId: number }) {
+function OverdueNavLink({ projectId, collapsed, onNavigate }: NavProps & { projectId: number }) {
   const overdueTasksQuery = useOverdueTasksQuery()
   const overdueCount = overdueTasksQuery.data?.pages.at(-1)?.pagination?.totalItems ?? 0
 
@@ -181,144 +174,105 @@ function SettingsIcon() {
   )
 }
 
-/**
- * The switcher, the project's own nav, "My tasks" and the signed-in-user
- * footer: the part of the sidebar shared between the desktop rail and the
- * mobile drawer (`docs/design/SPEC.md` §3, §14; approved mock
- * `docs/design/mocks/f12-projects-mock.html`). Kept as its own component so
- * neither copy drifts from the other.
- *
- * - Admin: no switcher, no project nav, only Accounts (f12 R2).
- * - Inside a project: the project's Board, My tasks, Overdue, Team capacity,
- *   Reports, and below a "Project" heading Settings (Manager) or Members.
- * - Anywhere else (Projects page, My tasks, Profile): Projects and My tasks.
- */
-function SidebarNav({ collapsed, onNavigate, inlineSwitcher = false }: SidebarNavProps) {
-  const logout = useLogout()
-  const isAdmin = useIsAdmin()
+/** The project's tile, name and my role, at the top of its sidebar (shell mock `sbhead`). Not a switcher: switching is the top bar's project crumb. */
+function ProjectHead({ collapsed }: { collapsed: boolean }) {
   const current = useCurrentProject()
-  const canManageProject = useProjectPermission('ManageProjectMembers')
-  const meQuery = useMeQuery()
-  const currentUser = meQuery.data ?? null
-  const projectId = current?.projectId ?? null
+
+  if (current === null) {
+    return null
+  }
+
+  const { name, myRole } = current.project
 
   return (
-    <>
-      {!isAdmin && <ProjectSwitcher collapsed={collapsed} inline={inlineSwitcher} onNavigate={onNavigate} />}
-
-      <nav aria-label="Primary" className="flex flex-col gap-[2px]">
-        {isAdmin && (
-          <NavLink to="/accounts" className={navLinkClass(collapsed)} onClick={onNavigate}>
-            <AccountsIcon />
-            {!collapsed && 'Accounts'}
-            {collapsed && <CollapsedTooltip>Accounts</CollapsedTooltip>}
-          </NavLink>
-        )}
-        {!isAdmin && projectId !== null && (
-          <NavLink to={`/projects/${projectId}/board`} className={navLinkClass(collapsed)} onClick={onNavigate}>
-            <BoardIcon />
-            {!collapsed && 'Board'}
-            {collapsed && <CollapsedTooltip>Board</CollapsedTooltip>}
-          </NavLink>
-        )}
-        {!isAdmin && projectId === null && (
-          <NavLink to="/projects" end className={navLinkClass(collapsed)} onClick={onNavigate}>
-            <ProjectsIcon />
-            {!collapsed && 'Projects'}
-            {collapsed && <CollapsedTooltip>Projects</CollapsedTooltip>}
-          </NavLink>
-        )}
-        {!isAdmin && (
-          <NavLink to="/my-tasks" className={navLinkClass(collapsed)} onClick={onNavigate}>
-            <MyTasksIcon />
-            {!collapsed && 'My tasks'}
-            {collapsed && <CollapsedTooltip>My tasks</CollapsedTooltip>}
-          </NavLink>
-        )}
-        {!isAdmin && projectId !== null && (
-          <>
-            <OverdueNavLink projectId={projectId} collapsed={collapsed} onNavigate={onNavigate} />
-            <NavLink to={`/projects/${projectId}/team-capacity`} className={navLinkClass(collapsed)} onClick={onNavigate}>
-              <TeamCapacityIcon />
-              {!collapsed && 'Team capacity'}
-              {collapsed && <CollapsedTooltip>Team capacity</CollapsedTooltip>}
-            </NavLink>
-            {/*
-             * Reports takes Activity's slot (`docs/design/SPEC.md` §11.1/ADR 0008).
-             * Visible to every project role: `ViewReports` only changes what
-             * `reports` redirects to and whether the scope picker/Export show.
-             */}
-            <NavLink to={`/projects/${projectId}/reports`} className={navLinkClass(collapsed)} onClick={onNavigate}>
-              <ReportsIcon />
-              {!collapsed && 'Reports'}
-              {collapsed && <CollapsedTooltip>Reports</CollapsedTooltip>}
-            </NavLink>
-          </>
-        )}
-      </nav>
-
-      {!isAdmin && projectId !== null && (
-        <div className="flex flex-col gap-[2px]">
-          {!collapsed && (
-            <span className="px-[var(--space-2)] text-[length:var(--font-size-2xs)] font-semibold uppercase tracking-[0.44px] text-text-muted">
-              Project
-            </span>
-          )}
-          <NavLink
-            to={canManageProject ? `/projects/${projectId}/settings` : `/projects/${projectId}/settings/members`}
-            className={navLinkClass(collapsed)}
-            onClick={onNavigate}
-          >
-            {canManageProject ? <SettingsIcon /> : <TeamCapacityIcon />}
-            {!collapsed && (canManageProject ? 'Settings' : 'Members')}
-            {collapsed && <CollapsedTooltip>{canManageProject ? 'Settings' : 'Members'}</CollapsedTooltip>}
-          </NavLink>
-        </div>
-      )}
-
-      <div
-        className={clsx(
-          // `docs/design/SPEC.md` §3: footer row 49px high. A compact
-          // icon-only logout button (26px, matching the avatar) keeps it
-          // that short — a full "Log out" text button was taller than the
-          // avatar/name block and stretched the footer past 49px.
-          'mt-auto flex min-h-[26px] items-center gap-[var(--space-2)] border-t border-border pt-[var(--space-3)]',
-          collapsed && 'flex-col',
-        )}
+    <div className={clsx('flex items-center gap-[10px] border-b border-border px-[var(--space-2)] pb-[12px]', collapsed && 'justify-center px-0')}>
+      <span
+        aria-hidden="true"
+        title={collapsed ? name : undefined}
+        className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-accent text-[length:var(--font-size-md)] font-bold text-on-accent"
       >
-        {currentUser !== null && (
-          <NavLink to="/profile" aria-label="Profile" className="group relative flex shrink-0 items-center justify-center" onClick={onNavigate}>
-            <Avatar
-              userId={currentUser.id}
-              name={userLabel(currentUser)}
-              avatarUrl={currentUser.avatarUrl}
-              size={26}
-            />
-            {collapsed && <CollapsedTooltip>{userLabel(currentUser)} · Profile</CollapsedTooltip>}
-          </NavLink>
-        )}
-        {!collapsed && currentUser !== null && (
-          <NavLink to="/profile" className="flex min-w-0 flex-col no-underline" onClick={onNavigate}>
-            <span className="truncate text-[length:var(--font-size-base)] font-medium text-text">
-              {userLabel(currentUser)}
-            </span>
-            <span className="text-[length:var(--font-size-xs)] text-text-muted">Profile</span>
-          </NavLink>
-        )}
-        <button
-          type="button"
-          className={clsx(
-            'inline-flex size-[26px] shrink-0 cursor-pointer items-center justify-center rounded-control border border-border bg-surface text-text-muted hover:bg-column hover:text-text max-[600px]:size-10',
-            !collapsed && 'ml-auto',
-          )}
-          aria-label="Log out"
-          title="Log out"
-          onClick={logout}
-        >
-          <LogoutIcon />
-        </button>
-      </div>
-    </>
+        {name.trim().charAt(0).toUpperCase() || '?'}
+      </span>
+      {!collapsed && (
+        <span className="flex min-w-0 flex-col">
+          <span className="truncate font-semibold">{name}</span>
+          <span className="text-[length:var(--font-size-xs)] leading-4 text-text-muted">{myRole}</span>
+        </span>
+      )}
+    </div>
+  )
+}
+
+/**
+ * The project's own navigation (f12 approved shell mock, section 1): Board,
+ * Overdue (with its count), Team capacity, Reports, Members. Reports is visible
+ * to every project role: `ViewReports` only changes what `reports` redirects to
+ * and whether the scope picker/Export show (`docs/design/SPEC.md` section 11.1,
+ * ADR 0008). Members goes to the read-only list for a Member and to the
+ * Members tab for a Manager; "Project settings" is the Manager's, pinned at the
+ * bottom (`ProjectSettingsLink`).
+ */
+function ProjectNav({ collapsed, onNavigate }: NavProps) {
+  const current = useCurrentProject()
+
+  if (current === null) {
+    return null
+  }
+
+  const { projectId } = current
+
+  return (
+    <nav aria-label="Primary" className="flex flex-col gap-[2px]">
+      <NavLink to={`/projects/${projectId}/board`} className={navLinkClass(collapsed)} onClick={onNavigate}>
+        <BoardIcon />
+        {!collapsed && 'Board'}
+        {collapsed && <CollapsedTooltip>Board</CollapsedTooltip>}
+      </NavLink>
+      <OverdueNavLink projectId={projectId} collapsed={collapsed} onNavigate={onNavigate} />
+      <NavLink to={`/projects/${projectId}/team-capacity`} className={navLinkClass(collapsed)} onClick={onNavigate}>
+        <TeamCapacityIcon />
+        {!collapsed && 'Team capacity'}
+        {collapsed && <CollapsedTooltip>Team capacity</CollapsedTooltip>}
+      </NavLink>
+      <NavLink to={`/projects/${projectId}/reports`} className={navLinkClass(collapsed)} onClick={onNavigate}>
+        <ReportsIcon />
+        {!collapsed && 'Reports'}
+        {collapsed && <CollapsedTooltip>Reports</CollapsedTooltip>}
+      </NavLink>
+      <NavLink to={`/projects/${projectId}/settings/members`} className={navLinkClass(collapsed)} onClick={onNavigate}>
+        <MembersIcon />
+        {!collapsed && 'Members'}
+        {collapsed && <CollapsedTooltip>Members</CollapsedTooltip>}
+      </NavLink>
+    </nav>
+  )
+}
+
+/** "Project settings" for a project Manager (General and Members tabs). */
+function ProjectSettingsLink({ collapsed, onNavigate }: NavProps) {
+  const current = useCurrentProject()
+  const canManage = useProjectPermission('ManageProjectMembers')
+
+  if (current === null || !canManage) {
+    return null
+  }
+
+  return (
+    <NavLink to={`/projects/${current.projectId}/settings`} end className={navLinkClass(collapsed)} onClick={onNavigate}>
+      <SettingsIcon />
+      {!collapsed && 'Project settings'}
+      {collapsed && <CollapsedTooltip>Project settings</CollapsedTooltip>}
+    </NavLink>
+  )
+}
+
+function AccountsLink({ collapsed, onNavigate }: NavProps) {
+  return (
+    <NavLink to="/accounts" className={navLinkClass(collapsed)} onClick={onNavigate}>
+      <AccountsIcon />
+      {!collapsed && 'Accounts'}
+      {collapsed && <CollapsedTooltip>Accounts</CollapsedTooltip>}
+    </NavLink>
   )
 }
 
@@ -328,14 +282,16 @@ interface MobileSidebarDrawerProps {
 }
 
 /**
- * The <600px drawer (`docs/design/SPEC.md` §3 — additive, see the "Below
- * 600px" note added alongside this component). Mounted only while open, so
- * it is naturally out of the tab order when closed — the same pattern every
- * other dialog in this app already uses (`useDialogA11y`), reused here
- * rather than inventing a second focus-trap implementation.
+ * The <600px drawer (`docs/design/SPEC.md` section 3; approved shell mock,
+ * section 8): the project's tile and nav (inside a project), then an
+ * "Everywhere" group with My tasks and All projects. Admin: Accounts only.
+ * Mounted only while open, so it is out of the tab order when closed; focus
+ * management is `useDialogA11y`, so Esc closes only the topmost layer.
  */
 function MobileSidebarDrawer({ onClose, triggerRef }: MobileSidebarDrawerProps) {
   const closeButtonRef = useRef<HTMLButtonElement>(null)
+  const isAdmin = useIsAdmin()
+  const current = useCurrentProject()
   useDialogA11y(closeButtonRef, onClose)
 
   function closeAndReturnFocus() {
@@ -345,39 +301,68 @@ function MobileSidebarDrawer({ onClose, triggerRef }: MobileSidebarDrawerProps) 
 
   return (
     <div className="fixed inset-0 z-50 min-[601px]:hidden">
-      <div
-        aria-hidden="true"
-        className="absolute inset-0 bg-overlay"
-        onClick={closeAndReturnFocus}
-      />
+      <div aria-hidden="true" className="absolute inset-0 bg-overlay" onClick={closeAndReturnFocus} />
       <aside
         role="dialog"
         aria-modal="true"
         aria-label="Primary navigation"
-        className="relative flex h-full w-[300px] max-w-[85vw] flex-col gap-[var(--space-5)] overflow-y-auto border-r border-border bg-sidebar p-[var(--space-4)]"
+        className="relative flex h-full w-[300px] max-w-[85vw] flex-col gap-[var(--space-4)] overflow-y-auto border-r border-border bg-sidebar p-[var(--space-4)]"
       >
         <div className="flex items-center gap-[var(--space-2)]">
-          <span className="flex size-[26px] items-center justify-center rounded-logo bg-accent text-[length:var(--font-size-sm)] font-semibold text-on-accent">
-            T
-          </span>
-          <span className="text-[length:var(--font-size-base)] font-semibold">TaskFlow</span>
           <button
             type="button"
             ref={closeButtonRef}
             aria-label="Close menu"
-            className="ml-auto inline-flex size-8 cursor-pointer items-center justify-center rounded-control border-0 bg-transparent text-text-muted hover:bg-column"
+            className="inline-flex size-10 cursor-pointer items-center justify-center rounded-control border-0 bg-transparent text-text-muted hover:bg-column"
             onClick={closeAndReturnFocus}
           >
             <CloseIcon />
           </button>
+          <span className="text-[length:var(--font-size-md)] font-bold">TaskFlow</span>
         </div>
-        <SidebarNav collapsed={false} onNavigate={closeAndReturnFocus} inlineSwitcher />
+
+        {isAdmin && (
+          <nav aria-label="Primary" className="flex flex-col gap-[2px]">
+            <AccountsLink collapsed={false} onNavigate={closeAndReturnFocus} />
+          </nav>
+        )}
+
+        {!isAdmin && current !== null && (
+          <>
+            <ProjectHead collapsed={false} />
+            <ProjectNav collapsed={false} onNavigate={closeAndReturnFocus} />
+            <ProjectSettingsLink collapsed={false} onNavigate={closeAndReturnFocus} />
+          </>
+        )}
+
+        {!isAdmin && (
+          <nav aria-label="Everywhere" className="flex flex-col gap-[2px]">
+            <span className="px-[var(--space-2)] pb-[4px] text-[length:var(--font-size-2xs)] font-semibold uppercase tracking-[0.44px] text-text-muted">
+              Everywhere
+            </span>
+            <NavLink to="/my-tasks" className={navLinkClass(false)} onClick={closeAndReturnFocus}>
+              <MyTasksIcon />
+              My tasks
+            </NavLink>
+            <NavLink to="/projects" end className={navLinkClass(false)} onClick={closeAndReturnFocus}>
+              <ProjectsIcon />
+              All projects
+            </NavLink>
+          </nav>
+        )}
+
+        <div className="mt-auto flex items-center gap-[var(--space-2)] border-t border-border pt-[var(--space-3)] text-[length:var(--font-size-base)] text-text-muted">
+          <ThemeToggle />
+          Theme
+        </div>
       </aside>
     </div>
   )
 }
 
 interface SidebarProps {
+  /** `show`: the project's (or the Admin's) rail. `reserve`: the project in the URL is still loading, so hold the rail's space empty (no layout shift). `none`: Home level, Profile, Not found. The drawer is available either way. */
+  rail: 'show' | 'reserve' | 'none'
   collapsed: boolean
   onToggleCollapse: () => void
   mobileOpen: boolean
@@ -386,40 +371,57 @@ interface SidebarProps {
 }
 
 /**
- * `docs/design/SPEC.md` §3. Scoped down per Gate A (approved 2026-11-08,
- * SPEC.md §10): no "Team Alpha" workspace label (CLAUDE.md — no team entity),
- * no "Due this week" (not in scope at all). Team capacity was reopened and
- * built 2026-11-11 (SPEC.md §10 point 5) — it reads data an existing endpoint
- * already returns, not a new backend addition. Inbox was built the same day,
- * then removed 2026-11-13 (SPEC.md §3/§10 point 5) — its nav slot is empty,
- * replacement undecided (`docs/design/sidebar-inbox-replacement.md`).
+ * The sidebar belongs to the project only (f12 approved shell mock
+ * `docs/design/mocks/f12-projects-shell-mock.html`, sections 1, 5 and 7): no
+ * brand and no switcher (both are in the top bar), no profile block. Top: the
+ * project's tile, name and my role; then Board, Overdue, Team capacity, Reports,
+ * Members; at the bottom "Project settings" (Manager) and the collapse arrow.
+ * Collapsed (60px): the tile and icons only. The Admin's sidebar is Accounts
+ * only. `AppLayout` mounts it inside a project and for the Admin, nowhere else
+ * (Home level, Profile have no sidebar).
  *
- * Desktop (>=601px): a collapsible rail (240px expanded, 64px collapsed —
- * `useSidebarCollapse`, persisted). Below 601px: hidden entirely (`hidden
- * min-[601px]:flex`) in favour of `MobileSidebarDrawer`, opened from the
- * topbar's menu button — it no longer stacks above the page as a static
- * block (layout fix, see `docs/design/SPEC.md` §3 note).
+ * Desktop (>=601px): a collapsible rail (216px, 60px collapsed,
+ * `useSidebarCollapse`, persisted). Below 601px: hidden in favour of
+ * `MobileSidebarDrawer`, opened from the top bar's menu button.
  */
-export function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile, mobileTriggerRef }: SidebarProps) {
+export function Sidebar({ rail, collapsed, onToggleCollapse, mobileOpen, onCloseMobile, mobileTriggerRef }: SidebarProps) {
+  const isAdmin = useIsAdmin()
+
   return (
     <>
+      {rail === 'reserve' && (
+        <div aria-hidden="true" className={clsx('hidden h-full shrink-0 border-r border-border bg-sidebar min-[601px]:block', collapsed ? 'w-[60px]' : 'w-[216px]')} />
+      )}
+      {rail === 'show' && (
       <aside
         className={clsx(
-          'hidden h-full shrink-0 flex-col gap-[var(--space-5)] border-r border-border bg-sidebar p-[var(--space-4)] transition-[width] duration-200 motion-reduce:transition-none min-[601px]:flex',
-          collapsed ? 'w-16' : 'w-[240px]',
+          'hidden h-full shrink-0 flex-col gap-[var(--space-2)] border-r border-border bg-sidebar p-[var(--space-3)] transition-[width] duration-200 motion-reduce:transition-none min-[601px]:flex',
+          collapsed ? 'w-[60px]' : 'w-[216px]',
         )}
       >
-        <div className={clsx('flex items-center gap-[var(--space-2)]', collapsed && 'justify-center')}>
-          <span className="flex size-[26px] shrink-0 items-center justify-center rounded-logo bg-accent text-[length:var(--font-size-sm)] font-semibold text-on-accent">
-            T
-          </span>
-          {!collapsed && <span className="text-[length:var(--font-size-base)] font-semibold">TaskFlow</span>}
+        {isAdmin ? (
+          <nav aria-label="Primary" className="flex flex-col gap-[2px]">
+            <AccountsLink collapsed={collapsed} />
+          </nav>
+        ) : (
+          <>
+            <ProjectHead collapsed={collapsed} />
+            <ProjectNav collapsed={collapsed} />
+          </>
+        )}
+
+        <div className={clsx('mt-auto flex gap-[2px] border-t border-border pt-[var(--space-2)]', collapsed ? 'flex-col items-stretch' : 'items-center')}>
+          {!isAdmin && (
+            <div className={clsx(!collapsed && 'min-w-0 flex-1')}>
+              <ProjectSettingsLink collapsed={collapsed} />
+            </div>
+          )}
           <button
             type="button"
             aria-expanded={!collapsed}
             aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             className={clsx(
-              'inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-control border-0 bg-transparent text-text-muted hover:bg-column hover:text-text',
+              'inline-flex size-8 shrink-0 cursor-pointer items-center justify-center self-center rounded-control border-0 bg-transparent text-text-muted hover:bg-column hover:text-text',
               !collapsed && 'ml-auto',
             )}
             onClick={onToggleCollapse}
@@ -427,9 +429,8 @@ export function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile
             <CollapseIcon collapsed={collapsed} />
           </button>
         </div>
-
-        <SidebarNav collapsed={collapsed} />
       </aside>
+      )}
 
       {mobileOpen && <MobileSidebarDrawer onClose={onCloseMobile} triggerRef={mobileTriggerRef} />}
     </>

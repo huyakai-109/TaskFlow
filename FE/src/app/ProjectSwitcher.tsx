@@ -1,12 +1,12 @@
 import clsx from 'clsx'
-import { useEffect, useId, useRef, useState } from 'react'
-import type { KeyboardEvent } from 'react'
+import { useId, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import { CreateProjectDialog } from '../features/projects/components/CreateProjectDialog'
 import { RoleChip } from '../shared/components/RoleChip'
 import { useCurrentProject } from '../shared/hooks/useCurrentProject'
 import { useHasPermission } from '../shared/hooks/useHasPermission'
+import { useMenu } from '../shared/hooks/useMenu'
 import { useProjectsQuery } from '../shared/hooks/useProjectsQuery'
 
 function Caret({ open }: { open: boolean }) {
@@ -17,13 +17,14 @@ function Caret({ open }: { open: boolean }) {
   )
 }
 
-function ProjectGlyph({ letter, active }: { letter: string; active: boolean }) {
+function ProjectGlyph({ letter, active, size }: { letter: string; active: boolean; size: 18 | 22 }) {
   return (
     <span
       aria-hidden="true"
       className={clsx(
         'flex shrink-0 items-center justify-center font-bold',
-        active ? 'size-7 rounded-lg bg-accent text-[length:var(--font-size-base)] text-on-accent' : 'size-[22px] rounded-md border border-border bg-surface-raised text-[length:var(--font-size-xs)] text-text',
+        active ? 'bg-accent text-on-accent' : 'border border-border bg-surface-raised text-text',
+        size === 18 ? 'size-[18px] rounded-[5px] text-[11px]' : 'size-[22px] rounded-md text-[length:var(--font-size-xs)]',
       )}
     >
       {letter}
@@ -35,160 +36,55 @@ function firstLetter(name: string): string {
   return name.trim().charAt(0).toUpperCase() || '?'
 }
 
-interface ProjectSwitcherProps {
-  collapsed?: boolean
-  /** In the mobile drawer the menu sits in the flow (pushes the nav down) instead of floating over the page. */
-  inline?: boolean
-  onNavigate?: () => void
-}
-
 /**
- * The project switcher at the top of the sidebar (f12 §11, approved mock
- * `docs/design/mocks/f12-projects-mock.html` sections 1 and 10). Closed it shows
- * the current project and my role in it; open it lists only my projects with
- * their role chips, "All projects", and "New project" only with the system
- * `CreateProjects` permission.
+ * The project switcher, which is the project crumb of the top bar's
+ * breadcrumb (f12 approved shell mock `docs/design/mocks/f12-projects-shell-mock.html`,
+ * sections 1, 2 and 8): `TaskFlow / [Project A ⌄] / Board`. Closed it shows
+ * the current project; open it lists only my projects with their role chips,
+ * "All projects", and "New project" only with the system `CreateProjects`
+ * permission. It only renders inside a project.
  *
  * Keyboard: Enter or Space (the button's own click) opens it and focuses the
- * current project; ArrowUp/ArrowDown/Home/End move between items; Enter picks;
- * Escape closes and returns focus to the button; Tab closes. Items are
- * `menuitem`s inside a `menu`.
+ * current project; ArrowUp/ArrowDown/Home/End move; Enter picks; Escape closes
+ * and returns focus to the button; Tab closes (`useMenu`). Items are
+ * `menuitem`s inside a `menu`. The last used project is kept by
+ * `useProjectScope`, so the highlighted item is the one you are in.
  */
-export function ProjectSwitcher({ collapsed = false, inline = false, onNavigate }: ProjectSwitcherProps) {
+export function ProjectSwitcher() {
   const navigate = useNavigate()
   const current = useCurrentProject()
   const projectsQuery = useProjectsQuery()
   const canCreate = useHasPermission('CreateProjects')
-  const [open, setOpen] = useState(false)
   const [createOpen, setCreateOpen] = useState(false)
-  const rootRef = useRef<HTMLDivElement>(null)
-  const buttonRef = useRef<HTMLButtonElement>(null)
-  const movedRef = useRef(false)
-  const menuId = useId()
   const projects = projectsQuery.data ?? []
-
-  const currentName = current?.project.name ?? null
-
-  useEffect(() => {
-    if (!open) {
-      return
-    }
-
-    function onPointerDown(event: PointerEvent) {
-      if (event.target instanceof Node && rootRef.current?.contains(event.target) !== true) {
-        setOpen(false)
-      }
-    }
-
-    document.addEventListener('pointerdown', onPointerDown)
-    return () => document.removeEventListener('pointerdown', onPointerDown)
-  }, [open])
-
-  // Focus the current project's item (or the first one) when the menu opens,
-  // and again when the project list arrives after it was opened early, unless
-  // the user has already moved within the menu.
-  useEffect(() => {
-    if (!open) {
-      movedRef.current = false
-      return
-    }
-
-    if (movedRef.current) {
-      return
-    }
-
-    const items = rootRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]')
-    const active = rootRef.current?.querySelector<HTMLElement>('[role="menuitem"][aria-current="true"]')
-    ;(active ?? items?.[0])?.focus()
-  }, [open, projects.length])
-
-  function close(returnFocus: boolean) {
-    setOpen(false)
-
-    if (returnFocus) {
-      buttonRef.current?.focus()
-    }
-  }
-
-  function onMenuKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]'))
-    const index = items.indexOf(document.activeElement as HTMLElement)
-
-    if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
-      movedRef.current = true
-    }
-
-    if (event.key === 'ArrowDown') {
-      event.preventDefault()
-      items[(index + 1) % items.length]?.focus()
-    } else if (event.key === 'ArrowUp') {
-      event.preventDefault()
-      items[(index - 1 + items.length) % items.length]?.focus()
-    } else if (event.key === 'Home') {
-      event.preventDefault()
-      items[0]?.focus()
-    } else if (event.key === 'End') {
-      event.preventDefault()
-      items[items.length - 1]?.focus()
-    } else if (event.key === 'Escape') {
-      event.preventDefault()
-      event.stopPropagation()
-      close(true)
-    } else if (event.key === 'Tab') {
-      setOpen(false)
-    }
-  }
+  const { open, setOpen, rootRef, buttonRef, close, onMenuKeyDown } = useMenu(projects.length)
+  const menuId = useId()
 
   function go(path: string) {
     close(false)
-    onNavigate?.()
     navigate(path)
   }
 
-  const title = currentName ?? 'All projects'
-  const subtitle =
-    current !== null
-      ? `You are ${current.project.myRole}`
-      : projectsQuery.isSuccess
-        ? `${projects.length} ${projects.length === 1 ? 'project' : 'projects'}`
-        : ' '
+  const name = current?.project.name ?? ''
 
   return (
-    <div ref={rootRef} className="relative">
+    <div ref={rootRef} className="relative min-w-0">
       <button
         type="button"
         ref={buttonRef}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        aria-label={collapsed ? `Project: ${title}` : undefined}
+        aria-label={`Project: ${name}`}
         className={clsx(
-          'flex w-full cursor-pointer items-center gap-[var(--space-2)] rounded-[10px] border bg-surface-raised p-[var(--space-2)] text-left text-text hover:bg-column max-[600px]:min-h-11',
+          'flex min-h-8 max-w-full cursor-pointer items-center gap-[6px] rounded-lg border bg-surface-raised px-[8px] py-[3px] text-[length:var(--font-size-md)] text-text hover:bg-column max-[600px]:min-h-10',
           open ? 'border-accent' : 'border-border',
-          collapsed && 'justify-center p-[var(--space-1)]',
         )}
         onClick={() => setOpen((value) => !value)}
       >
-        {currentName !== null ? (
-          <ProjectGlyph letter={firstLetter(currentName)} active />
-        ) : (
-          <span aria-hidden="true" className="flex size-7 shrink-0 items-center justify-center rounded-lg border border-border bg-surface-raised text-text-muted">
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-              <rect x="2" y="2.5" width="12" height="3" rx="1" />
-              <rect x="2" y="7" width="12" height="3" rx="1" />
-              <rect x="2" y="11.5" width="12" height="2.5" rx="1" />
-            </svg>
-          </span>
-        )}
-        {!collapsed && (
-          <>
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className="truncate text-[length:var(--font-size-base)] font-semibold">{title}</span>
-              <span className="text-[length:var(--font-size-xs)] leading-4 text-text-muted">{subtitle}</span>
-            </span>
-            <Caret open={open} />
-          </>
-        )}
+        <ProjectGlyph letter={firstLetter(name)} active size={18} />
+        <span className="min-w-0 truncate max-[600px]:max-w-[34vw]">{name}</span>
+        <Caret open={open} />
       </button>
 
       {open && (
@@ -197,10 +93,7 @@ export function ProjectSwitcher({ collapsed = false, inline = false, onNavigate 
           role="menu"
           aria-label="Projects"
           onKeyDown={onMenuKeyDown}
-          className={clsx(
-            'z-50 rounded-xl border border-border bg-surface-raised p-[6px] shadow-raised',
-            inline ? 'mt-[var(--space-2)]' : 'absolute top-[calc(100%+6px)] left-0 w-[260px]',
-          )}
+          className="absolute top-[calc(100%+6px)] left-0 z-50 w-[270px] max-w-[calc(100vw-24px)] rounded-xl border border-border bg-surface-raised p-[6px] shadow-raised"
         >
           {projectsQuery.isPending && (
             <p role="status" className="m-0 px-[var(--space-2)] py-[var(--space-2)] text-[length:var(--font-size-sm)] text-text-muted">
@@ -227,7 +120,7 @@ export function ProjectSwitcher({ collapsed = false, inline = false, onNavigate 
                 )}
                 onClick={() => go(`/projects/${project.id}/board`)}
               >
-                <ProjectGlyph letter={firstLetter(project.name)} active={false} />
+                <ProjectGlyph letter={firstLetter(project.name)} active={false} size={22} />
                 <span className="min-w-0 flex-1 truncate">{project.name}</span>
                 <RoleChip role={project.myRole} />
               </button>
@@ -282,7 +175,6 @@ export function ProjectSwitcher({ collapsed = false, inline = false, onNavigate 
           }}
           onCreated={(project) => {
             setCreateOpen(false)
-            onNavigate?.()
             navigate(`/projects/${project.id}/board`)
           }}
         />
