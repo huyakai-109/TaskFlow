@@ -16,6 +16,11 @@ export function formatLockoutEnd(lockoutEnd: string, now: Date = new Date()): st
   return end.toDateString() === now.toDateString() ? timeFormatter.format(end) : dayTimeFormatter.format(end)
 }
 
+/** A deactivated account that is the only active Manager of at least one project (f12 §4.5): those projects cannot be managed until it is reactivated. */
+export function hasOrphanedProjects(account: UserAdmin): boolean {
+  return !account.isActive && (account.soleManagerOfProjectCount ?? 0) > 0
+}
+
 export function matchesFilter(account: UserAdmin, filter: AccountFilter): boolean {
   if (filter === 'locked') return account.isLockedOut
   if (filter === 'deactivated') return !account.isActive
