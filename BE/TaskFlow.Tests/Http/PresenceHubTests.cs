@@ -65,13 +65,21 @@ namespace TaskFlow.Tests.Http
             await using var connection = BuildConnection(token);
             await connection.StartAsync();
 
+            // f12 §4.3: task rooms need a task the caller can see (real
+            // Default tasks; a missing id is now NotFound, like a bad id).
+            var taskIds = new List<long>();
+            for (var i = 0; i < 4; i++)
+            {
+                taskIds.Add(await InsertDefaultTaskAsync());
+            }
+
             await connection.InvokeAsync<List<PresenceViewerDto>>("Join", "board");
-            await connection.InvokeAsync<List<PresenceViewerDto>>("Join", "task:1");
-            await connection.InvokeAsync<List<PresenceViewerDto>>("Join", "task:2");
-            await connection.InvokeAsync<List<PresenceViewerDto>>("Join", "task:3");
+            await connection.InvokeAsync<List<PresenceViewerDto>>("Join", $"task:{taskIds[0]}");
+            await connection.InvokeAsync<List<PresenceViewerDto>>("Join", $"task:{taskIds[1]}");
+            await connection.InvokeAsync<List<PresenceViewerDto>>("Join", $"task:{taskIds[2]}");
 
             var ex = await Assert.ThrowsAsync<Microsoft.AspNetCore.SignalR.HubException>(
-                () => connection.InvokeAsync<List<PresenceViewerDto>>("Join", "task:4"));
+                () => connection.InvokeAsync<List<PresenceViewerDto>>("Join", $"task:{taskIds[3]}"));
 
             Assert.Contains("Presence.Join.TooManyScopes", ex.Message);
         }
@@ -132,7 +140,8 @@ namespace TaskFlow.Tests.Http
             await adminConnection.StartAsync();
             await adminConnection.InvokeAsync("Leave", "board");
 
-            var viewers = await memberConnection.InvokeAsync<List<PresenceViewerDto>>("Join", "task:1");
+            var taskId = await InsertDefaultTaskAsync();
+            var viewers = await memberConnection.InvokeAsync<List<PresenceViewerDto>>("Join", $"task:{taskId}");
             var boardViewers = await memberConnection.InvokeAsync<List<PresenceViewerDto>>("Join", "board");
 
             Assert.Contains(viewers, v => v.UserId == memberUserId);
@@ -176,6 +185,22 @@ namespace TaskFlow.Tests.Http
             // Reactivate so this test leaves no deactivated user behind for
             // any other test in the same run.
             await adminClient.PutAsync($"api/v1/users/{memberUserId}/activate", null);
+        }
+
+        private async Task<long> InsertDefaultTaskAsync()
+        {
+            await using var context = _dbFixture.CreateContext();
+            var task = new TaskItem
+            {
+                ProjectId = TaskFlow.Common.Constants.ProjectConstants.DefaultProjectId,
+                Title = $"presence-{Guid.NewGuid():N}",
+                Status = TaskFlow.Common.Enums.TaskWorkflowStatus.Todo,
+                Priority = TaskFlow.Common.Enums.TaskPriority.Normal,
+                Version = Guid.NewGuid(),
+            };
+            context.Add(task);
+            await context.SaveChangesAsync();
+            return task.Id;
         }
 
         private HubConnection BuildConnection(string? accessToken)
