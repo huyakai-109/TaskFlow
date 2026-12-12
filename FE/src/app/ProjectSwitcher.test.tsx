@@ -72,24 +72,40 @@ describe('ProjectSwitcher (approved mock sections 1 and 10)', () => {
     expect(button.getAttribute('aria-expanded')).toBe('false')
   })
 
-  it('opens on click, lists my projects with role chips and All projects, and focuses the current project', async () => {
+  it('opens on click and lists only my projects (tile, name, role chip), focusing the current one', async () => {
     renderSwitcher(['ViewTasks'])
     const items = await openMenu()
-    expect(items.map((item) => item.textContent)).toEqual(expect.arrayContaining([expect.stringContaining('Website Redesign'), expect.stringContaining('Mobile App'), expect.stringContaining('All projects')]))
-    expect(items.find((item) => item.textContent?.includes('Mobile App'))?.textContent).toContain('Member')
-    expect(document.activeElement?.textContent).toContain('Website Redesign')
+
+    expect(items.map((item) => item.textContent)).toEqual(['WWebsite RedesignManager', 'MMobile AppMember'])
+    expect(items[0].getAttribute('aria-current')).toBe('true')
+    expect(items[1].getAttribute('aria-current')).toBeNull()
+    expect(document.activeElement).toBe(items[0])
   })
 
-  it('shows New project only with the system CreateProjects permission', async () => {
-    renderSwitcher(['ViewTasks'])
-    fireEvent.click(screen.getByRole('button', { name: /Website Redesign/ }))
-    await screen.findAllByRole('menuitem')
-    expect(screen.queryByRole('menuitem', { name: /New project/ })).toBeNull()
-
-    cleanup()
+  it('has no All projects row and no New project row, even with the system CreateProjects permission', async () => {
     renderSwitcher(['CreateProjects'])
+    const items = await openMenu()
+
+    expect(items).toHaveLength(2)
+    expect(screen.queryByRole('menuitem', { name: /All projects/ })).toBeNull()
+    expect(screen.queryByRole('menuitem', { name: /New project/ })).toBeNull()
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('keeps a long list scrollable and every project reachable from the keyboard', async () => {
+    getProjects.mockResolvedValue(Array.from({ length: 12 }, (_, i) => ({ id: i + 1, name: `Project ${i + 1}`, description: null, myRole: 'Member', memberCount: 1, openTaskCount: 0, createdAt: '' })))
+    renderSwitcher(['ViewTasks'])
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
     fireEvent.click(screen.getByRole('button', { name: /Website Redesign/ }))
-    expect(await screen.findByRole('menuitem', { name: /New project/ })).not.toBeNull()
+    const items = await screen.findAllByRole('menuitem')
+
+    expect(items).toHaveLength(12)
+    expect(items[0].parentElement?.className).toContain('overflow-y-auto')
+    expect(items[0].parentElement?.className).toContain('max-h-')
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'End' })
+    expect(document.activeElement).toBe(items[11])
   })
 
   it('arrow keys move, Home/End jump, wrapping at the ends', async () => {
@@ -122,30 +138,23 @@ describe('ProjectSwitcher (approved mock sections 1 and 10)', () => {
     expect(document.activeElement).toBe(button)
   })
 
-  it('picking a project opens its board; All projects opens the Projects page', async () => {
+  it('picking a project opens its board', async () => {
     renderSwitcher(['ViewTasks'])
     fireEvent.click((await openMenu()).find((item) => item.textContent?.includes('Mobile App')) as HTMLElement)
 
     expect(await screen.findByText('mobile board')).not.toBeNull()
   })
-
-  it('All projects goes to /projects', async () => {
-    renderSwitcher(['ViewTasks'])
-    fireEvent.click(screen.getByRole('button', { name: /Website Redesign/ }))
-    fireEvent.click(await screen.findByRole('menuitem', { name: /All projects/ }))
-
-    expect(await screen.findByText('projects page')).not.toBeNull()
-  })
 })
 
 describe('ProjectSwitcher — focus when opened before the list has loaded (bug fix)', () => {
-  it('moves focus to the current project once the list arrives, never leaving it on "All projects"', async () => {
+  it('shows Loading while the list is on its way, then moves focus to the current project', async () => {
     let resolve: (value: typeof PROJECTS) => void = () => {}
     getProjects.mockReturnValue(new Promise((r) => (resolve = r)))
     renderSwitcher(['ViewTasks'])
 
     fireEvent.click(screen.getByRole('button', { name: /Website Redesign/ }))
-    expect(screen.getAllByRole('menuitem')).toHaveLength(1)
+    expect(screen.queryAllByRole('menuitem')).toHaveLength(0)
+    expect(screen.getByText('Loading projects…')).not.toBeNull()
 
     await act(async () => resolve(PROJECTS))
 
@@ -154,18 +163,16 @@ describe('ProjectSwitcher — focus when opened before the list has loaded (bug 
   })
 
   it('does not steal focus once the user has moved within the menu', async () => {
-    let resolve: (value: typeof PROJECTS) => void = () => {}
-    getProjects.mockReturnValue(new Promise((r) => (resolve = r)))
     renderSwitcher(['ViewTasks'])
-    fireEvent.click(screen.getByRole('button', { name: /Website Redesign/ }))
-    const all = screen.getByRole('menuitem', { name: /All projects/ })
+    const items = await openMenu()
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowDown' })
-    expect(document.activeElement).toBe(all)
+    expect(document.activeElement).toBe(items[1])
 
-    await act(async () => resolve(PROJECTS))
-    await screen.findByRole('menuitem', { name: /Mobile App/ })
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
 
-    expect(document.activeElement).toBe(all)
+    expect(document.activeElement).toBe(items[1])
   })
 })
 

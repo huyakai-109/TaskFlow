@@ -1,11 +1,9 @@
 import clsx from 'clsx'
-import { useId, useState } from 'react'
+import { useId } from 'react'
 import { useNavigate } from 'react-router-dom'
 
-import { CreateProjectDialog } from '../features/projects/components/CreateProjectDialog'
 import { RoleChip } from '../shared/components/RoleChip'
 import { useCurrentProject } from '../shared/hooks/useCurrentProject'
-import { useHasPermission } from '../shared/hooks/useHasPermission'
 import { useMenu } from '../shared/hooks/useMenu'
 import { useProjectsQuery } from '../shared/hooks/useProjectsQuery'
 
@@ -40,9 +38,10 @@ function firstLetter(name: string): string {
  * The project switcher, which is the project crumb of the top bar's
  * breadcrumb (f12 approved shell mock `docs/design/mocks/f12-projects-shell-mock.html`,
  * sections 1, 2 and 8): `TaskFlow / [Project A ⌄] / Board`. Closed it shows
- * the current project; open it lists only my projects with their role chips,
- * "All projects", and "New project" only with the system `CreateProjects`
- * permission. It only renders inside a project.
+ * the current project; open it lists only my projects (tile, name, role chip),
+ * in a list that scrolls when there are many. There is no "All projects" row
+ * (that is in the sidebar) and no "New project" row (that is the Create project
+ * button on the Projects page). It only renders inside a project.
  *
  * Keyboard: Enter or Space (the button's own click) opens it and focuses the
  * current project; ArrowUp/ArrowDown/Home/End move; Enter picks; Escape closes
@@ -54,8 +53,6 @@ export function ProjectSwitcher() {
   const navigate = useNavigate()
   const current = useCurrentProject()
   const projectsQuery = useProjectsQuery()
-  const canCreate = useHasPermission('CreateProjects')
-  const [createOpen, setCreateOpen] = useState(false)
   const projects = projectsQuery.data ?? []
   const { open, setOpen, rootRef, buttonRef, close, onMenuKeyDown } = useMenu(projects.length)
   const menuId = useId()
@@ -105,79 +102,33 @@ export function ProjectSwitcher() {
               Projects could not be loaded.
             </p>
           )}
-          {projects.map((project) => {
-            const isCurrent = current?.projectId === project.id
-
-            return (
-              <button
-                key={project.id}
-                type="button"
-                role="menuitem"
-                aria-current={isCurrent ? 'true' : undefined}
-                className={clsx(
-                  'flex w-full cursor-pointer items-center gap-[var(--space-2)] rounded-lg border-0 px-[var(--space-2)] py-[7px] text-left text-[length:var(--font-size-base)] text-text hover:bg-column max-[600px]:min-h-11',
-                  isCurrent ? 'bg-accent-soft' : 'bg-transparent',
-                )}
-                onClick={() => go(`/projects/${project.id}/board`)}
-              >
-                <ProjectGlyph letter={firstLetter(project.name)} active={false} size={22} />
-                <span className="min-w-0 flex-1 truncate">{project.name}</span>
-                <RoleChip role={project.myRole} />
-              </button>
-            )
-          })}
+          <div className="max-h-[min(60vh,320px)] overflow-y-auto">
+            {projects.map((project) => {
+              const isCurrent = current?.projectId === project.id
+  
+              return (
+                <button
+                  key={project.id}
+                  type="button"
+                  role="menuitem"
+                  aria-current={isCurrent ? 'true' : undefined}
+                  className={clsx(
+                    'flex w-full cursor-pointer items-center gap-[var(--space-2)] rounded-lg border-0 px-[var(--space-2)] py-[7px] text-left text-[length:var(--font-size-base)] text-text hover:bg-column max-[600px]:min-h-11',
+                    isCurrent ? 'bg-accent-soft' : 'bg-transparent',
+                  )}
+                  onClick={() => go(`/projects/${project.id}/board`)}
+                >
+                  <ProjectGlyph letter={firstLetter(project.name)} active={false} size={22} />
+                  <span className="min-w-0 flex-1 truncate">{project.name}</span>
+                  <RoleChip role={project.myRole} />
+                </button>
+              )
+            })}
+          </div>
           {projectsQuery.isSuccess && projects.length === 0 && (
             <p className="m-0 px-[var(--space-2)] py-[var(--space-2)] text-[length:var(--font-size-sm)] text-text-muted">You are not in any project yet.</p>
           )}
-
-          <div role="separator" className="mx-[2px] my-[6px] h-px bg-border" />
-
-          <button
-            type="button"
-            role="menuitem"
-            className="flex w-full cursor-pointer items-center gap-[var(--space-2)] rounded-lg border-0 bg-transparent px-[var(--space-2)] py-[7px] text-left text-[length:var(--font-size-base)] text-text hover:bg-column max-[600px]:min-h-11"
-            onClick={() => go('/projects')}
-          >
-            <span aria-hidden="true" className="flex w-[22px] justify-center text-text-muted">
-              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-                <rect x="2" y="2.5" width="12" height="3" rx="1" />
-                <rect x="2" y="7" width="12" height="3" rx="1" />
-                <rect x="2" y="11.5" width="12" height="2.5" rx="1" />
-              </svg>
-            </span>
-            All projects
-          </button>
-
-          {canCreate && (
-            <button
-              type="button"
-              role="menuitem"
-              className="flex w-full cursor-pointer items-center gap-[var(--space-2)] rounded-lg border-0 bg-transparent px-[var(--space-2)] py-[7px] text-left text-[length:var(--font-size-base)] font-semibold text-accent-ink hover:bg-column max-[600px]:min-h-11"
-              onClick={() => {
-                close(false)
-                setCreateOpen(true)
-              }}
-            >
-              <span aria-hidden="true" className="flex w-[22px] justify-center">
-                +
-              </span>
-              New project
-            </button>
-          )}
         </div>
-      )}
-
-      {createOpen && (
-        <CreateProjectDialog
-          onClose={() => {
-            setCreateOpen(false)
-            buttonRef.current?.focus()
-          }}
-          onCreated={(project) => {
-            setCreateOpen(false)
-            navigate(`/projects/${project.id}/board`)
-          }}
-        />
       )}
     </div>
   )
