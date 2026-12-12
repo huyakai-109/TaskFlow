@@ -43,6 +43,8 @@ namespace TaskFlow.BusinessLogic.Services
 
         Task<Pagination<TaskSummaryResDto>> GetList(TaskWorkflowStatus? status, bool? isOverdue, long? assigneeId, bool? reviewQueue, long? reviewerId, long? projectId, int start, int length, long actorUserId, TaskSortOrder sort = TaskSortOrder.Priority);
 
+        Task<(string ErrorCode, Pagination<TaskSummaryResDto>? Page)> GetProjectList(long projectId, TaskWorkflowStatus? status, bool? isOverdue, long? assigneeId, bool? reviewQueue, long? reviewerId, int start, int length, long actorUserId, TaskSortOrder sort = TaskSortOrder.Priority);
+
         // ADR 0009 / f11 R1: validation order NotFound -> Conflict ->
         // NotInReview -> AlreadyTaken -> ActorIsAssignee.
         Task<(string ErrorCode, TaskDetailResDto? Task)> TakeReview(long id, TaskTakeReviewReqDto requestDto, long actorUserId);
@@ -1495,6 +1497,26 @@ namespace TaskFlow.BusinessLogic.Services
             }
 
             return (string.Empty, board);
+        }
+
+        // f12 §3 GET projects/{projectId}/tasks: the same filters as GET tasks,
+        // inside one project. Unlike GET tasks?projectId= (an empty page for a
+        // project the caller is not in), a non-member, Admin or a missing id
+        // gets Project.Get.NotFound (R14, leak matrix).
+        public async Task<(string ErrorCode, Pagination<TaskSummaryResDto>? Page)> GetProjectList(long projectId, TaskWorkflowStatus? status, bool? isOverdue, long? assigneeId, bool? reviewQueue, long? reviewerId, int start, int length, long actorUserId, TaskSortOrder sort = TaskSortOrder.Priority)
+        {
+            var access = await projectAccessService.ForProject(projectId, actorUserId);
+            if (access == null)
+            {
+                return (ProjectControllerMS.Get.NotFound, null);
+            }
+
+            if (!access.Has(Permissions.Tasks.ViewTasks))
+            {
+                return (ProjectControllerMS.Access.Forbidden, null);
+            }
+
+            return (string.Empty, await GetList(status, isOverdue, assigneeId, reviewQueue, reviewerId, projectId, start, length, actorUserId, sort));
         }
 
         // f01-workflow.md T5 endpoint 4: page 2+ of one column, same ordering

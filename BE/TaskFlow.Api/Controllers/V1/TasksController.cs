@@ -22,10 +22,13 @@ namespace TaskFlow.Api.Controllers.V1
         IMapper mapper,
         ITaskService taskService) : BaseController(logger, mapper)
     {
+        // f12 §3: POST projects/{projectId}/tasks; POST tasks is the Q13
+        // compat route, bound to Default until PR3 removes it.
         [HttpPost]
         [Route("")]
+        [Route("~/api/v{version:apiVersion}/projects/{projectId:long}/tasks")]
         [ProducesResponseType(typeof(ResultRes<TaskDetailRes>), StatusCodes.Status200OK)]
-        public async Task<IActionResult> Create(TaskCreateReq request)
+        public async Task<IActionResult> Create(TaskCreateReq request, [FromRoute] long? projectId = null)
         {
             var response = new ResultRes<TaskDetailRes>();
 
@@ -33,8 +36,7 @@ namespace TaskFlow.Api.Controllers.V1
             {
                 var actorUserId = this.User.Claims.GetUserId();
 
-                // f12 Q13 compat: bound to Default until PR3 removes this route.
-                var (errorCode, task) = await taskService.Create(ProjectConstants.DefaultProjectId, Mapper.Map<TaskCreateReqDto>(request), actorUserId);
+                var (errorCode, task) = await taskService.Create(projectId ?? ProjectConstants.DefaultProjectId, Mapper.Map<TaskCreateReqDto>(request), actorUserId);
 
                 if (!string.IsNullOrEmpty(errorCode))
                 {
@@ -157,10 +159,13 @@ namespace TaskFlow.Api.Controllers.V1
             }
         }
 
+        // f12 §3: GET projects/{projectId}/tasks/board; GET tasks/board is the
+        // Q13 compat route, bound to Default until PR3 removes it.
         [HttpGet]
         [Route("board")]
+        [Route("~/api/v{version:apiVersion}/projects/{projectId:long}/tasks/board")]
         [ProducesResponseType(typeof(ResultRes<BoardRes>), StatusCodes.Status200OK)]
-        public async Task<IActionResult> GetBoard([EnumDataType(typeof(TaskSortOrder))] TaskSortOrder sort = TaskSortOrder.Priority)
+        public async Task<IActionResult> GetBoard([EnumDataType(typeof(TaskSortOrder))] TaskSortOrder sort = TaskSortOrder.Priority, [FromRoute] long? projectId = null)
         {
             var response = new ResultRes<BoardRes>();
 
@@ -168,8 +173,7 @@ namespace TaskFlow.Api.Controllers.V1
             {
                 var actorUserId = this.User.Claims.GetUserId();
 
-                // f12 Q13 compat: bound to Default until PR3 removes this route.
-                var (errorCode, board) = await taskService.GetBoard(ProjectConstants.DefaultProjectId, actorUserId, sort);
+                var (errorCode, board) = await taskService.GetBoard(projectId ?? ProjectConstants.DefaultProjectId, actorUserId, sort);
 
                 if (!string.IsNullOrEmpty(errorCode))
                 {
@@ -211,6 +215,41 @@ namespace TaskFlow.Api.Controllers.V1
             {
                 response.ErrorCode = TaskControllerMS.GetList.Exception;
                 Logger.LogError(ex, "Get task list failed");
+                return InternalServerError(response);
+            }
+        }
+
+        // f12 §3: one project's tasks, the same filters as GET tasks (the
+        // request's own projectId is ignored: the route names the project).
+        // A non-member gets Project.Get.NotFound, never an empty page.
+        [HttpGet]
+        [Route("~/api/v{version:apiVersion}/projects/{projectId:long}/tasks")]
+        [ProducesResponseType(typeof(PaginationResultRes<List<TaskSummaryRes>>), StatusCodes.Status200OK)]
+        public async Task<IActionResult> GetProjectList([FromRoute] long projectId, [FromQuery] TaskGetListReq request)
+        {
+            var response = new PaginationResultRes<List<TaskSummaryRes>>();
+
+            try
+            {
+                var actorUserId = this.User.Claims.GetUserId();
+
+                var (errorCode, page) = await taskService.GetProjectList(projectId, request.Status, request.IsOverdue, request.AssigneeId, request.ReviewQueue, request.ReviewerId, request.Start, request.Length, actorUserId, request.Sort);
+
+                if (!string.IsNullOrEmpty(errorCode))
+                {
+                    response.ErrorCode = errorCode;
+                    return BusinessFailure(response);
+                }
+
+                response.Success = true;
+                response.Result = Mapper.Map<List<TaskSummaryRes>>(page!.Items);
+                response.Pagination = new PaginationRes(page.TotalItems, page.Items.Count, (page.PageNumber - 1) * page.PageSize, page.PageSize);
+                return Ok(response);
+            }
+            catch (Exception ex)
+            {
+                response.ErrorCode = TaskControllerMS.GetList.Exception;
+                Logger.LogError(ex, "Get project {ProjectId} task list failed", projectId);
                 return InternalServerError(response);
             }
         }

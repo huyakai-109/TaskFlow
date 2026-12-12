@@ -348,7 +348,13 @@ namespace TaskFlow.BusinessLogic.Services
 
             var csvBytes = CsvBuilder.Build(header, rows);
             var subjectName = teamScope ? ReportRules.TeamSubject : (subjectUser?.UserName ?? userId!.Value.ToString());
-            var fileName = $"{ReportRules.ExportFileNamePrefix}-{Sanitize(subjectName)}-{from.ToString(DateTimeFormats.Date)}-{to.ToString(DateTimeFormats.Date)}-{dataset.ToString().ToLowerInvariant()}.{GlobalConstants.Files.CsvExtension}";
+            // f12 §5 (F09 row): the file name carries the project name. The
+            // caller is a member (checked above), so reading it leaks nothing.
+            var projectName = await unitOfWork.DbContext.Set<Project>().AsNoTracking()
+                .Where(p => p.Id == projectId)
+                .Select(p => p.Name)
+                .FirstOrDefaultAsync() ?? string.Empty;
+            var fileName = $"{ReportRules.ExportFileNamePrefix}-{Sanitize(projectName)}-{Sanitize(subjectName)}-{from.ToString(DateTimeFormats.Date)}-{to.ToString(DateTimeFormats.Date)}-{dataset.ToString().ToLowerInvariant()}.{GlobalConstants.Files.CsvExtension}";
 
             // R17: export logs the subject/range/dataset/row count, never
             // content. Dates are formatted explicitly (DateOnly's default

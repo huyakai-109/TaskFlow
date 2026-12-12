@@ -16,6 +16,9 @@ namespace TaskFlow.Api.Controllers.V1
     // claims and passes them inward (TasksController precedent); the
     // scorecard/drill-down endpoints use ViewTasks, with R1's self-only
     // check enforced in the service, never only by the client.
+    // f12 §3: every action also answers under projects/{projectId}/reports/*;
+    // the reports/* routes are the Q13 compat routes, bound to Default until
+    // PR3 removes them.
     [ApiVersion("1.0")]
     [Route("api/v{version:apiVersion}/reports")]
     public class ReportsController(
@@ -25,8 +28,9 @@ namespace TaskFlow.Api.Controllers.V1
     {
         [HttpGet]
         [Route("scorecard")]
+        [Route("~/api/v{version:apiVersion}/projects/{projectId:long}/reports/scorecard")]
         [ProducesResponseType(typeof(ResultRes<ReportScorecardRes>), StatusCodes.Status200OK)]
-        public async Task<IActionResult> GetScorecard([FromQuery] ReportScorecardReq request)
+        public async Task<IActionResult> GetScorecard([FromQuery] ReportScorecardReq request, [FromRoute] long? projectId = null)
         {
             var response = new ResultRes<ReportScorecardRes>();
 
@@ -34,7 +38,7 @@ namespace TaskFlow.Api.Controllers.V1
             {
                 var actorUserId = this.User.Claims.GetUserId();
 
-                var (errorCode, result) = await reportService.GetScorecard(ProjectConstants.DefaultProjectId, request.UserId, request.From!.Value, request.To!.Value, request.Granularity, actorUserId);
+                var (errorCode, result) = await reportService.GetScorecard(projectId ?? ProjectConstants.DefaultProjectId, request.UserId, request.From!.Value, request.To!.Value, request.Granularity, actorUserId);
 
                 if (!string.IsNullOrEmpty(errorCode))
                 {
@@ -56,8 +60,9 @@ namespace TaskFlow.Api.Controllers.V1
 
         [HttpGet]
         [Route("team")]
+        [Route("~/api/v{version:apiVersion}/projects/{projectId:long}/reports/team")]
         [ProducesResponseType(typeof(ResultRes<ReportTeamRes>), StatusCodes.Status200OK)]
-        public async Task<IActionResult> GetTeam([FromQuery] ReportTeamReq request)
+        public async Task<IActionResult> GetTeam([FromQuery] ReportTeamReq request, [FromRoute] long? projectId = null)
         {
             var response = new ResultRes<ReportTeamRes>();
 
@@ -65,7 +70,7 @@ namespace TaskFlow.Api.Controllers.V1
             {
                 var actorUserId = this.User.Claims.GetUserId();
 
-                var (errorCode, result) = await reportService.GetTeam(ProjectConstants.DefaultProjectId, request.From!.Value, request.To!.Value, actorUserId);
+                var (errorCode, result) = await reportService.GetTeam(projectId ?? ProjectConstants.DefaultProjectId, request.From!.Value, request.To!.Value, actorUserId);
 
                 if (!string.IsNullOrEmpty(errorCode))
                 {
@@ -87,8 +92,9 @@ namespace TaskFlow.Api.Controllers.V1
 
         [HttpGet]
         [Route("tasks")]
+        [Route("~/api/v{version:apiVersion}/projects/{projectId:long}/reports/tasks")]
         [ProducesResponseType(typeof(PaginationResultRes<List<ReportTaskRes>>), StatusCodes.Status200OK)]
-        public async Task<IActionResult> GetTasks([FromQuery] ReportTasksReq request)
+        public async Task<IActionResult> GetTasks([FromQuery] ReportTasksReq request, [FromRoute] long? projectId = null)
         {
             var response = new PaginationResultRes<List<ReportTaskRes>>();
 
@@ -96,7 +102,7 @@ namespace TaskFlow.Api.Controllers.V1
             {
                 var actorUserId = this.User.Claims.GetUserId();
 
-                var (errorCode, page) = await reportService.GetTasks(ProjectConstants.DefaultProjectId, request.UserId, request.From!.Value, request.To!.Value, request.Metric!.Value, request.Start, request.Length, actorUserId);
+                var (errorCode, page) = await reportService.GetTasks(projectId ?? ProjectConstants.DefaultProjectId, request.UserId, request.From!.Value, request.To!.Value, request.Metric!.Value, request.Start, request.Length, actorUserId);
 
                 if (!string.IsNullOrEmpty(errorCode))
                 {
@@ -119,8 +125,9 @@ namespace TaskFlow.Api.Controllers.V1
 
         [HttpGet]
         [Route("export")]
+        [Route("~/api/v{version:apiVersion}/projects/{projectId:long}/reports/export")]
         [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
-        public async Task<IActionResult> Export([FromQuery] ReportExportReq request)
+        public async Task<IActionResult> Export([FromQuery] ReportExportReq request, [FromRoute] long? projectId = null)
         {
             var response = new ExecutionRes();
 
@@ -128,7 +135,7 @@ namespace TaskFlow.Api.Controllers.V1
             {
                 var actorUserId = this.User.Claims.GetUserId();
 
-                var (errorCode, content, fileName) = await reportService.Export(ProjectConstants.DefaultProjectId, request.UserId, request.From!.Value, request.To!.Value, request.Granularity, request.Dataset!.Value, actorUserId);
+                var (errorCode, content, fileName) = await reportService.Export(projectId ?? ProjectConstants.DefaultProjectId, request.UserId, request.From!.Value, request.To!.Value, request.Granularity, request.Dataset!.Value, actorUserId);
 
                 if (!string.IsNullOrEmpty(errorCode))
                 {

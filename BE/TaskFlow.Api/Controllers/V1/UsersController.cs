@@ -55,9 +55,12 @@ namespace TaskFlow.Api.Controllers.V1
         }
 
         [HttpGet]
+        // f12 §3: GET projects/{projectId}/workload; GET users/workload is the
+        // Q13 compat route, bound to Default until PR3 removes it.
         [Route("workload")]
+        [Route("~/api/v{version:apiVersion}/projects/{projectId:long}/workload")]
         [ProducesResponseType(typeof(ResultRes<List<WorkloadRes>>), StatusCodes.Status200OK)]
-        public async Task<IActionResult> GetWorkload()
+        public async Task<IActionResult> GetWorkload([FromRoute] long? projectId = null)
         {
             var response = new ResultRes<List<WorkloadRes>>();
 
@@ -65,8 +68,7 @@ namespace TaskFlow.Api.Controllers.V1
             {
                 var actorUserId = this.User.Claims.GetUserId();
 
-                // f12 Q13 compat: Default's counts, members only, until PR3.
-                var (errorCode, workload) = await userService.GetWorkload(ProjectConstants.DefaultProjectId, actorUserId);
+                var (errorCode, workload) = await userService.GetWorkload(projectId ?? ProjectConstants.DefaultProjectId, actorUserId);
 
                 if (!string.IsNullOrEmpty(errorCode))
                 {

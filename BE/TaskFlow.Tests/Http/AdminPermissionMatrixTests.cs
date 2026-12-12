@@ -53,7 +53,7 @@ namespace TaskFlow.Tests.Http
             "/metrics",
             "GET api/v{version:apiVersion}/auth/check",
 
-            // Presence connection (Join itself requires ViewTasks, PresenceHubTests).
+            // Presence connection (Join itself requires project membership, PresenceHubTests).
             "/hubs/presence",
             "/hubs/presence/negotiate",
 
@@ -129,6 +129,15 @@ namespace TaskFlow.Tests.Http
             "POST api/v{version:apiVersion}/projects/{projectId:long}/members",
             "PUT api/v{version:apiVersion}/projects/{projectId:long}/members/{userId:long}/role",
             "DELETE api/v{version:apiVersion}/projects/{projectId:long}/members/{userId:long}",
+            // f12 PR2 Gate D3: the project-scoped task collections, workload and reports.
+            "POST api/v{version:apiVersion}/projects/{projectId:long}/tasks",
+            "GET api/v{version:apiVersion}/projects/{projectId:long}/tasks",
+            "GET api/v{version:apiVersion}/projects/{projectId:long}/tasks/board",
+            "GET api/v{version:apiVersion}/projects/{projectId:long}/workload",
+            "GET api/v{version:apiVersion}/projects/{projectId:long}/reports/scorecard",
+            "GET api/v{version:apiVersion}/projects/{projectId:long}/reports/team",
+            "GET api/v{version:apiVersion}/projects/{projectId:long}/reports/tasks",
+            "GET api/v{version:apiVersion}/projects/{projectId:long}/reports/export",
         ];
 
         private const string AnyVersion = "00000000-0000-0000-0000-000000000001";
@@ -171,6 +180,14 @@ namespace TaskFlow.Tests.Http
         [InlineData("PUT", "api/v1/notifications/1/read", null, NotificationControllerMS.MarkRead.NotFound)]
         [InlineData("GET", "api/v1/users", null, ProjectControllerMS.Get.NotFound)]
         [InlineData("GET", "api/v1/users/workload", null, ProjectControllerMS.Get.NotFound)]
+        [InlineData("GET", "api/v1/projects/1/tasks/board", null, ProjectControllerMS.Get.NotFound)]
+        [InlineData("GET", "api/v1/projects/1/tasks", null, ProjectControllerMS.Get.NotFound)]
+        [InlineData("POST", "api/v1/projects/1/tasks", """{"title":"Admin probe"}""", TaskControllerMS.Create.ProjectNotFound)]
+        [InlineData("GET", "api/v1/projects/1/workload", null, ProjectControllerMS.Get.NotFound)]
+        [InlineData("GET", "api/v1/projects/1/reports/scorecard?from=2026-11-01&to=2026-11-30", null, ProjectControllerMS.Get.NotFound)]
+        [InlineData("GET", "api/v1/projects/1/reports/team?from=2026-11-01&to=2026-11-30", null, ProjectControllerMS.Get.NotFound)]
+        [InlineData("GET", "api/v1/projects/1/reports/tasks?from=2026-11-01&to=2026-11-30&metric=Done", null, ProjectControllerMS.Get.NotFound)]
+        [InlineData("GET", "api/v1/projects/1/reports/export?from=2026-11-01&to=2026-11-30&dataset=Buckets", null, ProjectControllerMS.Get.NotFound)]
         public async Task Admin_GetsNotFound_OnProjectWorkRoutes(string method, string url, string? json, string expectedErrorCode)
         {
             var admin = await CreateUserAndLoginAsync("Admin");
