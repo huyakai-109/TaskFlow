@@ -1,14 +1,22 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { ApiError } from '../../api/client'
+import { ApiError, setAccessToken } from '../../api/client'
 import { clearSession, setSession } from '../../shared/lib/authSession'
 
-const { getProjects, createProject } = vi.hoisted(() => ({ getProjects: vi.fn(), createProject: vi.fn() }))
+const { getProjects, createProject, getProject, getProjectMembers, removeProjectMember, getTaskPage } = vi.hoisted(() => ({
+  getProjects: vi.fn(),
+  createProject: vi.fn(),
+  getProject: vi.fn(),
+  getProjectMembers: vi.fn(),
+  removeProjectMember: vi.fn(),
+  getTaskPage: vi.fn(),
+}))
 
-vi.mock('../../api/projects', () => ({ getProjects, createProject }))
+vi.mock('../../api/projects', () => ({ getProjects, createProject, getProject, getProjectMembers, removeProjectMember }))
+vi.mock('../../api/tasks', () => ({ getTaskPage }))
 
 import { ProjectsPage } from './ProjectsPage'
 
@@ -129,5 +137,89 @@ describe('ProjectsPage, Home level Projects tab (f12 approved shell mock, sectio
 
     expect(await screen.findByText('board of the project')).not.toBeNull()
     expect(createProject).toHaveBeenCalledWith({ name: 'Portal', description: null })
+  })
+})
+
+describe('Project card menu: Leave project (f12 approved shell mock, sections 9 and 10)', () => {
+  const member = (userId: number, role: 'Manager' | 'Member') => ({
+    userId,
+    userName: `user${userId}`,
+    displayName: `Person ${userId}`,
+    avatarUrl: null,
+    role,
+    isActive: true,
+    addedAt: '2026-01-01T00:00:00Z',
+  })
+
+  beforeEach(() => {
+    setAccessToken(`x.${btoa(JSON.stringify({ nameid: '1' }))}.y`)
+    getProject.mockImplementation(async (id: number) => ({ id, name: id === 1 ? 'Website Redesign' : 'Mobile App', version: 'v1', myRole: 'Member', myPermissions: [], memberCount: 2, createdAt: '' }))
+    getProjectMembers.mockResolvedValue([member(1, 'Manager'), member(2, 'Manager')])
+    getTaskPage.mockResolvedValue({ success: true, result: [], pagination: { totalItems: 0 } })
+    removeProjectMember.mockResolvedValue({ unassignedTaskIds: [], returnedToTodoTaskIds: [], steppedOffReviewTaskIds: [], projectVersion: 'v2' })
+  })
+
+  afterEach(() => setAccessToken(null))
+
+  it('every card has its own menu button, a sibling of the card link (no button inside a link)', async () => {
+    renderPage([])
+    const link = await screen.findByRole('link', { name: /Website Redesign/ })
+    const button = screen.getByRole('button', { name: 'Actions for Website Redesign' })
+
+    expect(screen.getByRole('button', { name: 'Actions for Mobile App' })).not.toBeNull()
+    expect(link.contains(button)).toBe(false)
+    expect(button.getAttribute('aria-haspopup')).toBe('menu')
+  })
+
+  it('a Member can leave from the menu: confirm dialog, then the leave request carries the project version', async () => {
+    renderPage([])
+    fireEvent.click(await screen.findByRole('button', { name: 'Actions for Mobile App' }))
+
+    const item = screen.getByRole('menuitem', { name: 'Leave project' })
+    expect(item.getAttribute('aria-disabled')).toBe('false')
+    // a Member is never held up by the Manager check: the members list is not even read
+    expect(getProjectMembers).not.toHaveBeenCalled()
+    fireEvent.click(item)
+
+    const dialog = await screen.findByRole('alertdialog')
+    expect(within(dialog).getByText('Leave Mobile App?')).not.toBeNull()
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Leave project' }))
+
+    await waitFor(() => expect(removeProjectMember).toHaveBeenCalledWith(2, 1, 'v1'))
+  })
+
+  it('a Manager with another Manager can leave too', async () => {
+    renderPage([])
+    fireEvent.click(await screen.findByRole('button', { name: 'Actions for Website Redesign' }))
+
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Leave project' }).getAttribute('aria-disabled')).toBe('false'))
+  })
+
+  it('the only Manager sees it disabled, with the explanation as visible text and no leave request', async () => {
+    getProjectMembers.mockResolvedValue([member(1, 'Manager'), member(2, 'Member')])
+    renderPage([])
+    fireEvent.click(await screen.findByRole('button', { name: 'Actions for Website Redesign' }))
+
+    const item = await screen.findByRole('menuitem', { name: 'Leave project' })
+    const reason = await screen.findByText('You are the only Manager. Make someone else a Manager before you leave.')
+    expect(item.getAttribute('aria-disabled')).toBe('true')
+    expect(item.getAttribute('aria-describedby')).toBe(reason.id)
+
+    fireEvent.click(item)
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(removeProjectMember).not.toHaveBeenCalled()
+  })
+
+  it('arrow keys and Esc work: Esc closes the menu and returns focus to its button', async () => {
+    renderPage([])
+    const button = await screen.findByRole('button', { name: 'Actions for Mobile App' })
+    button.focus()
+    fireEvent.click(button)
+    expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Leave project' }))
+
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
+
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(document.activeElement).toBe(button)
   })
 })

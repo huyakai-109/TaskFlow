@@ -1,12 +1,11 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { Navigate } from 'react-router-dom'
 
 import { ApiError } from '../../api/client'
 import { describeError, describeErrorCode } from '../../api/errorMessages'
 import type { Project } from '../../api/types'
 import { Button } from '../../shared/components/Button'
-import { useCurrentProject, useProjectPermission } from '../../shared/hooks/useCurrentProject'
+import { useCurrentProject } from '../../shared/hooks/useCurrentProject'
 import { fieldErrorMap } from '../../shared/lib/fieldErrors'
 
 import { useUpdateProjectMutation } from './hooks/useProjectMutations'
@@ -17,17 +16,12 @@ const inputClass =
   'w-full rounded-md border border-border bg-bg px-[var(--space-3)] py-[var(--space-2)] text-text [font:inherit] disabled:opacity-60'
 const labelClass = 'flex items-baseline justify-between text-[length:var(--font-size-sm)] font-medium text-text-muted'
 
-/** Settings > General: rename and describe the project (the only project edit in F12, Q11). Manager only; a Member who types the URL lands on the Members list. */
+/** Settings > General: rename and describe the project (the only project edit in F12, Q11). Manager only (the route's `RequireProjectPermission`). */
 export function ProjectGeneralPage() {
   const current = useCurrentProject()
-  const canManage = useProjectPermission('ManageProjectMembers')
 
   if (current === null) {
     return null
-  }
-
-  if (!canManage) {
-    return <Navigate to={`/projects/${current.projectId}/settings/members`} replace />
   }
 
   return <GeneralForm project={current.project} />

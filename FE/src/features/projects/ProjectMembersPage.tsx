@@ -7,14 +7,12 @@ import type { ProjectMember, ProjectRole } from '../../api/types'
 import { Avatar } from '../../shared/components/Avatar'
 import { Button } from '../../shared/components/Button'
 import { MoveToast } from '../../shared/components/MoveToast'
-import { RoleChip } from '../../shared/components/RoleChip'
 import { useAuthSession } from '../../shared/hooks/useAuthSession'
-import { useCurrentProject, useProjectPermission } from '../../shared/hooks/useCurrentProject'
+import { useCurrentProject } from '../../shared/hooks/useCurrentProject'
 import { useProjectMembersQuery } from '../../shared/hooks/useProjectMembersQuery'
 import { userLabel } from '../../shared/lib/userLabel'
 
 import { AddMemberDialog } from './components/AddMemberDialog'
-import { ONLY_MANAGER_REASON } from './components/LeaveProjectControl'
 import { RemoveMemberDialog } from './components/RemoveMemberDialog'
 import { useChangeMemberRoleMutation } from './hooks/useProjectMutations'
 
@@ -53,13 +51,15 @@ function MemberIdentity({ member, isSelf }: { member: ProjectMember; isSelf: boo
  * A project Manager gets an inline role dropdown per row, "Add member", and
  * Remove (which opens the confirmation with what happens to that person's
  * work). The only Manager's dropdown and Remove are disabled with the reason on
- * the row (R10), and the server code is still handled. A project Member sees
- * the read-only list. An inactive account keeps its row with an "Inactive"
- * tag. Below 601px each table row is a card.
+ * the row (R10), and the server code is still handled. The route is the Manager's
+ * (`RequireProjectPermission`). An inactive account keeps its row with an
+ * "Inactive" tag. Below 601px each table row is a card.
  */
+/** The row hint under the only Manager's role dropdown and Remove (R10). The leave action has its own copy (`ONLY_MANAGER_LEAVE_REASON`). */
+const ONLY_MANAGER_ROLE_HINT = 'You are the only Manager. Make someone else a Manager first.'
+
 export function ProjectMembersPage() {
   const current = useCurrentProject()
-  const canManage = useProjectPermission('ManageProjectMembers')
   const { userId } = useAuthSession()
   const membersQuery = useProjectMembersQuery(current?.projectId ?? 0)
   const changeRole = useChangeMemberRoleMutation(current?.projectId ?? 0)
@@ -89,14 +89,12 @@ export function ProjectMembersPage() {
 
   return (
     <div className="flex flex-col gap-[var(--space-3)]">
-      {canManage && (
-        <div className="flex flex-wrap items-center justify-between gap-[var(--space-3)]">
-          <p className="m-0 text-[length:var(--font-size-sm)] text-text-muted">Managers plan work and manage members. Members work on tasks.</p>
-          <Button type="button" variant="primary" className="max-[600px]:min-h-11 max-[600px]:w-full" onClick={() => setAddOpen(true)}>
-            Add member
-          </Button>
-        </div>
-      )}
+      <div className="flex flex-wrap items-center justify-between gap-[var(--space-3)]">
+        <p className="m-0 text-[length:var(--font-size-sm)] text-text-muted">Managers plan work and manage members. Members work on tasks.</p>
+        <Button type="button" variant="primary" className="max-[600px]:min-h-11 max-[600px]:w-full" onClick={() => setAddOpen(true)}>
+          Add member
+        </Button>
+      </div>
 
       {membersQuery.isPending && (
         <p role="status" className="text-[length:var(--font-size-sm)] text-text-muted">
@@ -116,30 +114,14 @@ export function ProjectMembersPage() {
       {membersQuery.isSuccess && members.length === 1 && members[0].userId === userId && (
         <div className="rounded-xl border border-dashed border-dashed-border px-[var(--space-4)] py-[var(--space-5)] text-center text-text-muted">
           <p className="m-0 mb-[var(--space-1)] text-[length:var(--font-size-lg)] font-semibold text-text">It&rsquo;s just you here</p>
-          <p className="m-0">{canManage ? 'Add teammates so you can assign and review work together.' : 'A project Manager can add teammates.'}</p>
-          {canManage && (
-            <Button type="button" variant="primary" className="mt-[var(--space-3)]" onClick={() => setAddOpen(true)}>
-              Add member
-            </Button>
-          )}
+          <p className="m-0">Add teammates so you can assign and review work together.</p>
+          <Button type="button" variant="primary" className="mt-[var(--space-3)]" onClick={() => setAddOpen(true)}>
+            Add member
+          </Button>
         </div>
       )}
 
-      {membersQuery.isSuccess && members.length > 0 && !canManage && (
-        <ul className="m-0 list-none p-0" aria-label="Project members">
-          {members.map((member) => (
-            <li key={member.userId} className="flex min-h-11 items-center gap-[10px] border-b border-border py-[10px]">
-              <div className="min-w-0 flex-1">
-                <MemberIdentity member={member} isSelf={member.userId === userId} />
-              </div>
-              {!member.isActive && <StatusChip isActive={false} />}
-              <RoleChip role={member.role} />
-            </li>
-          ))}
-        </ul>
-      )}
-
-      {membersQuery.isSuccess && members.length > 0 && canManage && (
+      {membersQuery.isSuccess && members.length > 0 && (
         <table className="w-full table-fixed border-collapse text-[length:var(--font-size-base)] max-[600px]:block">
           <thead className="max-[600px]:sr-only">
             <tr className="border-b border-border text-left text-text-muted">
@@ -181,7 +163,7 @@ export function ProjectMembersPage() {
                     </select>
                     {isOnlyManager && (
                       <p id={hintId} className="m-0 mt-[4px] text-[length:var(--font-size-xs)] leading-4 text-text-muted">
-                        {ONLY_MANAGER_REASON}
+                        {ONLY_MANAGER_ROLE_HINT}
                       </p>
                     )}
                   </td>

@@ -7,6 +7,7 @@ import { RoleChip } from '../../shared/components/RoleChip'
 import { useHasPermission } from '../../shared/hooks/useHasPermission'
 import { useProjectsQuery } from '../../shared/hooks/useProjectsQuery'
 
+import { ProjectCardMenu } from './components/ProjectCardMenu'
 import { CreateProjectDialog } from './components/CreateProjectDialog'
 
 /**
@@ -69,7 +70,7 @@ export function ProjectsPage() {
       {projectsQuery.isSuccess && projects.length > 0 && (
         <ul className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-[14px] p-0 max-[600px]:grid-cols-1">
           {projects.map((project) => (
-            <li key={project.id} className="min-w-0">
+            <li key={project.id} className="relative min-w-0">
               <Link
                 to={`/projects/${project.id}/board`}
                 className="flex min-h-[130px] flex-col justify-between gap-[var(--space-4)] rounded-xl border border-border bg-surface p-[16px] text-text no-underline hover:bg-column"
@@ -95,6 +96,7 @@ export function ProjectsPage() {
                   </span>
                 </span>
               </Link>
+              <ProjectCardMenu project={project} />
             </li>
           ))}
         </ul>

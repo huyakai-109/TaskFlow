@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '../../api/client'
 import { setAccessToken } from '../../api/client'
-import { MANAGER_PERMISSIONS, MEMBER_PERMISSIONS } from '../../test/projectFixtures'
+import { MANAGER_PERMISSIONS } from '../../test/projectFixtures'
 import { TestProject } from '../../test/TestProject'
 import type { ProjectMember } from '../../api/types'
 
@@ -78,7 +78,7 @@ describe('ProjectMembersPage as a project Manager (approved mock sections 4 and 
     const select = (await screen.findByLabelText('Role for Person 1')) as HTMLSelectElement
     expect(select.disabled).toBe(true)
     expect((screen.getByRole('button', { name: 'Remove Person 1' }) as HTMLButtonElement).disabled).toBe(true)
-    expect(screen.getByText('Only Manager. Make someone else a Manager first.')).not.toBeNull()
+    expect(screen.getByText('You are the only Manager. Make someone else a Manager first.')).not.toBeNull()
     // other rows stay usable
     expect((screen.getByLabelText('Role for Person 2') as HTMLSelectElement).disabled).toBe(false)
   })
@@ -88,7 +88,7 @@ describe('ProjectMembersPage as a project Manager (approved mock sections 4 and 
     renderPage(MANAGER_PERMISSIONS)
 
     expect(((await screen.findByLabelText('Role for Person 1')) as HTMLSelectElement).disabled).toBe(false)
-    expect(screen.queryByText('Only Manager. Make someone else a Manager first.')).toBeNull()
+    expect(screen.queryByText('You are the only Manager. Make someone else a Manager first.')).toBeNull()
   })
 
   it('changing a role sends the role with the project version', async () => {
@@ -107,18 +107,6 @@ describe('ProjectMembersPage as a project Manager (approved mock sections 4 and 
     fireEvent.change(await screen.findByLabelText('Role for Person 2'), { target: { value: 'Manager' } })
 
     expect(await screen.findByText(/changed|try again|retry/i)).not.toBeNull()
-  })
-})
-
-describe('ProjectMembersPage as a project Member', () => {
-  it('is a read-only list: no dropdowns, no Add, no Remove', async () => {
-    renderPage(MEMBER_PERMISSIONS, 'Member')
-
-    expect(await screen.findByText('Person 2')).not.toBeNull()
-    expect(screen.queryByRole('combobox')).toBeNull()
-    expect(screen.queryByRole('button', { name: /add member/i })).toBeNull()
-    expect(screen.queryByRole('button', { name: /^Remove/ })).toBeNull()
-    expect(screen.getByText('Inactive')).not.toBeNull()
   })
 })
 
