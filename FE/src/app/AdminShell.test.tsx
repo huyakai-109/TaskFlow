@@ -138,7 +138,7 @@ describe('Admin shell (session with ManageUsers: account administration only)', 
     expect(screen.getByRole('button', { name: /switch to (light|dark) mode/i })).not.toBeNull()
     expect(screen.getByRole('button', { name: /^Account menu/ })).not.toBeNull()
     expect(screen.queryByRole('link', { name: 'My tasks' })).toBeNull()
-    expect(screen.getByRole('navigation', { name: 'Breadcrumb' }).textContent).toBe('/Accounts')
+    expect(screen.getByRole('navigation', { name: 'Breadcrumb' }).textContent).toBe('')
     await screen.findByText('accounts page')
   })
 

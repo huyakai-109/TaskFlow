@@ -29,7 +29,7 @@ export function ProjectsPage() {
     <section className="flex flex-col gap-[var(--space-4)]">
       <div className="flex items-center justify-between gap-[var(--space-3)]">
         <h1 className="m-0 text-[length:var(--font-size-display)] font-semibold">Projects</h1>
-        {canCreate && (
+        {canCreate && projectsQuery.isSuccess && projects.length > 0 && (
           <Button type="button" variant="primary" className="max-[600px]:min-h-11" onClick={() => setCreateOpen(true)}>
             Create project
           </Button>

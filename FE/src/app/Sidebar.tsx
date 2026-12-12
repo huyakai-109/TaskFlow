@@ -169,7 +169,7 @@ function ProjectHead({ collapsed }: { collapsed: boolean }) {
   }
 
   return (
-    <div className="flex items-center gap-[10px] px-[var(--space-2)] pb-[var(--space-2)]">
+    <div className="mb-[var(--space-1)] flex items-center gap-[10px] border-b border-border px-[var(--space-2)] pb-[var(--space-3)]">
       <span
         aria-hidden="true"
         className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-accent text-[length:var(--font-size-md)] font-bold text-on-accent"
@@ -387,8 +387,9 @@ export function Sidebar({ collapsed, mobileOpen, onCloseMobile, mobileTriggerRef
       <aside
         id="app-sidebar"
         className={clsx(
-          'hidden h-full shrink-0 flex-col gap-[var(--space-2)] overflow-y-auto border-r border-border bg-sidebar p-[var(--space-3)] transition-[width] duration-200 motion-reduce:transition-none min-[601px]:flex',
-          collapsed ? 'w-[60px]' : 'w-[216px]',
+          'hidden h-full shrink-0 flex-col gap-[var(--space-2)] border-r border-border bg-sidebar p-[var(--space-3)] transition-[width] duration-200 motion-reduce:transition-none min-[601px]:flex',
+          // Collapsed: visible overflow so the hover tooltips can leave the 60px rail (it holds a handful of icons); expanded: scrolls.
+          collapsed ? 'w-[60px] overflow-visible' : 'w-[216px] overflow-y-auto',
         )}
       >
         <SidebarContent collapsed={collapsed} />

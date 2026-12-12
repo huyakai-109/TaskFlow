@@ -82,7 +82,8 @@ export function Topbar({ onOpenMobileMenu, mobileMenuButtonRef, collapsed, onTog
   const reportMemberName =
     reportMemberId !== undefined && Number(reportMemberId) === ownUserId ? 'Me' : (reportMember === null ? null : userLabel(reportMember))
 
-  const segments = pageSegments(location.pathname, reportMemberName)
+  // Admin (shell mock section 7): mark and name only, the page carries its own title.
+  const segments = isAdmin ? [] : pageSegments(location.pathname, reportMemberName)
   // The crumb names the project only on a project page; on Home and Profile the sticky project lives in the sidebar.
   const inProject = !isAdmin && ((current !== null && current.sticky !== true) || projectPending)
 

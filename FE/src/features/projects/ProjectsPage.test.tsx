@@ -48,8 +48,8 @@ describe('ProjectsPage, Home level Projects tab (f12 approved shell mock, sectio
     renderPage(['CreateProjects'])
 
     expect(screen.getByRole('heading', { name: 'Projects' })).not.toBeNull()
-    expect(screen.getByRole('button', { name: 'Create project' })).not.toBeNull()
     await screen.findByRole('link', { name: /Website Redesign/ })
+    expect(screen.getByRole('button', { name: 'Create project' })).not.toBeNull()
   })
 
   it('lists my projects as cards with description, my role and "N members · M open"; a missing description is a dash', async () => {
@@ -101,7 +101,7 @@ describe('ProjectsPage, Home level Projects tab (f12 approved shell mock, sectio
     renderPage(['CreateProjects'])
 
     expect(await screen.findByText('If you may create projects, start one here.')).not.toBeNull()
-    expect(screen.getAllByRole('button', { name: 'Create project' }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('button', { name: 'Create project' })).toHaveLength(1)
   })
 
   it('shows an error with a retry when the list cannot be loaded', async () => {
