@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import type { ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import { BOARD_COLUMNS } from '../api/types'
@@ -7,29 +6,23 @@ import { NewTaskDialog } from '../features/board/components/NewTaskDialog'
 import { BoardSearch } from '../features/board/components/BoardSearch'
 import { Button } from '../shared/components/Button'
 import { useBoardQuery } from '../shared/hooks/useBoardQuery'
+import { useCurrentProject } from '../shared/hooks/useCurrentProject'
+import { ProjectContext } from '../shared/lib/projectContext'
 import { isTypingTarget } from '../shared/lib/isTypingTarget'
 
 /**
- * The topbar's task-side tools: search (`⌘K`), `middle` (the My tasks link),
- * New task and its `C` shortcut. Its own component (f12) so the board query
- * behind search, the shortcut and the New task dialog are mounted only inside
- * a project; the Admin's topbar never renders this, so none of it can fire a
- * task request. Outside a project (Home level, Profile) only `middle` shows:
- * search and New task need a project to act on (approved shell mock, sections
- * 3, 4 and 6 show them there; not built, see SPEC section 14).
+ * The topbar's task-side tools: search (`⌘K`), New task and its `C` shortcut.
+ * Its own component (f12) so the board query behind search, the shortcut and
+ * the New task dialog are mounted only when there is a project to act on (the
+ * one in the URL, or the sticky last-used one on Home and Profile, shell mock
+ * v5); the Admin's topbar never renders this, so none of it can fire a task
+ * request.
  */
-export function TopbarTaskTools({ inProject, middle }: { inProject: boolean; middle: ReactNode }) {
-  return (
-    <>
-      {inProject ? <ProjectTools middle={middle} /> : middle}
-    </>
-  )
-}
-
-function ProjectTools({ middle }: { middle: ReactNode }) {
+export function TopbarTaskTools() {
   const navigate = useNavigate()
   const [createOpen, setCreateOpen] = useState(false)
   const boardQuery = useBoardQuery()
+  const current = useCurrentProject()
 
   // `C` new task, scoped here (not to the Board page) so it works from any
   // page (`docs/design/SPEC.md` §3/§6 point 7, layout fix — it used to live
@@ -64,7 +57,6 @@ function ProjectTools({ middle }: { middle: ReactNode }) {
       <div className="max-[440px]:hidden">
         <BoardSearch tasks={tasks} mayBeIncomplete={mayBeIncomplete} />
       </div>
-      {middle}
       <Button
         type="button"
         variant="primary"
@@ -85,14 +77,17 @@ function ProjectTools({ middle }: { middle: ReactNode }) {
         </kbd>
       </Button>
 
-      {createOpen && (
-        <NewTaskDialog
-          onClose={() => setCreateOpen(false)}
-          onCreated={(taskId) => {
-            setCreateOpen(false)
-            navigate(`/tasks/${taskId}`)
-          }}
-        />
+      {createOpen && current !== null && (
+        // On Home the project is the sticky one; the dialog is for that project, so it reads it as its own screen's project.
+        <ProjectContext.Provider value={{ ...current, sticky: false }}>
+          <NewTaskDialog
+            onClose={() => setCreateOpen(false)}
+            onCreated={(taskId) => {
+              setCreateOpen(false)
+              navigate(`/tasks/${taskId}`)
+            }}
+          />
+        </ProjectContext.Provider>
       )}
     </>
   )

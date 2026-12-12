@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -539,7 +539,7 @@ describe('MyTasksPage — project chip (f12, approved mock section 8)', () => {
   })
 })
 
-describe('MyTasksPage — Home tabs and project filter (f12 approved shell mock, section 4)', () => {
+describe('MyTasksPage — project filter (f12 approved shell mock, section 4)', () => {
   function setUp() {
     useAuthSession.mockReturnValue({ userId: 1 })
     useUsersQuery.mockReturnValue({ data: [] })
@@ -571,16 +571,11 @@ describe('MyTasksPage — Home tabs and project filter (f12 approved shell mock,
     )
   }
 
-  it('shows the title TaskFlow and the two tabs as real links, My tasks current', () => {
+  it('shows the My tasks title', () => {
     setUp()
     renderAt('/my-tasks')
 
-    expect(screen.getByRole('heading', { name: 'TaskFlow' })).not.toBeNull()
-    const home = screen.getByRole('navigation', { name: 'Home' })
-    expect(within(home).getByRole('link', { name: 'Projects' }).getAttribute('href')).toBe('/projects')
-    const mine = within(home).getByRole('link', { name: 'My tasks' })
-    expect(mine.getAttribute('href')).toBe('/my-tasks')
-    expect(mine.getAttribute('aria-current')).toBe('page')
+    expect(screen.getByRole('heading', { name: 'My tasks' })).not.toBeNull()
   })
 
   it('defaults to All projects (both rows), and a project chip narrows the lists and the query', () => {

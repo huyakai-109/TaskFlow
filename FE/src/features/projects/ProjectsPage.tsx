@@ -3,7 +3,6 @@ import { Link, useNavigate } from 'react-router-dom'
 
 import { describeError } from '../../api/errorMessages'
 import { Button } from '../../shared/components/Button'
-import { HomeTabs } from '../../shared/components/HomeTabs'
 import { RoleChip } from '../../shared/components/RoleChip'
 import { useHasPermission } from '../../shared/hooks/useHasPermission'
 import { useProjectsQuery } from '../../shared/hooks/useProjectsQuery'
@@ -11,7 +10,7 @@ import { useProjectsQuery } from '../../shared/hooks/useProjectsQuery'
 import { CreateProjectDialog } from './components/CreateProjectDialog'
 
 /**
- * The Projects tab of the Home level (f12 approved shell mock
+ * The Projects page (f12 approved shell mock
  * `docs/design/mocks/f12-projects-shell-mock.html`, sections 3 and 6; it
  * supersedes the first mock's table): one card per project of mine, opening its
  * board, with the tile, name, description, my role and "N members · M open".
@@ -28,15 +27,14 @@ export function ProjectsPage() {
 
   return (
     <section className="flex flex-col gap-[var(--space-4)]">
-      <HomeTabs
-        actions={
-          canCreate && (
-            <Button type="button" variant="primary" className="max-[600px]:min-h-11" onClick={() => setCreateOpen(true)}>
-              Create project
-            </Button>
-          )
-        }
-      />
+      <div className="flex items-center justify-between gap-[var(--space-3)]">
+        <h1 className="m-0 text-[length:var(--font-size-display)] font-semibold">Projects</h1>
+        {canCreate && (
+          <Button type="button" variant="primary" className="max-[600px]:min-h-11" onClick={() => setCreateOpen(true)}>
+            Create project
+          </Button>
+        )}
+      </div>
 
       {projectsQuery.isPending && (
         <p role="status" className="text-[length:var(--font-size-sm)] text-text-muted">

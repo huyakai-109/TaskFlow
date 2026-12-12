@@ -44,14 +44,11 @@ afterEach(() => {
 })
 
 describe('ProjectsPage, Home level Projects tab (f12 approved shell mock, sections 3 and 6)', () => {
-  it('shows the title TaskFlow with the two tabs as real links, Projects current', async () => {
-    renderPage(['ViewTasks'])
+  it('shows the Projects title and, next to it, Create project for a creator', async () => {
+    renderPage(['CreateProjects'])
 
-    expect(screen.getByRole('heading', { name: 'TaskFlow' })).not.toBeNull()
-    const home = screen.getByRole('navigation', { name: 'Home' })
-    const projects = within(home).getByRole('link', { name: 'Projects' })
-    expect(projects.getAttribute('aria-current')).toBe('page')
-    expect(within(home).getByRole('link', { name: 'My tasks' }).getAttribute('href')).toBe('/my-tasks')
+    expect(screen.getByRole('heading', { name: 'Projects' })).not.toBeNull()
+    expect(screen.getByRole('button', { name: 'Create project' })).not.toBeNull()
     await screen.findByRole('link', { name: /Website Redesign/ })
   })
 

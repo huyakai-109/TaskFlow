@@ -7,7 +7,6 @@ import type { TaskStatus, TaskSummary } from '../../api/types'
 import { Avatar } from '../../shared/components/Avatar'
 import { ProjectChip } from '../../shared/components/ProjectChip'
 import { Button } from '../../shared/components/Button'
-import { HomeTabs } from '../../shared/components/HomeTabs'
 import { ComingSoon } from '../../shared/components/ComingSoon'
 import { chipBase } from '../../shared/components/DueDateChips'
 import { MoveToast } from '../../shared/components/MoveToast'
@@ -546,7 +545,7 @@ function MyTasksContent({ projectId }: { projectId: number | null }) {
 const chipClass = 'inline-flex min-h-[24px] cursor-pointer items-center rounded-pill px-[10px] text-[length:var(--font-size-xs)] leading-5 font-semibold whitespace-nowrap max-[600px]:min-h-11 max-[600px]:px-[14px]'
 
 /**
- * The My tasks tab of the Home level (f12 approved shell mock
+ * The My tasks page (f12 approved shell mock
  * `docs/design/mocks/f12-projects-shell-mock.html`, section 4): my work across
  * every project of mine, with a project filter. "All projects" is the default;
  * a chip narrows every list to that project, kept in `?project=` so it
@@ -566,7 +565,7 @@ export function MyTasksPage() {
 
   return (
     <div className="mx-auto flex w-full max-w-[1680px] flex-col gap-[var(--space-4)]">
-      <HomeTabs />
+      <h1 className="m-0 text-[length:var(--font-size-display)] font-semibold">My tasks</h1>
 
       {projects.length > 1 && (
         <div role="group" aria-label="Filter by project" className="flex flex-wrap gap-[var(--space-2)]">

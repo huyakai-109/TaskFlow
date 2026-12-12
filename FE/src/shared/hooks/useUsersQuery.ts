@@ -37,7 +37,9 @@ function toUserListItem(member: ProjectMember): UserListItem {
  */
 export function useUsersQuery(options: { enabled?: boolean; projectId?: number } = {}) {
   const current = useCurrentProject()
-  const projectId = options.projectId ?? current?.projectId
+  // A sticky project (last used, shown on Home) is not the screen's project: Home screens resolve names across all my projects.
+  const screenProjectId = current !== null && current.sticky !== true ? current.projectId : undefined
+  const projectId = options.projectId ?? screenProjectId
   const enabled = options.enabled ?? true
   const projectsQuery = useProjectsQuery({ enabled: enabled && projectId === undefined })
 
