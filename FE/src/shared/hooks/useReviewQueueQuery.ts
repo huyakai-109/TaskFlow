@@ -33,15 +33,15 @@ export function useReviewQueueQuery() {
  * board cache. Same key prefix as `useReviewQueueQuery` so a `['board']`
  * invalidation refreshes both.
  */
-export function useReviewQueueListQuery() {
+export function useReviewQueueListQuery(projectId: number | null = null) {
   // f12: the queue is the aggregate over my projects (`GET tasks`, §4.4), so it is not
   // gated on one project's permissions; the server returns an empty queue for
   // anyone who cannot review anywhere. Only the Admin (no tasks at all) skips it.
   const canReview = !useIsAdmin()
 
   return useQuery({
-    queryKey: [...REVIEW_QUEUE_QUERY_KEY, 'list'],
-    queryFn: ({ signal }) => getTaskPage({ reviewQueue: true, start: 1, length: 5 }, signal),
+    queryKey: [...REVIEW_QUEUE_QUERY_KEY, 'list', projectId],
+    queryFn: ({ signal }) => getTaskPage({ projectId: projectId ?? undefined, reviewQueue: true, start: 1, length: 5 }, signal),
     enabled: canReview,
     refetchInterval: 30_000,
   })

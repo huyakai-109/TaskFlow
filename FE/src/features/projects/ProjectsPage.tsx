@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 
 import { describeError } from '../../api/errorMessages'
 import { Button } from '../../shared/components/Button'
+import { HomeTabs } from '../../shared/components/HomeTabs'
 import { RoleChip } from '../../shared/components/RoleChip'
 import { useHasPermission } from '../../shared/hooks/useHasPermission'
 import { useProjectsQuery } from '../../shared/hooks/useProjectsQuery'
@@ -10,12 +11,13 @@ import { useProjectsQuery } from '../../shared/hooks/useProjectsQuery'
 import { CreateProjectDialog } from './components/CreateProjectDialog'
 
 /**
- * The Projects page (f12 §11; approved mock `docs/design/mocks/f12-projects-mock.html`
- * sections 2 and 10): the landing page for every non-Admin user. One row per
- * project of mine, opening its board; "Create project" only with the system
- * `CreateProjects` permission (the token, not a project permission: there is no
- * project yet). Below 601px each row is a card (the same `<table>` elements
- * restyled, like Accounts), so there is one set of controls in the DOM.
+ * The Projects tab of the Home level (f12 approved shell mock
+ * `docs/design/mocks/f12-projects-shell-mock.html`, sections 3 and 6; it
+ * supersedes the first mock's table): one card per project of mine, opening its
+ * board, with the tile, name, description, my role and "N members · M open".
+ * "Create project" only with the system `CreateProjects` permission (the token,
+ * not a project permission: there is no project yet). The empty state is the
+ * one for a user with no project.
  */
 export function ProjectsPage() {
   const navigate = useNavigate()
@@ -26,20 +28,15 @@ export function ProjectsPage() {
 
   return (
     <section className="flex flex-col gap-[var(--space-4)]">
-      <div className="flex items-center justify-between gap-[var(--space-3)]">
-        <h1 className="m-0 text-[length:var(--font-size-display)] font-semibold">Projects</h1>
-        {canCreate && (
-          <Button type="button" variant="primary" className="max-[600px]:hidden" onClick={() => setCreateOpen(true)}>
-            Create project
-          </Button>
-        )}
-      </div>
-
-      {canCreate && (
-        <Button type="button" variant="primary" size="lg" className="min-[601px]:hidden" onClick={() => setCreateOpen(true)}>
-          Create project
-        </Button>
-      )}
+      <HomeTabs
+        actions={
+          canCreate && (
+            <Button type="button" variant="primary" className="max-[600px]:min-h-11" onClick={() => setCreateOpen(true)}>
+              Create project
+            </Button>
+          )
+        }
+      />
 
       {projectsQuery.isPending && (
         <p role="status" className="text-[length:var(--font-size-sm)] text-text-muted">
@@ -72,49 +69,37 @@ export function ProjectsPage() {
       )}
 
       {projectsQuery.isSuccess && projects.length > 0 && (
-        <table className="w-full table-fixed border-collapse text-[length:var(--font-size-base)] max-[600px]:block">
-          <thead className="max-[600px]:sr-only">
-            <tr className="border-b border-border text-left text-text-muted">
-              <th className="w-[46%] py-[var(--space-2)] pr-[var(--space-2)] font-medium">Project</th>
-              <th className="w-[16%] py-[var(--space-2)] pr-[var(--space-2)] font-medium">My role</th>
-              <th className="w-[16%] py-[var(--space-2)] pr-4 text-right font-medium">Members</th>
-              <th className="w-[22%] py-[var(--space-2)] pr-4 text-right font-medium">Open tasks</th>
-            </tr>
-          </thead>
-          <tbody className="max-[600px]:flex max-[600px]:flex-col max-[600px]:gap-[var(--space-2)]">
-            {projects.map((project) => (
-              <tr
-                key={project.id}
-                className="cursor-pointer border-b border-border align-middle hover:bg-column max-[600px]:grid max-[600px]:grid-cols-[minmax(0,1fr)_auto] max-[600px]:gap-x-[var(--space-2)] max-[600px]:gap-y-[var(--space-1)] max-[600px]:rounded-xl max-[600px]:border max-[600px]:bg-surface max-[600px]:p-[var(--space-3)]"
-                onClick={() => navigate(`/projects/${project.id}/board`)}
+        <ul className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-[14px] p-0 max-[600px]:grid-cols-1">
+          {projects.map((project) => (
+            <li key={project.id} className="min-w-0">
+              <Link
+                to={`/projects/${project.id}/board`}
+                className="flex min-h-[130px] flex-col justify-between gap-[var(--space-4)] rounded-xl border border-border bg-surface p-[16px] text-text no-underline hover:bg-column"
               >
-                <td className="py-[var(--space-3)] pr-[var(--space-2)] max-[600px]:col-start-1 max-[600px]:row-start-1 max-[600px]:min-w-0 max-[600px]:p-0">
-                  <Link
-                    to={`/projects/${project.id}/board`}
-                    className="block truncate font-semibold text-text no-underline hover:underline max-[600px]:flex max-[600px]:min-h-10 max-[600px]:items-center"
-                    onClick={(event) => event.stopPropagation()}
+                <span className="flex items-center gap-[12px]">
+                  <span
+                    aria-hidden="true"
+                    className="flex size-10 shrink-0 items-center justify-center rounded-[10px] bg-accent text-[18px] font-bold text-on-accent"
                   >
-                    {project.name}
-                  </Link>
-                  <span className="block truncate text-[length:var(--font-size-xs)] leading-4 text-text-muted max-[600px]:col-span-2 max-[600px]:-mt-1">
-                    {project.description !== null && project.description.trim() !== '' ? project.description : '—'}
+                    {project.name.trim().charAt(0).toUpperCase() || '?'}
                   </span>
-                </td>
-                <td className="py-[var(--space-3)] pr-[var(--space-2)] max-[600px]:col-start-2 max-[600px]:row-start-1 max-[600px]:p-0">
+                  <span className="flex min-w-0 flex-col">
+                    <span className="truncate font-semibold">{project.name}</span>
+                    <span className="truncate text-[length:var(--font-size-xs)] leading-4 text-text-muted">
+                      {project.description !== null && project.description.trim() !== '' ? project.description : '—'}
+                    </span>
+                  </span>
+                </span>
+                <span className="flex flex-wrap items-center gap-[var(--space-2)]">
                   <RoleChip role={project.myRole} />
-                </td>
-                <td className="py-[var(--space-3)] pr-4 text-right tabular-nums max-[600px]:col-start-1 max-[600px]:row-start-2 max-[600px]:p-0 max-[600px]:text-left max-[600px]:text-[length:var(--font-size-xs)] max-[600px]:text-text-muted">
-                  {project.memberCount}
-                  <span className="min-[601px]:hidden"> {project.memberCount === 1 ? 'member' : 'members'}</span>
-                </td>
-                <td className="py-[var(--space-3)] pr-4 text-right tabular-nums max-[600px]:col-start-2 max-[600px]:row-start-2 max-[600px]:p-0 max-[600px]:text-right max-[600px]:text-[length:var(--font-size-xs)] max-[600px]:text-text-muted">
-                  {project.openTaskCount}
-                  <span className="min-[601px]:hidden"> open {project.openTaskCount === 1 ? 'task' : 'tasks'}</span>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                  <span className="text-[length:var(--font-size-xs)] text-text-muted">
+                    {project.memberCount} {project.memberCount === 1 ? 'member' : 'members'} · {project.openTaskCount} open
+                  </span>
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
       )}
 
       {createOpen && (

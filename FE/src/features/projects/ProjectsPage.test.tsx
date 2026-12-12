@@ -25,6 +25,7 @@ function renderPage(permissions: string[]) {
       <MemoryRouter initialEntries={['/projects']}>
         <Routes>
           <Route path="/projects" element={<ProjectsPage />} />
+          <Route path="/my-tasks" element={<p>my tasks tab</p>} />
           <Route path="/projects/:projectId/board" element={<p>board of the project</p>} />
         </Routes>
       </MemoryRouter>
@@ -42,39 +43,50 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-describe('ProjectsPage (f12 §11, approved mock section 2)', () => {
-  it('lists my projects with description, my role, members and open tasks; a missing description is a dash', async () => {
+describe('ProjectsPage, Home level Projects tab (f12 approved shell mock, sections 3 and 6)', () => {
+  it('shows the title TaskFlow with the two tabs as real links, Projects current', async () => {
     renderPage(['ViewTasks'])
 
-    const web = (await screen.findByRole('link', { name: 'Website Redesign' })).closest('tr') as HTMLElement
-    expect(within(web).getByText('New marketing site')).not.toBeNull()
-    expect(within(web).getByText('Manager')).not.toBeNull()
-    expect(within(web).getByText('4')).not.toBeNull()
-    expect(within(web).getByText('12')).not.toBeNull()
-
-    const mobile = screen.getByRole('link', { name: 'Mobile App' }).closest('tr') as HTMLElement
-    expect(within(mobile).getByText('Member')).not.toBeNull()
-    expect(within(mobile).getByText('—')).not.toBeNull()
-    // zero prints as 0, not blank
-    expect(within(mobile).getByText('0')).not.toBeNull()
+    expect(screen.getByRole('heading', { name: 'TaskFlow' })).not.toBeNull()
+    const home = screen.getByRole('navigation', { name: 'Home' })
+    const projects = within(home).getByRole('link', { name: 'Projects' })
+    expect(projects.getAttribute('aria-current')).toBe('page')
+    expect(within(home).getByRole('link', { name: 'My tasks' }).getAttribute('href')).toBe('/my-tasks')
+    await screen.findByRole('link', { name: /Website Redesign/ })
   })
 
-  it('a row opens that project\'s board', async () => {
+  it('lists my projects as cards with description, my role and "N members · M open"; a missing description is a dash', async () => {
     renderPage(['ViewTasks'])
 
-    fireEvent.click((await screen.findByRole('link', { name: 'Mobile App' })).closest('tr') as HTMLElement)
+    const web = await screen.findByRole('link', { name: /Website Redesign/ })
+    expect(web.getAttribute('href')).toBe('/projects/1/board')
+    expect(within(web).getByText('New marketing site')).not.toBeNull()
+    expect(within(web).getByText('Manager')).not.toBeNull()
+    expect(within(web).getByText('4 members · 12 open')).not.toBeNull()
+
+    const mobile = screen.getByRole('link', { name: /Mobile App/ })
+    expect(within(mobile).getByText('Member')).not.toBeNull()
+    expect(within(mobile).getByText('—')).not.toBeNull()
+    // singular, and zero prints as 0
+    expect(within(mobile).getByText('1 member · 0 open')).not.toBeNull()
+  })
+
+  it('a card opens that project\'s board', async () => {
+    renderPage(['ViewTasks'])
+
+    fireEvent.click(await screen.findByRole('link', { name: /Mobile App/ }))
 
     expect(await screen.findByText('board of the project')).not.toBeNull()
   })
 
   it('shows Create project only with the system CreateProjects permission', async () => {
     renderPage(['ViewTasks'])
-    await screen.findByRole('link', { name: 'Mobile App' })
+    await screen.findByRole('link', { name: /Mobile App/ })
     expect(screen.queryByRole('button', { name: 'Create project' })).toBeNull()
 
     cleanup()
     renderPage(['CreateProjects'])
-    await screen.findByRole('link', { name: 'Mobile App' })
+    await screen.findByRole('link', { name: /Mobile App/ })
     expect(screen.getAllByRole('button', { name: 'Create project' }).length).toBeGreaterThan(0)
   })
 
@@ -106,7 +118,7 @@ describe('ProjectsPage (f12 §11, approved mock section 2)', () => {
   it('creating a project validates the name, then opens the new project\'s board', async () => {
     createProject.mockResolvedValue({ id: 9, name: 'Portal', description: null, version: 'v', myRole: 'Manager', myPermissions: [], memberCount: 1, createdAt: '' })
     renderPage(['CreateProjects'])
-    await screen.findByRole('link', { name: 'Mobile App' })
+    await screen.findByRole('link', { name: /Mobile App/ })
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Create project' })[0])
     const dialog = screen.getByRole('dialog')

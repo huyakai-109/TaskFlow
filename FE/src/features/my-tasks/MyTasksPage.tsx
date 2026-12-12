@@ -1,12 +1,13 @@
 import clsx from 'clsx'
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 
 import { describeError, describeErrorCode } from '../../api/errorMessages'
 import type { TaskStatus, TaskSummary } from '../../api/types'
 import { Avatar } from '../../shared/components/Avatar'
 import { ProjectChip } from '../../shared/components/ProjectChip'
 import { Button } from '../../shared/components/Button'
+import { HomeTabs } from '../../shared/components/HomeTabs'
 import { ComingSoon } from '../../shared/components/ComingSoon'
 import { chipBase } from '../../shared/components/DueDateChips'
 import { MoveToast } from '../../shared/components/MoveToast'
@@ -16,6 +17,7 @@ import { useAuthSession } from '../../shared/hooks/useAuthSession'
 import { useComingSoon } from '../../shared/hooks/useComingSoon'
 import { useFinishReviewMutation } from '../../shared/hooks/useFinishReviewMutation'
 import { useMoveTaskMutation } from '../../shared/hooks/useMoveTaskMutation'
+import { useProjectsQuery } from '../../shared/hooks/useProjectsQuery'
 import { useReviewQueueListQuery } from '../../shared/hooks/useReviewQueueQuery'
 import { useStepOffReviewMutation } from '../../shared/hooks/useStepOffReviewMutation'
 import { useTakeReviewMutation } from '../../shared/hooks/useTakeReviewMutation'
@@ -221,11 +223,11 @@ function TaskRow({ task, disabledReason, assigneeLine, statusChip, takeReviewAct
  * limitation, not something this page tries to paper over with its own
  * pagination.
  */
-export function MyTasksPage() {
+function MyTasksContent({ projectId }: { projectId: number | null }) {
   const { userId } = useAuthSession()
-  const inProgressQuery = useMyTasksQuery('InProgress', userId)
-  const todoQuery = useMyTasksQuery('Todo', userId)
-  const reviewQuery = useMyTasksQuery('Review', userId)
+  const inProgressQuery = useMyTasksQuery('InProgress', userId, projectId)
+  const todoQuery = useMyTasksQuery('Todo', userId, projectId)
+  const reviewQuery = useMyTasksQuery('Review', userId, projectId)
   const usersQuery = useUsersQuery()
   const [toastMessage, setToastMessage] = useState<string | null>(null)
   const comingSoon = useComingSoon('Showing finished-this-week counts is coming soon.')
@@ -246,8 +248,8 @@ export function MyTasksPage() {
     onRefused: (code, message) => setToastMessage(describeErrorCode(code, message)),
   })
 
-  const reviewQueueListQuery = useReviewQueueListQuery()
-  const myReviewsQuery = useMyReviewsQuery(userId)
+  const reviewQueueListQuery = useReviewQueueListQuery(projectId)
+  const myReviewsQuery = useMyReviewsQuery(userId, projectId)
 
   const me = usersQuery.data?.find((user) => user.id === userId) ?? null
 
@@ -309,8 +311,6 @@ export function MyTasksPage() {
     // below go side by side at >=1100px (`min-[1100px]:grid-cols-3`) instead
     // of one narrow stretched column, so the width is actually used.
     <section className="mx-auto flex w-full max-w-[1680px] flex-col gap-[var(--space-5)]">
-      <h1 className="m-0 text-[length:var(--font-size-xl)] font-semibold">My tasks</h1>
-
       <div className="flex flex-wrap items-center justify-between gap-[var(--space-3)] rounded-xl border border-border bg-surface p-[var(--space-4)] shadow-card">
         <p className="m-0 text-[length:var(--font-size-greeting)] font-semibold">
           Good {greetingWord()}{me !== null ? `, ${userLabel(me)}` : ''}
@@ -540,5 +540,59 @@ export function MyTasksPage() {
       {toastMessage !== null && <MoveToast message={toastMessage} onDismiss={() => setToastMessage(null)} />}
       {comingSoon.message !== null && <ComingSoon message={comingSoon.message} onDismiss={comingSoon.hide} />}
     </section>
+  )
+}
+
+const chipClass = 'inline-flex min-h-[24px] cursor-pointer items-center rounded-pill px-[10px] text-[length:var(--font-size-xs)] leading-5 font-semibold whitespace-nowrap max-[600px]:min-h-11 max-[600px]:px-[14px]'
+
+/**
+ * The My tasks tab of the Home level (f12 approved shell mock
+ * `docs/design/mocks/f12-projects-shell-mock.html`, section 4): my work across
+ * every project of mine, with a project filter. "All projects" is the default;
+ * a chip narrows every list to that project, kept in `?project=` so it
+ * survives reload and can be linked. Each row carries the neutral project chip.
+ * An id that is not one of my projects is ignored (shows all), never an error.
+ */
+export function MyTasksPage() {
+  const projectsQuery = useProjectsQuery()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const projects = projectsQuery.data ?? []
+  const requested = Number(searchParams.get('project'))
+  const projectId = projects.some((project) => project.id === requested) ? requested : null
+
+  function select(id: number | null) {
+    setSearchParams(id === null ? {} : { project: String(id) }, { replace: true })
+  }
+
+  return (
+    <div className="mx-auto flex w-full max-w-[1680px] flex-col gap-[var(--space-4)]">
+      <HomeTabs />
+
+      {projects.length > 1 && (
+        <div role="group" aria-label="Filter by project" className="flex flex-wrap gap-[var(--space-2)]">
+          <button
+            type="button"
+            aria-pressed={projectId === null}
+            className={clsx(chipClass, projectId === null ? 'border-0 bg-accent-soft text-accent-ink' : 'border border-border bg-surface-raised text-text-muted hover:text-text')}
+            onClick={() => select(null)}
+          >
+            All projects
+          </button>
+          {projects.map((project) => (
+            <button
+              key={project.id}
+              type="button"
+              aria-pressed={projectId === project.id}
+              className={clsx(chipClass, projectId === project.id ? 'border-0 bg-accent-soft text-accent-ink' : 'border border-border bg-surface-raised text-text-muted hover:text-text')}
+              onClick={() => select(project.id)}
+            >
+              {project.name}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <MyTasksContent projectId={projectId} />
+    </div>
   )
 }

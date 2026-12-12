@@ -11,11 +11,11 @@ const MY_REVIEWS_PAGE_SIZE = 50
  * this list. Single-feature use (My tasks only), so it lives here rather than
  * `shared/hooks/` (extracted at the second use, `coding-standards.md` §2).
  */
-export function useMyReviewsQuery(userId: number | null) {
+export function useMyReviewsQuery(userId: number | null, projectId: number | null = null) {
   return useQuery({
-    queryKey: ['board', 'all', 'my-reviews', userId],
+    queryKey: ['board', 'all', 'my-reviews', userId, projectId],
     queryFn: ({ signal }) =>
-      getTaskPage({ status: 'Review', reviewerId: userId ?? undefined, start: 1, length: MY_REVIEWS_PAGE_SIZE }, signal),
+      getTaskPage({ projectId: projectId ?? undefined, status: 'Review', reviewerId: userId ?? undefined, start: 1, length: MY_REVIEWS_PAGE_SIZE }, signal),
     enabled: userId !== null,
   })
 }
