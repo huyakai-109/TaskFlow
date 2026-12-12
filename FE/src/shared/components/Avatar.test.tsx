@@ -98,4 +98,25 @@ describe('Avatar - the initials fallback is always painted', () => {
     expect(container.querySelector('img')).toBeNull()
     expect(screen.getByText('QA')).not.toBeNull()
   })
+
+  it('treats a 1px placeholder image as failed, but keeps a real picture', () => {
+    useAvatarUrl.mockReturnValue('blob:pixel')
+    const sized = (img: HTMLImageElement, size: number) => {
+      Object.defineProperty(img, 'naturalWidth', { value: size })
+      Object.defineProperty(img, 'naturalHeight', { value: size })
+    }
+
+    const tiny = render(<Avatar userId={7} name="QA Renamed" avatarUrl="/api/v1/users/7/avatar?v=1" size={32} />)
+    const pixel = tiny.container.querySelector('img')!
+    sized(pixel, 1)
+    fireEvent.load(pixel)
+    expect(tiny.container.querySelector('img')).toBeNull()
+    tiny.unmount()
+
+    const real = render(<Avatar userId={7} name="QA Renamed" avatarUrl="/api/v1/users/7/avatar?v=2" size={32} />)
+    const photo = real.container.querySelector('img')!
+    sized(photo, 128)
+    fireEvent.load(photo)
+    expect(real.container.querySelector('img')).not.toBeNull()
+  })
 })

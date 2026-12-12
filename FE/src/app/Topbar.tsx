@@ -86,6 +86,8 @@ export function Topbar({ onOpenMobileMenu, mobileMenuButtonRef, collapsed, onTog
 
   // Admin (shell mock section 7): mark and name only, the page carries its own title.
   const taskMatch = useMatch('/tasks/:id')
+  // The `Board / #id title` crumb needs room; below 1024px the top bar is full, and the task page offers a Back to board link instead.
+  const onTaskPage = taskMatch !== null && !isAdmin
   const taskQuery = useTaskQuery(isAdmin || taskMatch === null ? Number.NaN : Number(taskMatch.params.id))
   const pageParts: Array<string | { label: string; to: string }> = isAdmin ? [] : pageSegments(location.pathname, reportMemberName)
   if (taskMatch !== null && !isAdmin && pageParts.length === 1 && typeof pageParts[0] === 'string') {
@@ -149,12 +151,12 @@ export function Topbar({ onOpenMobileMenu, mobileMenuButtonRef, collapsed, onTog
 
             return (
               <Fragment key={index}>
-                <li aria-hidden="true" className={clsx(inProject && 'max-[600px]:hidden')}>
+                <li aria-hidden="true" className={clsx(inProject && 'max-[600px]:hidden', onTaskPage && 'max-[1023px]:hidden')}>
                   <Separator />
                 </li>
                 <li
                   aria-current={last ? 'page' : undefined}
-                  className={clsx('truncate', last && 'font-semibold text-text', inProject && 'max-[600px]:hidden')}
+                  className={clsx('truncate', last && 'font-semibold text-text', inProject && 'max-[600px]:hidden', onTaskPage && 'max-[1023px]:hidden')}
                 >
                   {typeof segment === 'string' ? segment : <Link to={segment.to} className="text-text-muted no-underline hover:text-text hover:underline">{segment.label}</Link>}
                 </li>

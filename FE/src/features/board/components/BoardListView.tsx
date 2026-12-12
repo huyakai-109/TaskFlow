@@ -122,9 +122,9 @@ export function BoardListView({ sort, onSortChange }: BoardListViewProps) {
   }
 
   return (
-    // `%` column widths and wrapping cell content, no forced min-width: no horizontal scroll at any width.
+    // `%` column widths and wrapping cell content; below 640px the table keeps a 640px floor inside its own scroll area, because the due and overdue chips cannot fit a 390px table without overlapping the next column.
     <div className="bg-surface">
-      <table className="w-full table-fixed border-collapse text-[length:var(--font-size-sm)]">
+      <table className="w-full table-fixed border-collapse text-[length:var(--font-size-sm)] max-[640px]:min-w-[640px]">
         <thead className="sticky top-0 z-[1] bg-surface">
           <tr className="text-left text-text-muted">
             <Header label="Task" width="w-[34%]" sort={sort} onSortChange={onSortChange} />

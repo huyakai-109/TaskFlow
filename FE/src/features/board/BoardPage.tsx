@@ -493,7 +493,7 @@ export function BoardPage() {
       )}
 
       {boardQuery.isSuccess && !isEmptyBoard && view === 'list' && (
-        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden rounded-lg border border-border">
+        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden max-[640px]:overflow-x-auto rounded-lg border border-border">
           <BoardListView sort={sort} onSortChange={changeSort} />
         </div>
       )}
