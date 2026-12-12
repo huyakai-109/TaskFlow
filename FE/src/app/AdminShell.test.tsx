@@ -216,7 +216,7 @@ describe.each([
     expect(await screen.findByText('board page')).not.toBeNull()
     const crumb = screen.getByRole('navigation', { name: 'Breadcrumb' })
     expect(within(crumb).getByRole('button', { name: 'Project: Website Redesign' })).not.toBeNull()
-    expect(crumb.textContent).toBe('/WWebsite Redesign/Board') // the tile's letter, then the name
+    expect(crumb.textContent).toBe('/WRWebsite Redesign/Board') // the tile's two letters, then the name
     expect(within(crumb).getByText('Board').getAttribute('aria-current')).toBe('page')
     expect(screen.getByRole('link', { name: 'TaskFlow home' }).getAttribute('href')).toBe('/projects')
     expect(within(screen.getByRole('banner')).queryByRole('link', { name: 'My tasks' })).toBeNull()
@@ -434,12 +434,16 @@ describe.each([
   })
 
   it('task detail keeps the project sidebar and shows Project / #id', async () => {
-    api.getTask.mockResolvedValue({ id: 12, projectId: 1 })
+    api.getTask.mockResolvedValue({ id: 12, projectId: 1, title: 'cap-3' })
     renderApp('/tasks/12', token)
 
     await screen.findByText('task page')
     await screen.findByRole('button', { name: 'Project: Website Redesign' })
-    expect(screen.getByRole('navigation', { name: 'Breadcrumb' }).textContent).toBe('/WWebsite Redesign/#12')
+    const crumb = screen.getByRole('navigation', { name: 'Breadcrumb' })
+    await waitFor(() => expect(crumb.textContent).toBe('/WRWebsite Redesign/Board/#12 cap-3'))
+    expect(within(crumb).getByRole('link', { name: 'Board' }).getAttribute('href')).toBe('/projects/1/board')
+    const projectNav = within(screen.getAllByRole('complementary')[0]).getByRole('navigation', { name: 'Project' })
+    expect(within(projectNav).getByRole('link', { name: 'Board' }).className).toContain('bg-accent-soft')
     expect(screen.getAllByRole('complementary')).not.toHaveLength(0)
   })
 })

@@ -2,6 +2,7 @@ import clsx from 'clsx'
 import { useId } from 'react'
 import { useNavigate } from 'react-router-dom'
 
+import { ProjectTile } from '../shared/components/ProjectTile'
 import { RoleChip } from '../shared/components/RoleChip'
 import { useCurrentProject } from '../shared/hooks/useCurrentProject'
 import { useMenu } from '../shared/hooks/useMenu'
@@ -13,25 +14,6 @@ function Caret({ open }: { open: boolean }) {
       <path d="m4 6 4 4 4-4" />
     </svg>
   )
-}
-
-function ProjectGlyph({ letter, active, size }: { letter: string; active: boolean; size: 18 | 22 }) {
-  return (
-    <span
-      aria-hidden="true"
-      className={clsx(
-        'flex shrink-0 items-center justify-center font-bold',
-        active ? 'bg-accent text-on-accent' : 'border border-border bg-surface-raised text-text',
-        size === 18 ? 'size-[18px] rounded-[5px] text-[11px]' : 'size-[22px] rounded-md text-[length:var(--font-size-xs)]',
-      )}
-    >
-      {letter}
-    </span>
-  )
-}
-
-function firstLetter(name: string): string {
-  return name.trim().charAt(0).toUpperCase() || '?'
 }
 
 /**
@@ -79,7 +61,7 @@ export function ProjectSwitcher() {
         )}
         onClick={() => setOpen((value) => !value)}
       >
-        <ProjectGlyph letter={firstLetter(name)} active size={18} />
+        <ProjectTile projectId={current?.projectId ?? 0} name={name} className="size-[18px] rounded-[5px] text-[9px]" />
         <span className="min-w-0 truncate max-[600px]:max-w-[34vw]">{name}</span>
         <Caret open={open} />
       </button>
@@ -118,7 +100,7 @@ export function ProjectSwitcher() {
                   )}
                   onClick={() => go(`/projects/${project.id}/board`)}
                 >
-                  <ProjectGlyph letter={firstLetter(project.name)} active={false} size={22} />
+                  <ProjectTile projectId={project.id} name={project.name} className="size-[22px] rounded-md text-[10px]" />
                   <span className="min-w-0 flex-1 truncate">{project.name}</span>
                   <RoleChip role={project.myRole} />
                 </button>

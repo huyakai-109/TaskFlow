@@ -59,3 +59,43 @@ describe('Avatar — falls back to initials when the image fails to decode', () 
     expect(screen.getByText('QA')).not.toBeNull()
   })
 })
+
+describe('Avatar - the initials fallback is always painted', () => {
+  it('shows initials on a palette colour for a user with no image', () => {
+    useAvatarUrl.mockReturnValue(null)
+
+    const { container } = render(<Avatar userId={9} name="qa_verify_user" avatarUrl={null} size={28} />)
+    const circle = container.querySelector('span')!
+
+    expect(circle.textContent).toBe('QA')
+    expect(circle.style.backgroundColor).toBe('var(--avatar-3-bg)')
+    expect(circle.style.color).toBe('var(--avatar-3-ink)')
+  })
+
+  it('is deterministic: the same user gets the same colour twice, an unusable id still gets a real token, a blank name shows ?', () => {
+    useAvatarUrl.mockReturnValue(null)
+
+    const { container } = render(
+      <>
+        <Avatar userId={9} name="qa_verify_user" avatarUrl={null} size={28} />
+        <Avatar userId={9} name="qa_verify_user" avatarUrl={null} size={20} />
+        <Avatar userId={0} name="   " avatarUrl={null} size={28} />
+      </>,
+    )
+    const [first, second, odd] = Array.from(container.querySelectorAll('span'))
+
+    expect(second.style.backgroundColor).toBe(first.style.backgroundColor)
+    expect(odd.style.backgroundColor).toBe('var(--avatar-1-bg)')
+    expect(odd.textContent).toBe('?')
+  })
+
+  it('treats an image that loads with no pixels as failed', () => {
+    useAvatarUrl.mockReturnValue('blob:empty')
+
+    const { container } = render(<Avatar userId={7} name="QA Renamed" avatarUrl="/api/v1/users/7/avatar?v=1" size={32} />)
+    fireEvent.load(container.querySelector('img')!)
+
+    expect(container.querySelector('img')).toBeNull()
+    expect(screen.getByText('QA')).not.toBeNull()
+  })
+})

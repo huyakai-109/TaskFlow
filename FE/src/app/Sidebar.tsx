@@ -1,10 +1,11 @@
 import clsx from 'clsx'
 import { useRef } from 'react'
 import type { ReactNode, RefObject } from 'react'
-import { NavLink } from 'react-router-dom'
+import { NavLink, useMatch } from 'react-router-dom'
 
 import { ClockIcon, SettingsIcon } from '../shared/components/LineIcons'
 import { AppLogo } from '../shared/components/AppLogo'
+import { ProjectTile } from '../shared/components/ProjectTile'
 import { useCurrentProject, useProjectPermission } from '../shared/hooks/useCurrentProject'
 import { useDialogA11y } from '../shared/hooks/useDialogA11y'
 import { useIsAdmin } from '../shared/hooks/useIsAdmin'
@@ -162,12 +163,7 @@ function ProjectHead({ collapsed }: { collapsed: boolean }) {
 
   return (
     <div className="mb-[var(--space-1)] flex items-center gap-[10px] border-b border-border px-[var(--space-2)] pb-[var(--space-3)]">
-      <span
-        aria-hidden="true"
-        className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-accent text-[length:var(--font-size-md)] font-bold text-on-accent"
-      >
-        {name.trim().charAt(0).toUpperCase() || '?'}
-      </span>
+      <ProjectTile projectId={current.projectId} name={name} className="size-8 rounded-lg text-[length:var(--font-size-sm)]" />
       <span className="flex min-w-0 flex-col">
         <span className="truncate font-semibold">{name}</span>
         <span className="text-[length:var(--font-size-xs)] leading-4 text-text-muted">{myRole}</span>
@@ -187,16 +183,23 @@ function ProjectHead({ collapsed }: { collapsed: boolean }) {
 function ProjectNav({ collapsed, onNavigate }: NavProps) {
   const current = useCurrentProject()
   const canManage = useProjectPermission('ManageProjectMembers')
+  // A task is opened from the Board, so Board stays highlighted on a task page.
+  const onTaskPage = useMatch('/tasks/:id') !== null
 
   if (current === null) {
     return null
   }
 
   const { projectId } = current
+  const boardClass = navLinkClass(collapsed)
 
   return (
     <nav aria-label="Project" className="flex flex-col gap-[2px]">
-      <NavLink to={`/projects/${projectId}/board`} className={navLinkClass(collapsed)} onClick={onNavigate}>
+      <NavLink
+        to={`/projects/${projectId}/board`}
+        className={({ isActive }) => boardClass({ isActive: isActive || onTaskPage })}
+        onClick={onNavigate}
+      >
         <BoardIcon />
         {!collapsed && 'Board'}
         {collapsed && <CollapsedTooltip>Board</CollapsedTooltip>}

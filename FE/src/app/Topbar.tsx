@@ -1,8 +1,9 @@
 import clsx from 'clsx'
 import type { RefObject } from 'react'
 import { Fragment } from 'react'
-import { Link, useLocation, useParams } from 'react-router-dom'
+import { Link, useLocation, useMatch, useParams } from 'react-router-dom'
 
+import { useTaskQuery } from '../features/task-detail/hooks/useTaskQuery'
 import { NotificationBell } from '../features/notifications/components/NotificationBell'
 import { AppLogo } from '../shared/components/AppLogo'
 import { useAuthSession } from '../shared/hooks/useAuthSession'
@@ -84,7 +85,15 @@ export function Topbar({ onOpenMobileMenu, mobileMenuButtonRef, collapsed, onTog
     reportMemberId !== undefined && Number(reportMemberId) === ownUserId ? 'Me' : (reportMember === null ? null : userLabel(reportMember))
 
   // Admin (shell mock section 7): mark and name only, the page carries its own title.
-  const segments = isAdmin ? [] : pageSegments(location.pathname, reportMemberName)
+  const taskMatch = useMatch('/tasks/:id')
+  const taskQuery = useTaskQuery(isAdmin || taskMatch === null ? Number.NaN : Number(taskMatch.params.id))
+  const pageParts: Array<string | { label: string; to: string }> = isAdmin ? [] : pageSegments(location.pathname, reportMemberName)
+  if (taskMatch !== null && !isAdmin && pageParts.length === 1 && typeof pageParts[0] === 'string') {
+    // `Project / Board / #12 title`: the Board crumb goes back to the project's board, the task is the current page.
+    const taskLabel = taskQuery.data?.title === undefined ? pageParts[0] : `${pageParts[0]} ${taskQuery.data.title}`
+    pageParts.splice(0, 1, ...(current === null ? [taskLabel] : [{ label: 'Board', to: `/projects/${current.projectId}/board` }, taskLabel]))
+  }
+  const segments = pageParts
   // The crumb names the project only on a project page; on Home and Profile the sticky project lives in the sidebar.
   const inProject = !isAdmin && ((current !== null && current.sticky !== true) || projectPending)
 
@@ -147,7 +156,7 @@ export function Topbar({ onOpenMobileMenu, mobileMenuButtonRef, collapsed, onTog
                   aria-current={last ? 'page' : undefined}
                   className={clsx('truncate', last && 'font-semibold text-text', inProject && 'max-[600px]:hidden')}
                 >
-                  {segment}
+                  {typeof segment === 'string' ? segment : <Link to={segment.to} className="text-text-muted no-underline hover:text-text hover:underline">{segment.label}</Link>}
                 </li>
               </Fragment>
             )

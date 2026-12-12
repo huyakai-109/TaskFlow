@@ -76,7 +76,7 @@ describe('ProjectSwitcher (approved mock sections 1 and 10)', () => {
     renderSwitcher(['ViewTasks'])
     const items = await openMenu()
 
-    expect(items.map((item) => item.textContent)).toEqual(['WWebsite RedesignManager', 'MMobile AppMember'])
+    expect(items.map((item) => item.textContent)).toEqual(['WRWebsite RedesignManager', 'MAMobile AppMember'])
     expect(items[0].getAttribute('aria-current')).toBe('true')
     expect(items[1].getAttribute('aria-current')).toBeNull()
     expect(document.activeElement).toBe(items[0])

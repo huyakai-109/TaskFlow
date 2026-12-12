@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { describeError } from '../../api/errorMessages'
 import { Button } from '../../shared/components/Button'
 import { PlusIcon } from '../../shared/components/LineIcons'
+import { ProjectTile } from '../../shared/components/ProjectTile'
 import { RoleChip } from '../../shared/components/RoleChip'
 import { useHasPermission } from '../../shared/hooks/useHasPermission'
 import { useProjectsQuery } from '../../shared/hooks/useProjectsQuery'
@@ -77,12 +78,7 @@ export function ProjectsPage() {
                 className="flex min-h-[130px] flex-col justify-between gap-[var(--space-4)] rounded-xl border border-border bg-surface p-[16px] text-text no-underline hover:bg-column"
               >
                 <span className="flex items-center gap-[12px]">
-                  <span
-                    aria-hidden="true"
-                    className="flex size-10 shrink-0 items-center justify-center rounded-[10px] bg-accent text-[18px] font-bold text-on-accent"
-                  >
-                    {project.name.trim().charAt(0).toUpperCase() || '?'}
-                  </span>
+                  <ProjectTile projectId={project.id} name={project.name} className="size-10 rounded-[10px] text-[length:var(--font-size-md)]" />
                   <span className="flex min-w-0 flex-col">
                     <span className="truncate font-semibold">{project.name}</span>
                     <span className="truncate text-[length:var(--font-size-xs)] leading-4 text-text-muted">
