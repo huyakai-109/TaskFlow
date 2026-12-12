@@ -212,7 +212,7 @@ export function TopbarSearch() {
             <RowIcon>
               <ClockIcon />
             </RowIcon>
-            <span className="min-w-0 truncate font-semibold">
+            <span className="min-w-0 truncate">
               <Highlight text={option.task.title} query={term} />
             </span>
             <span className="shrink-0 font-mono text-[length:var(--font-size-xs)] text-text-muted">
@@ -351,9 +351,11 @@ export function TopbarSearch() {
               No results
             </p>
           )}
-          <p className="m-0 border-t border-border px-[var(--space-3)] pt-[6px] pb-[2px] text-[length:var(--font-size-xs)] text-text-muted max-[600px]:hidden">
-            ↑↓ to move · Enter to open · Esc to close
-          </p>
+          {options.length > 0 && (
+            <p className="m-0 border-t border-border px-[var(--space-3)] pt-[6px] pb-[2px] text-[length:var(--font-size-xs)] text-text-muted max-[600px]:hidden">
+              ↑↓ to move · Enter to open · Esc to close
+            </p>
+          )}
         </div>
       )}
     </div>
