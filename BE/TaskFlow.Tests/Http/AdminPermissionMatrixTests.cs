@@ -133,6 +133,7 @@ namespace TaskFlow.Tests.Http
             "POST api/v{version:apiVersion}/projects/{projectId:long}/tasks",
             "GET api/v{version:apiVersion}/projects/{projectId:long}/tasks",
             "GET api/v{version:apiVersion}/projects/{projectId:long}/tasks/board",
+            "GET api/v{version:apiVersion}/projects/{projectId:long}/tasks/search",
             "GET api/v{version:apiVersion}/projects/{projectId:long}/workload",
             "GET api/v{version:apiVersion}/projects/{projectId:long}/reports/scorecard",
             "GET api/v{version:apiVersion}/projects/{projectId:long}/reports/team",
@@ -181,6 +182,7 @@ namespace TaskFlow.Tests.Http
         [InlineData("GET", "api/v1/users", null, ProjectControllerMS.Get.NotFound)]
         [InlineData("GET", "api/v1/users/workload", null, ProjectControllerMS.Get.NotFound)]
         [InlineData("GET", "api/v1/projects/1/tasks/board", null, ProjectControllerMS.Get.NotFound)]
+        [InlineData("GET", "api/v1/projects/1/tasks/search?q=probe", null, ProjectControllerMS.Get.NotFound)]
         [InlineData("GET", "api/v1/projects/1/tasks", null, ProjectControllerMS.Get.NotFound)]
         [InlineData("POST", "api/v1/projects/1/tasks", """{"title":"Admin probe"}""", TaskControllerMS.Create.ProjectNotFound)]
         [InlineData("GET", "api/v1/projects/1/workload", null, ProjectControllerMS.Get.NotFound)]

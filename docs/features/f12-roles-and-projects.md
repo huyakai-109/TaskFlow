@@ -13,7 +13,7 @@ Checked against `main` at `5cf130b` (2026-12-08).
 | Account list | The client's Accounts page lists from `GET /users` (`ViewTasks`, the assignee-picker source). Lockout state is only on `GET /users/{id}` (`ManageUsers`). | Admin needs an account list of its own (`GET /users/accounts`). |
 | Visibility | `TaskItem` has one query filter, `!IsDeleted`. No row-level filter anywhere. The presence hub lets any caller join `task:{anyId}` without checking that the task exists. | Everything in §4. |
 | Not-found status | A business failure is HTTP 400 plus `errorCode`, including `Task.Get.NotFound`. The client branches on `errorCode`. | Kept (Q2, amended). D3's "not found, not forbidden" is met by making a non-member's response identical to a missing id's: HTTP 400 + the same `*.NotFound` code. A move to 404 is a separate follow-up (§14). |
-| Search | No search endpoint exists (`SearchReq` is scaffold, unused by task code). | Nothing to scope now. R15 binds any future search. |
+| Search | No search endpoint existed (`SearchReq` is scaffold, unused by task code). The topbar search was client-side over loaded board tasks. | `GET projects/{projectId}/tasks/search` (§3, Task search (topbar)), scoped to one project under R15. |
 | Activity | No activity endpoint ([ADR 0008](../adr/0008-reports-replace-activity.md) replaced it with Reports). Task history is `GET /tasks/{id}/history`. | History is scoped through its task. |
 
 ### Lockout today (F08, `AuthService`, `UserService`, `User`) and the gaps D1 needs
@@ -171,6 +171,23 @@ Cross-project (aggregate over the caller's projects, Q-free by R15):
 - `GET tasks` stays and becomes "tasks in any project I belong to". It gains an optional `projectId` filter. It feeds **My tasks** and the review queue.
 - `GET notifications` / `PUT notifications/{id}/read` / `PUT notifications/read-all` keep their routes. Rows are filtered by membership, and `read-all` marks only visible rows.
 
+### Task search (topbar)
+
+Added 2026-12-12 for the topbar "Search or jump to..." box. Project-scoped, read-only, no schema change.
+
+`GET api/v{version}/projects/{projectId:long}/tasks/search?q=&limit=` on `TasksController`, beside `GET projects/{projectId}/tasks`.
+
+| | |
+|---|---|
+| Permission | `ViewTasks`, checked in the service after project access, exactly as `GET projects/{projectId}/tasks`. |
+| Non-member, Admin, missing project | HTTP 400 `Project.Get.NotFound`, byte-identical to a missing id (R14, Q2 amended). Not 403: Admin is in no project (R9) and gets what a non-member gets. `Project.Access.Forbidden` (403) applies only to a member lacking `ViewTasks`. |
+| R15 | Only this project's tasks are ever searched, by title or by id. A `#id` of another project's task returns nothing. Soft-deleted tasks are excluded (query filter). |
+| `q` | Required, trimmed, 1-100 characters. `#123` or all digits: the task with that id (in this project) plus titles containing the digits. Anything else: case-insensitive title "contains" (MySQL collation). `%` and `_` are literals. |
+| `limit` | Optional, default 10, 1-20. |
+| Order | Exact id match, then title starts-with, then the rest. Ties: most recently updated, then highest id. |
+| Response | `ResultRes<List<TaskSearchItemRes>>`: `id`, `title`, `status`, `priority`, `assignee` (`{id, userName}` or null, the same `AssigneeRes` as the cards; there is no display name on `User`), `dueDate`, `isOverdue`. No paging envelope. |
+| Errors (HTTP 400, envelope) | `Task.Search.QueryRequired` (missing, empty or blank `q`), `Task.Search.QueryTooLong` (> 100), `Task.Search.InvalidLimit` (not 1-20), `Task.Search.Exception` (500). These are service codes, not `Request.Validation.Failed`, so the client can branch on them. |
+
 Id-based routes are unchanged (`tasks/{id}`, `/status`, `/reopen`, `/priority`, `/due-date`, `/assignee`, `/take-review`, `/finish-review`, `/step-off-review`, DELETE, `/history`, `/time-entries`, `/time-summary`). The task's project is checked, and a non-member gets the operation's existing `*.NotFound` response (400), identical to a missing task.
 
 Additive response fields:
@@ -234,7 +251,7 @@ ProjectAccess { ProjectId, Role, Permissions: string[] }  // from ProjectRolePol
 | Capacity limit (F02) | **Global** per person (R21) | Protects the person. A per-project limit multiplies with the number of projects. |
 | Team capacity page | **Per project** (members and that project's counts) | It is a Manager's planning view of one team. Counts from other projects are not theirs to see. Side effect: a member can show 2 in progress here and still be refused a 3rd move. The refusal text says the limit was reached "across their work" (Q3). |
 | Reports (F09) | **Per project** | They are a Manager's tool, scoped like the team. A cross-project personal report is deferred (Q17). |
-| Search | None today. Any future search must use the filtered `TaskItem` set. | R15 |
+| Search | `projects/{id}/tasks/search` queries only the filtered `TaskItem` set of one project (§3). | R15 |
 | Presence | Per project (`board:{projectId}`), per task (`task:{id}`) | §5.7 |
 
 ### 4.5 Other decisions
@@ -262,7 +279,7 @@ ProjectAccess { ProjectId, Role, Permissions: string[] }  // from ProjectRolePol
 | **F09 reports** | Routes under `projects/{projectId}`. Every query adds `ProjectId`. `userId` must be a member. Export file name includes the project name. | Team metrics over all projects. Scorecard of a non-member. | 4.1 + route |
 | **F11 review / time log** | Reviewer must be a member (R19). Time entries via `ForTask`, and the entry must belong to `taskId`. Daily cap global (R21). Removed member's entries stay. | Logging time on, or reading, entries of another project's task. Entry-id IDOR across tasks. | 4.1, 4.3, filter on `TimeEntry` |
 | **User directory / pickers** (`GET users`) | Pickers use `projects/{id}/members`. `GET users` becomes a compat route (Default only) and is removed in PR3. Add-member uses `member-candidates`. | The full user list, roles and active flags to every user. | Route change |
-| **Search** | None exists. | — | R15 for the future |
+| **Search** | `projects/{id}/tasks/search` (§3): one project, via `ForProject` + `ViewTasks`. | Another project's tasks found by title or id. | Route + filter |
 | **Team capacity page** (`users/workload`) | `projects/{id}/workload`, members only, project counts only. | Workload of people outside my projects. | Route + filter |
 | **My tasks** | `GET tasks` aggregate across my projects + `projectName`. `/me/summary` counts only tasks in my projects. | Counts from left projects (assignee rows left in Review/Done after removal, R11c). | Filter |
 | **Profile, avatar** | Authenticated. Avatar visible per R4. | Avatars and existence of arbitrary user ids. | R4 |

@@ -254,6 +254,39 @@ namespace TaskFlow.Api.Controllers.V1
             }
         }
 
+        // f12 "Task search (topbar)": one project's tasks by title or #id. A
+        // non-member and Admin get Project.Get.NotFound, like the list above.
+        [HttpGet]
+        [Route("~/api/v{version:apiVersion}/projects/{projectId:long}/tasks/search")]
+        [ProducesResponseType(typeof(ResultRes<List<TaskSearchItemRes>>), StatusCodes.Status200OK)]
+        public async Task<IActionResult> Search([FromRoute] long projectId, [FromQuery] TaskSearchReq request)
+        {
+            var response = new ResultRes<List<TaskSearchItemRes>>();
+
+            try
+            {
+                var actorUserId = this.User.Claims.GetUserId();
+
+                var (errorCode, items) = await taskService.Search(projectId, request.Q, request.Limit, actorUserId);
+
+                if (!string.IsNullOrEmpty(errorCode))
+                {
+                    response.ErrorCode = errorCode;
+                    return BusinessFailure(response);
+                }
+
+                response.Success = true;
+                response.Result = Mapper.Map<List<TaskSearchItemRes>>(items);
+                return Ok(response);
+            }
+            catch (Exception ex)
+            {
+                response.ErrorCode = TaskControllerMS.Search.Exception;
+                Logger.LogError(ex, "Search tasks in project {ProjectId} failed", projectId);
+                return InternalServerError(response);
+            }
+        }
+
         [HttpPut]
         [Route("{id:long}")]
         [ProducesResponseType(typeof(ResultRes<TaskDetailRes>), StatusCodes.Status200OK)]

@@ -37,6 +37,10 @@ namespace TaskFlow.Api.Mappers
                 .ForMember(dest => dest.Reviewer, opt => opt.MapFrom(src => src.ReviewerId.HasValue
                     ? new AssigneeRes { Id = src.ReviewerId.Value, UserName = src.ReviewerUserName ?? string.Empty }
                     : null));
+            CreateMap<TaskSearchItemResDto, TaskSearchItemRes>()
+                .ForMember(dest => dest.Assignee, opt => opt.MapFrom(src => src.AssigneeId.HasValue
+                    ? new AssigneeRes { Id = src.AssigneeId.Value, UserName = src.AssigneeUserName ?? string.Empty }
+                    : null));
             CreateMap<BoardColumnResDto, BoardColumnRes>()
                 .ForMember(dest => dest.Pagination, opt => opt.MapFrom(src =>
                     new PaginationRes(src.TotalItems, src.CurrentCount, 0, src.PageSize)));
