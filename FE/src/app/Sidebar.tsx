@@ -1,19 +1,17 @@
 import clsx from 'clsx'
 import { useRef } from 'react'
 import type { ReactNode, RefObject } from 'react'
-import { NavLink } from 'react-router-dom'
+import { NavLink, useMatch } from 'react-router-dom'
 
-import { useAccountsQuery } from '../features/accounts/hooks/useAccountsQuery'
-import { Avatar } from '../shared/components/Avatar'
-import { useAuthSession } from '../shared/hooks/useAuthSession'
+import { ClockIcon, SettingsIcon } from '../shared/components/LineIcons'
+import { AppLogo } from '../shared/components/AppLogo'
+import { ProjectTile } from '../shared/components/ProjectTile'
+import { useCurrentProject, useProjectPermission } from '../shared/hooks/useCurrentProject'
 import { useDialogA11y } from '../shared/hooks/useDialogA11y'
-import { useHasPermission } from '../shared/hooks/useHasPermission'
+import { useIsAdmin } from '../shared/hooks/useIsAdmin'
 import { useOverdueTasksQuery } from '../shared/hooks/useOverdueTasksQuery'
-import { useUsersQuery } from '../shared/hooks/useUsersQuery'
-import { useLogout } from '../shared/hooks/useLogout'
-import { userLabel } from '../shared/lib/userLabel'
 
-function BoardIcon() {
+export function BoardIcon() {
   return (
     <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
       <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" />
@@ -22,7 +20,7 @@ function BoardIcon() {
   )
 }
 
-function MyTasksIcon() {
+export function MembersIcon() {
   return (
     <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
       <circle cx="8" cy="5" r="2.5" />
@@ -31,7 +29,16 @@ function MyTasksIcon() {
   )
 }
 
-function ReportsIcon() {
+export function MyTasksIcon() {
+  return (
+    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="2" y="2" width="12" height="12" rx="2.5" />
+      <path d="m5.2 8.2 2 2 3.6-4" />
+    </svg>
+  )
+}
+
+export function ReportsIcon() {
   return (
     <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
       <path d="M2 2v11a1 1 0 0 0 1 1h11" />
@@ -40,7 +47,7 @@ function ReportsIcon() {
   )
 }
 
-function TeamCapacityIcon() {
+export function TeamCapacityIcon() {
   return (
     <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
       <circle cx="5.5" cy="5" r="2" />
@@ -60,40 +67,10 @@ function AccountsIcon() {
   )
 }
 
-function CollapseIcon({ collapsed }: { collapsed: boolean }) {
-  return (
-    <svg
-      aria-hidden="true"
-      width="14"
-      height="14"
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.6"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={clsx('transition-transform duration-200 motion-reduce:transition-none', collapsed && 'rotate-180')}
-    >
-      <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" />
-      <path d="M6 2.5v11" />
-      <path d="M10 6.5 8.5 8l1.5 1.5" />
-    </svg>
-  )
-}
-
 function CloseIcon() {
   return (
     <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
       <path d="m3 3 10 10M13 3 3 13" />
-    </svg>
-  )
-}
-
-function LogoutIcon() {
-  return (
-    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M6.5 2H3.5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" />
-      <path d="M10.5 11 14 8l-3.5-3M14 8H5.5" />
     </svg>
   )
 }
@@ -124,7 +101,7 @@ function Counter({ count, collapsed }: { count: number; collapsed: boolean }) {
     )
   }
 
-  return <span className="ml-auto text-text-muted">{count}</span>
+  return <span className="ml-auto font-semibold text-danger">{count}</span>
 }
 
 /** Visible only when the sidebar is collapsed, on hover/focus of the nav item — plain CSS tooltip, no new dependency. */
@@ -139,150 +116,181 @@ function CollapsedTooltip({ children }: { children: ReactNode }) {
   )
 }
 
-interface SidebarNavProps {
+interface NavProps {
   collapsed: boolean
   onNavigate?: () => void
 }
 
-/** The "Views" block (Overdue + its count). Its own component so the overdue query only runs when it is mounted, i.e. for sessions with `ViewTasks`. */
-function ViewsNav({ collapsed, onNavigate }: SidebarNavProps) {
+/** Overdue + its count. Its own component so the overdue query only runs when it is mounted, i.e. inside a project. */
+function OverdueNavLink({ projectId, collapsed, onNavigate }: NavProps & { projectId: number }) {
   const overdueTasksQuery = useOverdueTasksQuery()
   const overdueCount = overdueTasksQuery.data?.pages.at(-1)?.pagination?.totalItems ?? 0
 
   return (
-    <div className="flex flex-col gap-[2px]">
-      {!collapsed && (
-        <span className="px-[var(--space-2)] text-[length:var(--font-size-2xs)] font-semibold uppercase tracking-[0.44px] text-text-muted">
-          Views
-        </span>
-      )}
-      <NavLink to="/overdue" className={navLinkClass(collapsed)} onClick={onNavigate}>
-        <span className="size-2 shrink-0 rounded-pill bg-danger" aria-hidden="true" />
-        {!collapsed && 'Overdue'}
-        <Counter count={overdueCount} collapsed={collapsed} />
-        {collapsed && <CollapsedTooltip>Overdue{overdueCount > 0 && ` (${overdueCount})`}</CollapsedTooltip>}
-      </NavLink>
+    <NavLink to={`/projects/${projectId}/overdue`} className={navLinkClass(collapsed)} onClick={onNavigate}>
+      <ClockIcon />
+      {!collapsed && 'Overdue'}
+      <Counter count={overdueCount} collapsed={collapsed} />
+      {collapsed && <CollapsedTooltip>Overdue{overdueCount > 0 && ` (${overdueCount})`}</CollapsedTooltip>}
+    </NavLink>
+  )
+}
+
+export function ProjectsIcon() {
+  return (
+    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="2" y="2.5" width="12" height="3" rx="1" />
+      <rect x="2" y="7" width="12" height="3" rx="1" />
+      <rect x="2" y="11.5" width="12" height="2.5" rx="1" />
+    </svg>
+  )
+}
+
+/** The project's tile, name and my role, the head of the project block (shell mock `sbhead`). Not a switcher: switching is the top bar's project crumb. */
+function ProjectHead({ collapsed }: { collapsed: boolean }) {
+  const current = useCurrentProject()
+
+  if (current === null) {
+    return null
+  }
+
+  const { name, myRole } = current.project
+
+  // Collapsed rail (shell mock v6, section 5): no tile, the icons start straight away.
+  if (collapsed) {
+    return null
+  }
+
+  return (
+    <div className="mb-[var(--space-1)] flex items-center gap-[10px] border-b border-border px-[var(--space-2)] pb-[var(--space-3)]">
+      <ProjectTile projectId={current.projectId} name={name} className="size-8 rounded-lg text-[length:var(--font-size-sm)]" />
+      <span className="flex min-w-0 flex-col">
+        <span className="truncate font-semibold">{name}</span>
+        <span className="text-[length:var(--font-size-xs)] leading-4 text-text-muted">{myRole}</span>
+      </span>
     </div>
   )
 }
 
 /**
- * Nav links, "Views" and the signed-in-user footer — the part of the
- * sidebar shared between the desktop rail and the mobile drawer
- * (`docs/design/SPEC.md` §3). Kept as its own component so neither copy
- * drifts from the other.
+ * The project's own navigation (f12 approved shell mock, section 1): Board,
+ * Overdue (with its count), Team capacity, Reports, Members. Reports is visible
+ * to every project role: `ViewReports` only changes what `reports` redirects to
+ * and whether the scope picker/Export show (`docs/design/SPEC.md` section 11.1,
+ * ADR 0008). Members (the Members tab) is the Manager's, like "Project
+ * settings", which is pinned at the bottom (`ProjectSettingsLink`).
  */
-function SidebarNav({ collapsed, onNavigate }: SidebarNavProps) {
-  const logout = useLogout()
-  const { userId } = useAuthSession()
-  // f12: a session without `ViewTasks` (the Admin) gets an account-administration
-  // shell: no task nav, no Views block, and no task-side query. Its footer reads
-  // the signed-in user from the Admin list instead of the task roster.
-  const canViewTasks = useHasPermission('ViewTasks')
-  const usersQuery = useUsersQuery({ enabled: canViewTasks })
-  // Item 5 (Account administration): fully hidden from the sidebar for
-  // anyone without `ManageUsers` — gated on the permission embedded in the
-  // token (`useHasPermission`), never a role-name string. Presentation
-  // only; `RequirePermission` (router) and the server's own policy are the
-  // real boundary.
-  const canManageUsers = useHasPermission('ManageUsers')
-  const accountsQuery = useAccountsQuery({ enabled: !canViewTasks && canManageUsers })
+function ProjectNav({ collapsed, onNavigate }: NavProps) {
+  const current = useCurrentProject()
+  const canManage = useProjectPermission('ManageProjectMembers')
+  // A task is opened from the Board, so Board stays highlighted on a task page.
+  const onTaskPage = useMatch('/tasks/:id') !== null
 
-  const currentUser = (canViewTasks ? usersQuery.data : accountsQuery.data)?.find((user) => user.id === userId) ?? null
+  if (current === null) {
+    return null
+  }
+
+  const { projectId } = current
+  const boardClass = navLinkClass(collapsed)
+
+  return (
+    <nav aria-label="Project" className="flex flex-col gap-[2px]">
+      <NavLink
+        to={`/projects/${projectId}/board`}
+        className={({ isActive }) => boardClass({ isActive: isActive || onTaskPage })}
+        onClick={onNavigate}
+      >
+        <BoardIcon />
+        {!collapsed && 'Board'}
+        {collapsed && <CollapsedTooltip>Board</CollapsedTooltip>}
+      </NavLink>
+      <OverdueNavLink projectId={projectId} collapsed={collapsed} onNavigate={onNavigate} />
+      <NavLink to={`/projects/${projectId}/team-capacity`} className={navLinkClass(collapsed)} onClick={onNavigate}>
+        <TeamCapacityIcon />
+        {!collapsed && 'Team capacity'}
+        {collapsed && <CollapsedTooltip>Team capacity</CollapsedTooltip>}
+      </NavLink>
+      <NavLink to={`/projects/${projectId}/reports`} className={navLinkClass(collapsed)} onClick={onNavigate}>
+        <ReportsIcon />
+        {!collapsed && 'Reports'}
+        {collapsed && <CollapsedTooltip>Reports</CollapsedTooltip>}
+      </NavLink>
+      {canManage && (
+        <NavLink to={`/projects/${projectId}/settings/members`} className={navLinkClass(collapsed)} onClick={onNavigate}>
+          <MembersIcon />
+          {!collapsed && 'Members'}
+          {collapsed && <CollapsedTooltip>Members</CollapsedTooltip>}
+        </NavLink>
+      )}
+    </nav>
+  )
+}
+
+/** "Project settings" for a project Manager (General and Members tabs). */
+function ProjectSettingsLink({ collapsed, onNavigate }: NavProps) {
+  const current = useCurrentProject()
+  const canManage = useProjectPermission('ManageProjectMembers')
+
+  if (current === null || !canManage) {
+    return null
+  }
+
+  return (
+    <NavLink to={`/projects/${current.projectId}/settings`} end className={navLinkClass(collapsed)} onClick={onNavigate}>
+      <SettingsIcon />
+      {!collapsed && 'Project settings'}
+      {collapsed && <CollapsedTooltip>Project settings</CollapsedTooltip>}
+    </NavLink>
+  )
+}
+
+function AccountsLink({ collapsed, onNavigate }: NavProps) {
+  return (
+    <NavLink to="/accounts" className={navLinkClass(collapsed)} onClick={onNavigate}>
+      <AccountsIcon />
+      {!collapsed && 'Accounts'}
+      {collapsed && <CollapsedTooltip>Accounts</CollapsedTooltip>}
+    </NavLink>
+  )
+}
+
+/**
+ * Everything the sidebar and the drawer show, from one place so they cannot
+ * drift (f12 approved shell mock v6, sections 1 to 8). The sidebar is always
+ * there: the sticky project's block (tile, name, role, Board, Overdue, Team
+ * capacity, Reports, Members), a hairline, then the two cross-project pages,
+ * My tasks and All projects, with no heading. A user with no project sees
+ * only those two. The Admin sees Accounts only.
+ */
+function SidebarContent({ collapsed, onNavigate }: NavProps) {
+  const isAdmin = useIsAdmin()
+  const current = useCurrentProject()
+
+  if (isAdmin) {
+    return (
+      <nav aria-label="Primary" className="flex flex-col gap-[2px]">
+        <AccountsLink collapsed={collapsed} onNavigate={onNavigate} />
+      </nav>
+    )
+  }
 
   return (
     <>
-      <nav aria-label="Primary" className="flex flex-col gap-[2px]">
-        {canViewTasks && (
-          <>
-            <NavLink to="/my-tasks" className={navLinkClass(collapsed)} onClick={onNavigate}>
-              <MyTasksIcon />
-              {!collapsed && 'My tasks'}
-              {collapsed && <CollapsedTooltip>My tasks</CollapsedTooltip>}
-            </NavLink>
-            <NavLink to="/board" className={navLinkClass(collapsed)} onClick={onNavigate}>
-              <BoardIcon />
-              {!collapsed && 'Board'}
-              {collapsed && <CollapsedTooltip>Board</CollapsedTooltip>}
-            </NavLink>
-            {/*
-             * Reports takes Activity's slot (same position, no counter) —
-             * `docs/design/SPEC.md` §11.1/ADR 0008: Activity added no insight
-             * over the per-task history already on Task detail; Reports reads
-             * the same F04 trail but turns it into per-member performance
-             * figures. Visible to every role (`ViewReports` only changes what
-             * `/reports` redirects to and whether the scope picker/Export show,
-             * not whether the nav item itself renders).
-             */}
-            <NavLink to="/reports" className={navLinkClass(collapsed)} onClick={onNavigate}>
-              <ReportsIcon />
-              {!collapsed && 'Reports'}
-              {collapsed && <CollapsedTooltip>Reports</CollapsedTooltip>}
-            </NavLink>
-            <NavLink to="/team-capacity" className={navLinkClass(collapsed)} onClick={onNavigate}>
-              <TeamCapacityIcon />
-              {!collapsed && 'Team capacity'}
-              {collapsed && <CollapsedTooltip>Team capacity</CollapsedTooltip>}
-            </NavLink>
-          </>
-        )}
-        {canManageUsers && (
-          <NavLink to="/accounts" className={navLinkClass(collapsed)} onClick={onNavigate}>
-            <AccountsIcon />
-            {!collapsed && 'Accounts'}
-            {collapsed && <CollapsedTooltip>Accounts</CollapsedTooltip>}
-          </NavLink>
-        )}
+      <ProjectHead collapsed={collapsed} />
+      <ProjectNav collapsed={collapsed} onNavigate={onNavigate} />
+      {current !== null && <div role="separator" className="mx-[var(--space-2)] my-[var(--space-1)] h-px bg-border" />}
+      <nav aria-label="Everywhere" className="flex flex-col gap-[2px]">
+        <NavLink to="/my-tasks" className={navLinkClass(collapsed)} onClick={onNavigate}>
+          <MyTasksIcon />
+          {!collapsed && 'My tasks'}
+          {collapsed && <CollapsedTooltip>My tasks</CollapsedTooltip>}
+        </NavLink>
+        <NavLink to="/projects" end className={navLinkClass(collapsed)} onClick={onNavigate}>
+          <ProjectsIcon />
+          {!collapsed && 'All projects'}
+          {collapsed && <CollapsedTooltip>All projects</CollapsedTooltip>}
+        </NavLink>
       </nav>
-
-      {canViewTasks && <ViewsNav collapsed={collapsed} onNavigate={onNavigate} />}
-
-      <div
-        className={clsx(
-          // `docs/design/SPEC.md` §3: footer row 49px high. A compact
-          // icon-only logout button (26px, matching the avatar) keeps it
-          // that short — a full "Log out" text button was taller than the
-          // avatar/name block and stretched the footer past 49px.
-          'mt-auto flex min-h-[26px] items-center gap-[var(--space-2)] border-t border-border pt-[var(--space-3)]',
-          collapsed && 'flex-col',
-        )}
-      >
-        {currentUser !== null && (
-          <NavLink to="/profile" className="group relative flex shrink-0 items-center justify-center" onClick={onNavigate}>
-            <Avatar
-              userId={currentUser.id}
-              name={userLabel(currentUser)}
-              avatarUrl={currentUser.avatarUrl}
-              size={26}
-            />
-            {collapsed && (
-              <CollapsedTooltip>
-                {userLabel(currentUser)} · {currentUser.role}
-              </CollapsedTooltip>
-            )}
-          </NavLink>
-        )}
-        {!collapsed && currentUser !== null && (
-          <NavLink to="/profile" className="flex min-w-0 flex-col no-underline" onClick={onNavigate}>
-            <span className="truncate text-[length:var(--font-size-base)] font-medium text-text">
-              {userLabel(currentUser)}
-            </span>
-            <span className="text-[length:var(--font-size-xs)] text-text-muted">{currentUser.role}</span>
-          </NavLink>
-        )}
-        <button
-          type="button"
-          className={clsx(
-            'inline-flex size-[26px] shrink-0 cursor-pointer items-center justify-center rounded-control border border-border bg-surface text-text-muted hover:bg-column hover:text-text',
-            !collapsed && 'ml-auto',
-          )}
-          aria-label="Log out"
-          title="Log out"
-          onClick={logout}
-        >
-          <LogoutIcon />
-        </button>
-      </div>
     </>
   )
 }
@@ -293,11 +301,10 @@ interface MobileSidebarDrawerProps {
 }
 
 /**
- * The <600px drawer (`docs/design/SPEC.md` §3 — additive, see the "Below
- * 600px" note added alongside this component). Mounted only while open, so
- * it is naturally out of the tab order when closed — the same pattern every
- * other dialog in this app already uses (`useDialogA11y`), reused here
- * rather than inventing a second focus-trap implementation.
+ * The <600px drawer (`docs/design/SPEC.md` section 3; approved shell mock v6,
+ * section 8): the same content as the sidebar. Mounted only while open, so it
+ * is out of the tab order when closed; focus management is `useDialogA11y`, so
+ * Esc closes only the topmost layer.
  */
 function MobileSidebarDrawer({ onClose, triggerRef }: MobileSidebarDrawerProps) {
   const closeButtonRef = useRef<HTMLButtonElement>(null)
@@ -310,33 +317,29 @@ function MobileSidebarDrawer({ onClose, triggerRef }: MobileSidebarDrawerProps) 
 
   return (
     <div className="fixed inset-0 z-50 min-[601px]:hidden">
-      <div
-        aria-hidden="true"
-        className="absolute inset-0 bg-overlay"
-        onClick={closeAndReturnFocus}
-      />
+      <div aria-hidden="true" className="absolute inset-0 bg-overlay" onClick={closeAndReturnFocus} />
       <aside
         role="dialog"
         aria-modal="true"
         aria-label="Primary navigation"
-        className="relative flex h-full w-[240px] flex-col gap-[var(--space-5)] border-r border-border bg-sidebar p-[var(--space-4)]"
+        className="relative flex h-full w-[300px] max-w-[85vw] flex-col gap-[var(--space-2)] overflow-y-auto border-r border-border bg-sidebar p-[var(--space-4)]"
       >
-        <div className="flex items-center gap-[var(--space-2)]">
-          <span className="flex size-[26px] items-center justify-center rounded-logo bg-accent text-[length:var(--font-size-sm)] font-semibold text-on-accent">
-            T
-          </span>
-          <span className="text-[length:var(--font-size-base)] font-semibold">TaskFlow</span>
+        <div className="mb-[var(--space-2)] flex items-center gap-[var(--space-2)]">
           <button
             type="button"
             ref={closeButtonRef}
             aria-label="Close menu"
-            className="ml-auto inline-flex size-8 cursor-pointer items-center justify-center rounded-control border-0 bg-transparent text-text-muted hover:bg-column"
+            className="inline-flex size-10 cursor-pointer items-center justify-center rounded-control border-0 bg-transparent text-text-muted hover:bg-column"
             onClick={closeAndReturnFocus}
           >
             <CloseIcon />
           </button>
+          <AppLogo />
+          <span className="text-[length:var(--font-size-md)] font-bold">TaskFlow</span>
         </div>
-        <SidebarNav collapsed={false} onNavigate={closeAndReturnFocus} />
+
+        <SidebarContent collapsed={false} onNavigate={closeAndReturnFocus} />
+        <ProjectSettingsLink collapsed={false} onNavigate={closeAndReturnFocus} />
       </aside>
     </div>
   )
@@ -344,56 +347,51 @@ function MobileSidebarDrawer({ onClose, triggerRef }: MobileSidebarDrawerProps) 
 
 interface SidebarProps {
   collapsed: boolean
-  onToggleCollapse: () => void
   mobileOpen: boolean
   onCloseMobile: () => void
   mobileTriggerRef: RefObject<HTMLButtonElement | null>
 }
 
 /**
- * `docs/design/SPEC.md` §3. Scoped down per Gate A (approved 2026-11-08,
- * SPEC.md §10): no "Team Alpha" workspace label (CLAUDE.md — no team entity),
- * no "Due this week" (not in scope at all). Team capacity was reopened and
- * built 2026-11-11 (SPEC.md §10 point 5) — it reads data an existing endpoint
- * already returns, not a new backend addition. Inbox was built the same day,
- * then removed 2026-11-13 (SPEC.md §3/§10 point 5) — its nav slot is empty,
- * replacement undecided (`docs/design/sidebar-inbox-replacement.md`).
+ * The sidebar (f12 approved shell mock
+ * `docs/design/mocks/f12-projects-shell-mock.html` v6, sections 1, 5 and 7):
+ * always present on every page. No brand, no switcher, no profile block (the
+ * top bar has the brand, the project crumb and the avatar menu). The current
+ * project's block, a hairline, My tasks and All projects, then at the bottom
+ * "Project settings" (Manager, only when it has access). The only collapse
+ * control is the top bar's far-left toggle. The current project is
+ * sticky: the one in the URL, else the last one used (`useProjectScope`).
+ * Collapsed (60px): icons only, a hairline between the two groups. Admin:
+ * Accounts only.
  *
- * Desktop (>=601px): a collapsible rail (240px expanded, 64px collapsed —
- * `useSidebarCollapse`, persisted). Below 601px: hidden entirely (`hidden
- * min-[601px]:flex`) in favour of `MobileSidebarDrawer`, opened from the
- * topbar's menu button — it no longer stacks above the page as a static
- * block (layout fix, see `docs/design/SPEC.md` §3 note).
+ * Desktop (>=601px): a collapsible rail (216px, 60px collapsed,
+ * `useSidebarCollapse`, persisted, also toggled by the top bar's far-left
+ * button). Below 601px: hidden in favour of `MobileSidebarDrawer`, opened from
+ * the top bar's menu button.
  */
-export function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile, mobileTriggerRef }: SidebarProps) {
+export function Sidebar({ collapsed, mobileOpen, onCloseMobile, mobileTriggerRef }: SidebarProps) {
+  const isAdmin = useIsAdmin()
+  const current = useCurrentProject()
+  // The pinned bottom area exists only when it has something in it (a Manager's Project settings); a Member's sidebar just ends.
+  const canManageSettings = useProjectPermission('ManageProjectMembers') && current !== null && !isAdmin
+
   return (
     <>
       <aside
+        id="app-sidebar"
         className={clsx(
-          'hidden h-full shrink-0 flex-col gap-[var(--space-5)] border-r border-border bg-sidebar p-[var(--space-4)] transition-[width] duration-200 motion-reduce:transition-none min-[601px]:flex',
-          collapsed ? 'w-16' : 'w-[240px]',
+          'hidden h-full shrink-0 flex-col gap-[var(--space-2)] border-r border-border bg-sidebar p-[var(--space-3)] transition-[width] duration-200 motion-reduce:transition-none min-[601px]:flex',
+          // Collapsed: visible overflow so the hover tooltips can leave the 60px rail (it holds a handful of icons); expanded: scrolls.
+          collapsed ? 'w-[60px] overflow-visible' : 'w-[216px] overflow-y-auto',
         )}
       >
-        <div className={clsx('flex items-center gap-[var(--space-2)]', collapsed && 'justify-center')}>
-          <span className="flex size-[26px] shrink-0 items-center justify-center rounded-logo bg-accent text-[length:var(--font-size-sm)] font-semibold text-on-accent">
-            T
-          </span>
-          {!collapsed && <span className="text-[length:var(--font-size-base)] font-semibold">TaskFlow</span>}
-          <button
-            type="button"
-            aria-expanded={!collapsed}
-            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            className={clsx(
-              'inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-control border-0 bg-transparent text-text-muted hover:bg-column hover:text-text',
-              !collapsed && 'ml-auto',
-            )}
-            onClick={onToggleCollapse}
-          >
-            <CollapseIcon collapsed={collapsed} />
-          </button>
-        </div>
+        <SidebarContent collapsed={collapsed} />
 
-        <SidebarNav collapsed={collapsed} />
+        {canManageSettings && (
+          <div className="mt-auto border-t border-border pt-[var(--space-2)]">
+            <ProjectSettingsLink collapsed={collapsed} />
+          </div>
+        )}
       </aside>
 
       {mobileOpen && <MobileSidebarDrawer onClose={onCloseMobile} triggerRef={mobileTriggerRef} />}

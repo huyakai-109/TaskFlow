@@ -19,6 +19,7 @@ afterEach(() => {
 function task(): TaskDetail {
   return {
     id: 1,
+    projectId: 1,
     title: 'Task 1',
     status: 'Todo',
     priority: 'Normal',
@@ -218,5 +219,21 @@ describe('PropertiesPanel — Reviewer row states (A1/R3, SPEC §12.1)', () => {
 
     expect(screen.getByText('(deactivated)')).not.toBeNull()
     expect(screen.getByRole('img', { name: 'In review by Lan (deactivated)' })).not.toBeNull()
+  })
+})
+
+describe('PropertiesPanel - Due date row', () => {
+  it('shows the date as "Nov 21, 2026" for a reader and keeps the Overdue flag in the row', () => {
+    renderPanel({ ...task(), dueDate: '2026-11-21', isOverdue: true })
+
+    expect(screen.getByText('Nov 21, 2026')).not.toBeNull()
+    expect(screen.queryByText('2026-11-21')).toBeNull()
+    expect(screen.getByText('Overdue').className).toContain('shrink-0')
+  })
+
+  it('lets the row wrap, so input, formatted date and Overdue never push past the card', () => {
+    renderPanel({ ...task(), dueDate: '2026-11-21', isOverdue: true })
+
+    expect(screen.getByText('Overdue').parentElement!.className).toContain('flex-wrap')
   })
 })

@@ -1,5 +1,7 @@
 import { Link } from 'react-router-dom'
 
+import { useIsAdmin } from '../../shared/hooks/useIsAdmin'
+
 /**
  * Catch-all for any URL that matches no route (`router.tsx`'s trailing `*`),
  * including the removed `/inbox` path. Nested under `AppLayout` like every
@@ -9,6 +11,11 @@ import { Link } from 'react-router-dom'
  * `/login` before this page is ever reached.
  */
 export function NotFoundPage() {
+  // f12: there is no longer a single "board" to go back to. A project user goes to
+  // the Projects page (which also covers an unknown or removed project, R14);
+  // the Admin has only Accounts.
+  const isAdmin = useIsAdmin()
+
   return (
     <section className="flex h-full min-h-0 flex-col items-center justify-center gap-[var(--space-3)] text-center">
       <h1 className="m-0 text-[length:var(--font-size-display)] font-semibold tracking-[-0.02em]">Page not found</h1>
@@ -22,10 +29,10 @@ export function NotFoundPage() {
        * still looks identical to every other primary action.
        */}
       <Link
-        to="/board"
+        to={isAdmin ? '/accounts' : '/projects'}
         className="mt-[var(--space-2)] inline-flex min-h-9 cursor-pointer items-center justify-center gap-[var(--space-2)] rounded-md border-0 bg-accent px-[var(--space-3)] text-[length:var(--font-size-sm)] font-semibold text-on-accent no-underline hover:bg-accent-hover"
       >
-        Back to board
+        {isAdmin ? 'Back to Accounts' : 'Back to Projects'}
       </Link>
     </section>
   )

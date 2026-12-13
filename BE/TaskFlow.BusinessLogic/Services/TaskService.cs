@@ -45,6 +45,10 @@ namespace TaskFlow.BusinessLogic.Services
 
         Task<(string ErrorCode, Pagination<TaskSummaryResDto>? Page)> GetProjectList(long projectId, TaskWorkflowStatus? status, bool? isOverdue, long? assigneeId, bool? reviewQueue, long? reviewerId, int start, int length, long actorUserId, TaskSortOrder sort = TaskSortOrder.Priority);
 
+        // f12 "Task search (topbar)": access (NotFound / Forbidden) first, then
+        // q and limit, each with its own Task.Search.* code.
+        Task<(string ErrorCode, List<TaskSearchItemResDto>? Items)> Search(long projectId, string? q, int? limit, long actorUserId);
+
         // ADR 0009 / f11 R1: validation order NotFound -> Conflict ->
         // NotInReview -> AlreadyTaken -> ActorIsAssignee.
         Task<(string ErrorCode, TaskDetailResDto? Task)> TakeReview(long id, TaskTakeReviewReqDto requestDto, long actorUserId);
@@ -82,6 +86,11 @@ namespace TaskFlow.BusinessLogic.Services
         // f03-sorting.md D4 / Technical contract: Done is windowed to the 20
         // most recently completed tasks, never the full column.
         private const int DoneColumnPageSize = 20;
+
+        // f12 "Task search (topbar)": q is 1-100 chars, limit 1-20 (default 10).
+        private const int SearchQueryMaxLength = 100;
+        private const int SearchDefaultLimit = 10;
+        private const int SearchMaxLimit = 20;
 
         // f12 R19 / §4.5: Create re-runs its block when the assignee's
         // concurrency stamp moved under it (see Create).
@@ -1517,6 +1526,77 @@ namespace TaskFlow.BusinessLogic.Services
             }
 
             return (string.Empty, await GetList(status, isOverdue, assigneeId, reviewQueue, reviewerId, projectId, start, length, actorUserId, sort));
+        }
+
+        // f12 "Task search (topbar)". Title match is a literal, case-insensitive
+        // "contains" (collation); "#123" or all digits also match the task id.
+        // Rank: exact id, then title starts-with, then the rest; ties by most
+        // recently updated, then id. The query filter keeps soft-deleted rows
+        // out and the explicit ProjectId keeps other projects out (R15).
+        public async Task<(string ErrorCode, List<TaskSearchItemResDto>? Items)> Search(long projectId, string? q, int? limit, long actorUserId)
+        {
+            var access = await projectAccessService.ForProject(projectId, actorUserId);
+            if (access == null)
+            {
+                return (ProjectControllerMS.Get.NotFound, null);
+            }
+
+            if (!access.Has(Permissions.Tasks.ViewTasks))
+            {
+                return (ProjectControllerMS.Access.Forbidden, null);
+            }
+
+            var term = q?.Trim() ?? string.Empty;
+            if (term.Length == 0)
+            {
+                return (TaskControllerMS.Search.QueryRequired, null);
+            }
+
+            if (term.Length > SearchQueryMaxLength)
+            {
+                return (TaskControllerMS.Search.QueryTooLong, null);
+            }
+
+            var take = limit ?? SearchDefaultLimit;
+            if (take < 1 || take > SearchMaxLimit)
+            {
+                return (TaskControllerMS.Search.InvalidLimit, null);
+            }
+
+            // "#" alone has no digits: it is a plain title search for "#".
+            var digits = term.StartsWith('#') && term.Length > 1 ? term[1..] : term;
+            var isId = digits.All(char.IsAsciiDigit);
+            var exactId = isId && long.TryParse(digits, out var parsed) ? parsed : -1;
+            var titleTerm = isId ? digits : term;
+
+            var query = await unitOfWork.GetRepository<TaskItem>().QueryCondition(i => i.ProjectId == projectId);
+            var rows = await query
+                .Where(i => i.Id == exactId || i.Title.Contains(titleTerm))
+                .OrderBy(i => i.Id == exactId ? 0 : i.Title.StartsWith(titleTerm) ? 1 : 2)
+                .ThenByDescending(i => i.UpdatedAt)
+                .ThenByDescending(i => i.Id)
+                .Take(take)
+                .ToListAsync();
+
+            var assigneeIds = rows.Where(t => t.AssigneeId.HasValue).Select(t => t.AssigneeId!.Value).Distinct().ToList();
+            var userNames = new Dictionary<long, string?>();
+            if (assigneeIds.Count > 0)
+            {
+                var users = await unitOfWork.GetRepository<User>().QueryCondition(u => assigneeIds.Contains(u.Id));
+                userNames = await users.ToDictionaryAsync(u => u.Id, u => u.UserName);
+            }
+
+            return (string.Empty, [.. rows.Select(t => new TaskSearchItemResDto
+            {
+                Id = t.Id,
+                Title = t.Title,
+                Status = t.Status,
+                Priority = t.Priority,
+                AssigneeId = t.AssigneeId,
+                AssigneeUserName = t.AssigneeId.HasValue ? userNames.GetValueOrDefault(t.AssigneeId.Value) : null,
+                DueDate = t.DueDate,
+                IsOverdue = t.IsOverdue,
+            })]);
         }
 
         // f01-workflow.md T5 endpoint 4: page 2+ of one column, same ordering

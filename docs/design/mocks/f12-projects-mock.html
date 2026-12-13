@@ -1,0 +1,417 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>F12 UI mock: Projects, switcher and Members (PR3)</title>
+<style>
+:root{
+  --bg:#101114; --card:#1b1d22; --raised:#23262d; --border:#2c2f37; --text:#e8e9ec; --muted:#9aa0ab;
+  --accent:#39b3a2; --on-accent:#0b1f1c; --accent-soft:#12302c; --accent-ink:#6ee0cf;
+  --warn:#f0a35a; --warn-bg:#3a2a16; --ok:#4ade80; --ok-bg:#12301f; --danger:#f87171; --danger-bg:#3a1b1b;
+  --scrim:rgba(0,0,0,.55);
+}
+:root[data-theme="light"]{
+  --bg:#f6f7f9; --card:#ffffff; --raised:#f0f2f5; --border:#dfe2e8; --text:#1b1d22; --muted:#5d6470;
+  --accent:#2f7f74; --on-accent:#ffffff; --accent-soft:#dcefec; --accent-ink:#1f5f56;
+  --warn:#9a5a00; --warn-bg:#fdf0dc; --ok:#17803d; --ok-bg:#dff5e6; --danger:#c0392b; --danger-bg:#fbe5e2;
+  --scrim:rgba(20,24,32,.35);
+}
+*{box-sizing:border-box}
+button,input,select,textarea{font-family:inherit}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/20px system-ui,Segoe UI,Roboto,sans-serif;padding:24px}
+h1{font-size:18px;margin:0 0 4px} p.note{color:var(--muted);margin:0 0 12px;max-width:900px}
+h2{font-size:12px;font-weight:600;color:var(--muted);margin:36px 0 6px;letter-spacing:.02em;text-transform:uppercase}
+.bar{display:flex;gap:8px;margin:12px 0 8px;flex-wrap:wrap}
+.bar button{background:var(--raised);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:6px 12px;cursor:pointer}
+.cap{color:var(--muted);font-size:13px;margin:0 0 10px;max-width:900px}
+/* shell */
+.shell{display:grid;grid-template-columns:232px minmax(0,1fr);border:1px solid var(--border);border-radius:14px;background:var(--bg);max-width:1180px;position:relative;overflow:hidden}
+.side{background:var(--card);border-right:1px solid var(--border);padding:14px 12px;display:flex;flex-direction:column;gap:2px;min-height:560px}
+.brand{display:flex;align-items:center;gap:8px;font-weight:700;margin:0 4px 12px}
+.logo{width:22px;height:22px;border-radius:6px;background:var(--accent);color:var(--on-accent);display:grid;place-items:center;font-size:12px}
+.nav{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;color:var(--text)}
+.nav.on{background:var(--accent-soft);color:var(--accent-ink);font-weight:600}
+.nav .cnt{margin-left:auto;color:var(--muted);font-size:12px}
+.navh{font-size:11px;color:var(--muted);letter-spacing:.04em;text-transform:uppercase;margin:12px 8px 4px}
+.me{margin-top:auto;display:flex;align-items:center;gap:8px;padding-top:12px;border-top:1px solid var(--border)}
+.main{display:flex;flex-direction:column;min-width:0}
+.top{height:48px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;padding:0 20px;gap:12px}
+.top .tools{display:flex;gap:10px;color:var(--muted)}
+.content{padding:20px}
+.pagehead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+.pagehead h3{margin:0;font-size:22px;line-height:28px}
+.crumb{color:var(--muted);font-size:13px;margin-bottom:2px}
+.btn{border-radius:8px;padding:6px 12px;font:600 13px/20px inherit;cursor:pointer;border:1px solid var(--border);background:var(--raised);color:var(--text);white-space:nowrap}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.btn.danger{background:var(--danger-bg);border-color:transparent;color:var(--danger)}
+.btn.sm{padding:3px 10px;font-size:12px}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.sub{color:var(--muted);font-size:12px;line-height:16px}
+.av{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:700;color:#fff;background:linear-gradient(135deg,#7c8cf8,#c084fc);flex-shrink:0}
+.av.b{background:linear-gradient(135deg,#f59e0b,#ef4444)} .av.c{background:linear-gradient(135deg,#38bdf8,#6366f1)} .av.d{background:linear-gradient(135deg,#34d399,#0ea5e9)}
+.chip{display:inline-flex;align-items:center;border-radius:999px;padding:0 9px;font-size:12px;line-height:20px;font-weight:600;white-space:nowrap}
+.chip.mgr{background:var(--accent-soft);color:var(--accent-ink)}
+.chip.mem{background:var(--raised);color:var(--muted);border:1px solid var(--border)}
+.chip.proj{background:var(--raised);color:var(--muted);border:1px solid var(--border);font-weight:500}
+.chip.off{background:var(--danger-bg);color:var(--danger)}
+.chip.warn{background:var(--warn-bg);color:var(--warn)}
+/* switcher */
+.sw{display:flex;align-items:center;gap:8px;padding:8px;border:1px solid var(--border);border-radius:10px;background:var(--raised);margin-bottom:10px}
+.sw .pic{width:28px;height:28px;border-radius:8px;background:var(--accent);color:var(--on-accent);display:grid;place-items:center;font-weight:700;font-size:13px;flex-shrink:0}
+.sw .t{min-width:0;flex:1}
+.sw .t b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sw .car{color:var(--muted)}
+.menu{position:absolute;left:12px;top:122px;width:260px;background:var(--card);border:1px solid var(--border);border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.35);padding:6px;z-index:5}
+.mi{display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:8px}
+.mi.on{background:var(--accent-soft)} .mi .pic{width:22px;height:22px;border-radius:6px;background:var(--raised);border:1px solid var(--border);display:grid;place-items:center;font-size:11px;font-weight:700}
+.mi .n{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.msep{height:1px;background:var(--border);margin:6px 2px}
+/* table */
+table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:14px}
+th{font-weight:500;color:var(--muted);text-align:left;padding:8px 8px 8px 0;border-bottom:1px solid var(--border);font-size:13px}
+td{padding:11px 8px 11px 0;border-bottom:1px solid var(--border);vertical-align:middle}
+td .nm{font-weight:600} .num{text-align:right;padding-right:16px} th.num{text-align:right;padding-right:16px}
+.who{display:flex;align-items:center;gap:10px;min-width:0}
+.who .n{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sel{background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:6px 8px;font:13px/20px inherit;min-width:104px}
+.sel:disabled{opacity:.55}
+.row-link{cursor:pointer}
+/* dialog */
+.scrim{position:absolute;inset:0;background:var(--scrim);display:grid;place-items:center;padding:16px;z-index:8}
+.dlg{width:min(480px,100%);background:var(--card);border:1px solid var(--border);border-radius:14px;padding:20px;box-shadow:0 16px 48px rgba(0,0,0,.4)}
+.dlg h4{margin:0 0 6px;font-size:17px;line-height:24px}
+.dlg .acts{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+.fld{margin-top:12px} .fld label{display:block;font-size:13px;color:var(--muted);margin-bottom:4px}
+.inp{width:100%;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:8px 10px;font:14px/20px inherit}
+.inp.focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.cnt2{float:right;color:var(--muted);font-size:12px}
+.cand{border:1px solid var(--border);border-radius:10px;margin-top:6px;overflow:hidden;background:var(--bg)}
+.cand .it{display:flex;align-items:center;gap:10px;padding:8px 10px}
+.cand .it+.it{border-top:1px solid var(--border)} .cand .it.hl{background:var(--accent-soft)}
+.eff{margin:10px 0 0;padding:10px 12px;border-radius:10px;background:var(--raised);border:1px solid var(--border)}
+.eff ul{margin:6px 0 0;padding-left:18px} .eff li{margin:2px 0}
+.hint{display:flex;gap:8px;align-items:flex-start;color:var(--muted);font-size:12px;line-height:16px;margin-top:4px}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--border);margin-bottom:14px}
+.tab{padding:8px 12px;color:var(--muted);border-bottom:2px solid transparent;margin-bottom:-1px}
+.tab.on{color:var(--text);border-color:var(--accent);font-weight:600}
+.empty{border:1px dashed var(--border);border-radius:12px;padding:28px 16px;text-align:center;color:var(--muted)}
+.empty b{display:block;color:var(--text);font-size:16px;margin-bottom:4px}
+.empty .btn{margin-top:12px}
+.list .li{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--border)}
+.list .li .t{flex:1;min-width:0} .list .li .t b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cols{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.col{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:10px;min-height:180px}
+.col h5{margin:0 0 8px;font-size:12px;color:var(--muted);letter-spacing:.04em;text-transform:uppercase}
+.tk{background:var(--raised);border:1px solid var(--border);border-radius:10px;padding:8px 10px;margin-bottom:8px}
+.bell{position:absolute;right:20px;top:54px;width:340px;background:var(--card);border:1px solid var(--border);border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.35);padding:6px;z-index:5}
+.notes{max-width:1180px;margin-top:10px;color:var(--muted);font-size:13px}
+.notes li{margin:2px 0}
+/* phone */
+.phones{display:flex;gap:20px;flex-wrap:wrap;align-items:flex-start}
+.phone{width:390px;max-width:100%;border:1px solid var(--border);border-radius:14px;background:var(--bg);overflow:hidden;position:relative;min-height:600px}
+.phone .ptop{height:48px;display:flex;align-items:center;gap:10px;padding:0 14px;border-bottom:1px solid var(--border);background:var(--card)}
+.phone .pbody{padding:14px}
+.pcard{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:12px;margin-bottom:8px}
+.pcard .r1{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.pcard .r2{display:flex;gap:12px;color:var(--muted);font-size:12px;margin-top:6px;flex-wrap:wrap}
+.drawer{position:absolute;left:0;top:0;bottom:0;width:300px;background:var(--card);border-right:1px solid var(--border);padding:14px 12px;z-index:5;box-shadow:12px 0 32px rgba(0,0,0,.35)}
+.drawer .menu{position:static;width:auto;box-shadow:none;margin:0 0 10px}
+</style>
+</head>
+<body>
+<h1>F12 mock: Projects, project switcher and Members (PR3)</h1>
+<p class="note">Proposal for the F12 PR3 client (spec §11). Decisions already made with the owner: the project switcher sits at the top of the sidebar; the Projects page is a table; Members uses an inline role dropdown plus a confirm dialog on remove; project tags are one neutral chip. Roles are per project. Admin has no project UI at all. Dark and light share the tokens of the existing Accounts mock. Names and numbers are sample data.</p>
+<div class="bar"><button onclick="document.documentElement.dataset.theme='dark'">Dark</button><button onclick="document.documentElement.dataset.theme='light'">Light</button></div>
+
+<!-- ============ 1. SHELL + SWITCHER ============ -->
+<h2>1. App shell with the project switcher (closed and open)</h2>
+<p class="cap">Closed: the switcher shows the current project and my role in it. The project navigation (Board, My tasks, Overdue, Team capacity, Reports, Project settings) belongs to the current project and every URL carries <code>/projects/:projectId/…</code>. "My tasks" is cross-project and stays in the sidebar under the switcher.</p>
+<div class="shell">
+  <aside class="side">
+    <div class="brand"><span class="logo">T</span>TaskFlow</div>
+    <div class="sw"><span class="pic">W</span><div class="t"><b>Website Redesign</b><span class="sub">You are Manager</span></div><span class="car">⌄</span></div>
+    <div class="nav on">▦ Board</div>
+    <div class="nav">☑ My tasks <span class="cnt">5</span></div>
+    <div class="nav">⏰ Overdue <span class="cnt">2</span></div>
+    <div class="nav">👥 Team capacity</div>
+    <div class="nav">📊 Reports</div>
+    <div class="navh">Project</div>
+    <div class="nav">⚙ Settings</div>
+    <div class="me"><span class="av c">HT</span><div><div style="font-weight:600">Huy Truong</div><div class="sub">Profile</div></div></div>
+  </aside>
+  <div class="main">
+    <div class="top"><div class="crumb" style="margin:0">Website Redesign › Board</div><div class="tools"><span>🔔</span><span>☾</span></div></div>
+    <div class="content">
+      <div class="pagehead"><h3>Board</h3><button class="btn primary">New task</button></div>
+      <div class="cols">
+        <div class="col"><h5>Backlog · 3</h5><div class="tk">Design tokens audit<div class="sub">Sam</div></div><div class="tk">Footer links<div class="sub">Unassigned</div></div></div>
+        <div class="col"><h5>In progress · 2</h5><div class="tk">Homepage hero<div class="sub">Dario</div></div></div>
+        <div class="col"><h5>Review · 1</h5><div class="tk">Pricing table<div class="sub">Sam · reviewer QA</div></div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<p class="cap" style="margin-top:18px">Open: lists only my projects, each with my role. "All projects" opens the Projects page. "+ New project" appears only with the create-project permission. The last used project is remembered on this device.</p>
+<div class="shell">
+  <aside class="side">
+    <div class="brand"><span class="logo">T</span>TaskFlow</div>
+    <div class="sw" style="border-color:var(--accent)"><span class="pic">W</span><div class="t"><b>Website Redesign</b><span class="sub">You are Manager</span></div><span class="car">⌃</span></div>
+    <div class="nav on">▦ Board</div><div class="nav">☑ My tasks <span class="cnt">5</span></div><div class="nav">⏰ Overdue</div><div class="nav">👥 Team capacity</div>
+    <div class="menu">
+      <div class="mi on"><span class="pic">W</span><span class="n">Website Redesign</span><span class="chip mgr">Manager</span></div>
+      <div class="mi"><span class="pic">M</span><span class="n">Mobile App</span><span class="chip mem">Member</span></div>
+      <div class="mi"><span class="pic">I</span><span class="n">Internal Tools</span><span class="chip mem">Member</span></div>
+      <div class="msep"></div>
+      <div class="mi"><span>▤</span><span class="n">All projects</span></div>
+      <div class="mi" style="color:var(--accent-ink);font-weight:600"><span>＋</span><span class="n">New project</span></div>
+    </div>
+  </aside>
+  <div class="main"><div class="top"><div class="crumb" style="margin:0">Website Redesign › Board</div><div class="tools"><span>🔔</span><span>☾</span></div></div><div class="content" style="min-height:300px"></div></div>
+</div>
+
+<!-- ============ 2. PROJECTS PAGE ============ -->
+<h2>2. Projects page (landing for every non-Admin user)</h2>
+<p class="cap">One row per project: name and a one-line description, my role, member count, open tasks. The row opens that project's board. "Create project" shows only with the create-project permission (Managers).</p>
+<div class="shell">
+  <aside class="side">
+    <div class="brand"><span class="logo">T</span>TaskFlow</div>
+    <div class="sw"><span class="pic" style="background:var(--raised);color:var(--muted);border:1px solid var(--border)">▤</span><div class="t"><b>All projects</b><span class="sub">3 projects</span></div><span class="car">⌄</span></div>
+    <div class="nav on">▤ Projects</div>
+    <div class="nav">☑ My tasks <span class="cnt">5</span></div>
+    <div class="me"><span class="av c">HT</span><div><div style="font-weight:600">Huy Truong</div><div class="sub">Profile</div></div></div>
+  </aside>
+  <div class="main">
+    <div class="top"><b>Projects</b><div class="tools"><span>🔔</span><span>☾</span></div></div>
+    <div class="content">
+      <div class="pagehead"><h3>Projects</h3><button class="btn primary">Create project</button></div>
+      <table>
+        <colgroup><col style="width:46%"><col style="width:16%"><col style="width:16%"><col style="width:22%"></colgroup>
+        <thead><tr><th>Project</th><th>My role</th><th class="num">Members</th><th class="num">Open tasks</th></tr></thead>
+        <tbody>
+          <tr class="row-link"><td><div class="nm">Website Redesign</div><div class="sub">New marketing site and design tokens</div></td><td><span class="chip mgr">Manager</span></td><td class="num">4</td><td class="num">12</td></tr>
+          <tr class="row-link"><td><div class="nm">Mobile App</div><div class="sub">iOS and Android release 2.0</div></td><td><span class="chip mem">Member</span></td><td class="num">7</td><td class="num">31</td></tr>
+          <tr class="row-link"><td><div class="nm">Internal Tools</div><div class="sub">—</div></td><td><span class="chip mem">Member</span></td><td class="num">3</td><td class="num">0</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 3. CREATE DIALOG ============ -->
+<h2>3. Create project dialog</h2>
+<p class="cap">Name is required (100 max), description optional (1000 max). On success the app opens the new project's board, and the creator is its first Manager. Server failures show inline under the field; a lost-connection error keeps the dialog open.</p>
+<div class="shell" style="grid-template-columns:1fr;min-height:360px">
+  <div class="main"><div class="content" style="opacity:.35"><div class="pagehead"><h3>Projects</h3></div></div></div>
+  <div class="scrim"><div class="dlg">
+    <h4>Create project</h4><div class="sub">You will be its Manager and can add members afterwards.</div>
+    <div class="fld"><label>Name <span class="cnt2">17 / 100</span></label><input class="inp focus" value="Customer Portal" readonly></div>
+    <div class="fld"><label>Description (optional) <span class="cnt2">0 / 1000</span></label><textarea class="inp" rows="3" placeholder="What is this project for?" readonly></textarea></div>
+    <div class="acts"><button class="btn">Cancel</button><button class="btn primary">Create project</button></div>
+  </div></div>
+</div>
+
+<!-- ============ 4. MEMBERS (MANAGER) ============ -->
+<h2>4. Project settings › Members (Manager view)</h2>
+<p class="cap">Role changes inline. The only Manager's row has the dropdown and Remove disabled with the reason shown right there (no surprise error after a click). Inactive accounts keep their row with an "Inactive" tag. "Leave project" is for myself and is disabled for the last Manager with the same explanation.</p>
+<div class="shell">
+  <aside class="side">
+    <div class="brand"><span class="logo">T</span>TaskFlow</div>
+    <div class="sw"><span class="pic">W</span><div class="t"><b>Website Redesign</b><span class="sub">You are Manager</span></div><span class="car">⌄</span></div>
+    <div class="nav">▦ Board</div><div class="nav">☑ My tasks <span class="cnt">5</span></div><div class="nav">⏰ Overdue</div><div class="nav">👥 Team capacity</div><div class="nav">📊 Reports</div>
+    <div class="navh">Project</div><div class="nav on">⚙ Settings</div>
+    <div class="me"><span class="av c">HT</span><div><div style="font-weight:600">Huy Truong</div><div class="sub">Profile</div></div></div>
+  </aside>
+  <div class="main">
+    <div class="top"><div class="crumb" style="margin:0">Website Redesign › Settings</div><div class="tools"><span>🔔</span><span>☾</span></div></div>
+    <div class="content">
+      <div class="pagehead"><h3>Project settings</h3><button class="btn">Leave project</button></div>
+      <div class="tabs"><span class="tab">General</span><span class="tab on">Members · 4</span></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:10px"><div class="sub" style="font-size:13px">Managers plan work and manage members. Members work on tasks.</div><button class="btn primary">Add member</button></div>
+      <table>
+        <colgroup><col style="width:36%"><col style="width:20%"><col style="width:20%"><col style="width:24%"></colgroup>
+        <thead><tr><th>Member</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead>
+        <tbody>
+          <tr><td><div class="who"><span class="av c">HT</span><div style="min-width:0"><div class="n">Huy Truong <span class="sub" style="display:inline">(you)</span></div><div class="sub">@manager1</div></div></div></td>
+            <td><select class="sel" disabled><option>Manager</option></select><div class="hint">Only Manager. Make someone else a Manager first.</div></td>
+            <td><span class="chip" style="background:var(--ok-bg);color:var(--ok)">Active</span></td>
+            <td><button class="btn sm" disabled>Remove</button></td></tr>
+          <tr><td><div class="who"><span class="av">SA</span><div style="min-width:0"><div class="n">Sam</div><div class="sub">@member1</div></div></div></td>
+            <td><select class="sel"><option>Member</option><option>Manager</option></select></td>
+            <td><span class="chip" style="background:var(--ok-bg);color:var(--ok)">Active</span></td>
+            <td><button class="btn sm">Remove</button></td></tr>
+          <tr><td><div class="who"><span class="av b">DA</span><div style="min-width:0"><div class="n">Dario</div><div class="sub">@member2</div></div></div></td>
+            <td><select class="sel"><option>Member</option><option>Manager</option></select></td>
+            <td><span class="chip" style="background:var(--ok-bg);color:var(--ok)">Active</span></td>
+            <td><button class="btn sm">Remove</button></td></tr>
+          <tr><td><div class="who"><span class="av d" style="opacity:.6">QA</span><div style="min-width:0"><div class="n" style="color:var(--muted)">QA</div><div class="sub">@qa_verify_user</div></div></div></td>
+            <td><select class="sel"><option>Member</option></select></td>
+            <td><span class="chip off">Inactive</span></td>
+            <td><button class="btn sm">Remove</button></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 5. ADD MEMBER ============ -->
+<h2>5. Add member picker</h2>
+<p class="cap">Search starts at 2 characters (the server limits to 20 results of active non-Admin people who are not members yet). A result shows avatar, name and @username so two people with the same name can be told apart. The role defaults to Member. Not-eligible names simply do not appear.</p>
+<div class="shell" style="grid-template-columns:1fr;min-height:540px">
+  <div class="main"><div class="content" style="opacity:.35"><div class="pagehead"><h3>Project settings</h3></div></div></div>
+  <div class="scrim"><div class="dlg">
+    <h4>Add member</h4>
+    <div class="fld" style="margin-top:8px"><label>Search by name or username</label><input class="inp focus" value="da" readonly></div>
+    <div class="cand">
+      <div class="it hl"><span class="av b">DM</span><div style="min-width:0"><div style="font-weight:600">Dana Morris</div><div class="sub">@dana.morris</div></div></div>
+      <div class="it"><span class="av">DK</span><div style="min-width:0"><div style="font-weight:600">Daniel Kim</div><div class="sub">@dkim</div></div></div>
+      <div class="it"><span class="av d">DL</span><div style="min-width:0"><div style="font-weight:600">Dara Lee</div><div class="sub">@dara</div></div></div>
+    </div>
+    <div class="fld"><label>Role in this project</label><select class="sel"><option>Member</option><option>Manager</option></select></div>
+    <div class="acts"><button class="btn">Cancel</button><button class="btn primary">Add Dana Morris</button></div>
+  </div></div>
+</div>
+
+<!-- ============ 6. REMOVE CONFIRM ============ -->
+<h2>6. Remove member confirmation</h2>
+<p class="cap">The dialog says what will happen to their work in this project before the click. The numbers come from the same rules the server applies (Backlog and Todo go unassigned; In progress returns to Todo and unassigned; reviews they hold or finished are released; Done stays). Work in other projects is not touched.</p>
+<div class="shell" style="grid-template-columns:1fr;min-height:500px">
+  <div class="main"><div class="content" style="opacity:.35"><div class="pagehead"><h3>Project settings</h3></div></div></div>
+  <div class="scrim"><div class="dlg">
+    <h4>Remove Dario from Website Redesign?</h4>
+    <div class="sub" style="font-size:13px">Dario will lose access to this project immediately. Their tasks in other projects are not affected.</div>
+    <div class="eff"><b>Open work in this project</b>
+      <ul><li>2 tasks become unassigned (Backlog, Todo)</li><li>1 task in progress returns to Todo, unassigned</li><li>1 review they were doing is released; the task stays in Review and needs a new reviewer</li></ul>
+      <div class="sub" style="margin-top:6px">Every change is written to each task's history. Done tasks and logged time stay.</div></div>
+    <div class="acts"><button class="btn">Cancel</button><button class="btn danger">Remove Dario</button></div>
+  </div></div>
+</div>
+
+<!-- ============ 7. MEMBERS (MEMBER VIEW) + EMPTY STATES ============ -->
+<h2>7. Members page for a project Member, and empty states</h2>
+<p class="cap">A Member sees the list read-only (no Add member, no dropdowns, no Remove). The nav shows "Members" instead of "Settings". Leave project stays available.</p>
+<div class="shell">
+  <aside class="side">
+    <div class="brand"><span class="logo">T</span>TaskFlow</div>
+    <div class="sw"><span class="pic">M</span><div class="t"><b>Mobile App</b><span class="sub">You are Member</span></div><span class="car">⌄</span></div>
+    <div class="nav">▦ Board</div><div class="nav">☑ My tasks <span class="cnt">5</span></div><div class="nav">⏰ Overdue</div>
+    <div class="navh">Project</div><div class="nav on">👥 Members</div>
+    <div class="me"><span class="av">SA</span><div><div style="font-weight:600">Sam</div><div class="sub">Profile</div></div></div>
+  </aside>
+  <div class="main"><div class="top"><div class="crumb" style="margin:0">Mobile App › Members</div><div class="tools"><span>🔔</span><span>☾</span></div></div>
+    <div class="content">
+      <div class="pagehead"><h3>Members</h3><button class="btn">Leave project</button></div>
+      <div class="list">
+        <div class="li"><span class="av c">HT</span><div class="t"><b>Huy Truong</b><span class="sub">@manager1</span></div><span class="chip mgr">Manager</span></div>
+        <div class="li"><span class="av">SA</span><div class="t"><b>Sam (you)</b><span class="sub">@member1</span></div><span class="chip mem">Member</span></div>
+        <div class="li"><span class="av b">DA</span><div class="t"><b>Dario</b><span class="sub">@member2</span></div><span class="chip mem">Member</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;max-width:1180px;margin-top:14px">
+  <div class="empty"><b>You're not in any project yet</b>Ask a project manager to add you.<br>If you may create projects, start one here.<br><button class="btn primary">Create project</button></div>
+  <div class="empty"><b>No tasks in this project yet</b>Create the first task to get the board going.<br><button class="btn primary">New task</button></div>
+  <div class="empty"><b>It's just you here</b>Add teammates so you can assign and review work together.<br><button class="btn primary">Add member</button></div>
+</div>
+
+<!-- ============ 8. PROJECT CHIP ON MY TASKS / BELL / TASK DETAIL ============ -->
+<h2>8. Project context on My tasks, the bell and Task detail</h2>
+<p class="cap">One neutral chip with the project name, the same colour for every project, so it never competes with status or priority colours. The chip links to that project's board. Task detail gets a breadcrumb. In the single-project case nothing else on these screens changes.</p>
+<div class="shell" style="grid-template-columns:1fr;min-height:420px">
+  <div class="main">
+    <div class="top"><b>My tasks</b><div class="tools"><span>🔔●</span><span>☾</span></div></div>
+    <div class="content">
+      <div class="list">
+        <div class="li"><div class="t"><b>Homepage hero</b><span class="sub">Due Dec 14 · In progress</span></div><span class="chip proj">Website Redesign</span></div>
+        <div class="li"><div class="t"><b>Fix crash on login</b><span class="sub">Due Dec 12 · Todo</span></div><span class="chip proj">Mobile App</span></div>
+        <div class="li"><div class="t"><b>Review: Pricing table</b><span class="sub">Review · waiting for you</span></div><span class="chip proj">Website Redesign</span></div>
+      </div>
+      <div style="margin-top:20px;border-top:1px solid var(--border);padding-top:14px">
+        <div class="crumb"><a style="color:var(--accent-ink)">Website Redesign</a> › #23</div>
+        <div style="font-size:20px;line-height:28px;font-weight:600">Homepage hero</div>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+<p class="cap" style="margin-top:18px">The bell panel gets the same chip on each notification.</p>
+<div class="shell" style="grid-template-columns:1fr;min-height:0;max-width:420px"><div class="main"><div class="content" style="padding:10px">  <div>
+    <div class="mi"><span class="n"><b>Sam assigned you</b><br><span class="sub">Homepage hero · <span class="chip proj" style="line-height:16px">Website Redesign</span></span></span></div>
+    <div class="mi"><span class="n"><b>Review requested</b><br><span class="sub">Fix crash on login · <span class="chip proj" style="line-height:16px">Mobile App</span></span></span></div>
+</div></div></div></div>
+<p class="cap" style="margin-top:12px">Unknown or forbidden project in the URL (for example someone removed from it, or a typo): the standard "Not found" page, the same one a missing route shows. It never says the project exists.</p>
+
+<!-- ============ 9. ADMIN ============ -->
+<h2>9. Admin: no project UI, plus the orphaned-project wording</h2>
+<p class="cap">Admin has no switcher, no project navigation and no bell. Accounts is the only top-level page. If someone is the only Manager of some projects, Admin only sees a number, never project names.</p>
+<div class="shell">
+  <aside class="side">
+    <div class="brand"><span class="logo">T</span>TaskFlow</div>
+    <div class="nav on">👥 Accounts</div>
+    <div class="me"><span class="av c">A</span><div><div style="font-weight:600">Admin</div><div class="sub">Profile</div></div></div>
+  </aside>
+  <div class="main"><div class="top"><b>Accounts</b><span class="sub">☾</span></div>
+    <div class="content">
+      <table>
+        <colgroup><col style="width:30%"><col style="width:14%"><col style="width:56%"></colgroup>
+        <thead><tr><th>Account</th><th>Role</th><th>Status and actions</th></tr></thead>
+        <tbody>
+          <tr><td><div class="who"><span class="av c">HT</span><div style="min-width:0"><div class="n">Huy Truong</div><div class="sub">@manager1</div></div></div></td><td>Manager</td>
+            <td><span class="chip off">Deactivated</span> <span class="chip warn">Only manager of 2 project(s)</span><div class="sub" style="margin:6px 0">Reactivate to restore management of those projects.</div><button class="btn sm primary">Activate</button></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+  <div class="scrim" style="align-items:end;padding-bottom:30px"><div class="dlg">
+    <h4>Deactivate Huy Truong?</h4>
+    <div class="sub" style="font-size:13px;line-height:18px">Huy Truong is the only manager of 2 project(s). If you deactivate this account, those projects keep working but nobody can manage their members or plan their work. To fix that later, reactivate Huy Truong.</div>
+    <div class="acts"><button class="btn">Cancel</button><button class="btn danger">Deactivate</button></div>
+  </div></div>
+</div>
+
+<!-- ============ 10. 390 ============ -->
+<h2>10. 390px: switcher inside the menu, rows become cards</h2>
+<p class="cap">On narrow screens the sidebar is the menu drawer, so the switcher is its first item. Tables become cards, primary action first, controls at least 40px tall.</p>
+<div class="phones">
+  <div class="phone">
+    <div class="ptop"><span>☰</span><b>Website Redesign</b></div>
+    <div class="drawer">
+      <div class="brand"><span class="logo">T</span>TaskFlow</div>
+      <div class="sw" style="border-color:var(--accent)"><span class="pic">W</span><div class="t"><b>Website Redesign</b><span class="sub">You are Manager</span></div><span class="car">⌃</span></div>
+      <div class="menu">
+        <div class="mi on"><span class="pic">W</span><span class="n">Website Redesign</span><span class="chip mgr">Manager</span></div>
+        <div class="mi"><span class="pic">M</span><span class="n">Mobile App</span><span class="chip mem">Member</span></div>
+        <div class="msep"></div><div class="mi"><span>▤</span><span class="n">All projects</span></div><div class="mi" style="color:var(--accent-ink);font-weight:600"><span>＋</span><span class="n">New project</span></div>
+      </div>
+      <div class="nav on">▦ Board</div><div class="nav">☑ My tasks</div><div class="nav">⚙ Settings</div>
+    </div>
+  </div>
+  <div class="phone">
+    <div class="ptop"><span>☰</span><b>Projects</b></div>
+    <div class="pbody">
+      <button class="btn primary" style="width:100%;min-height:40px;margin-bottom:10px">Create project</button>
+      <div class="pcard"><div class="r1"><b>Website Redesign</b><span class="chip mgr">Manager</span></div><div class="sub" style="margin-top:2px">New marketing site and design tokens</div><div class="r2"><span>4 members</span><span>12 open tasks</span></div></div>
+      <div class="pcard"><div class="r1"><b>Mobile App</b><span class="chip mem">Member</span></div><div class="sub" style="margin-top:2px">iOS and Android release 2.0</div><div class="r2"><span>7 members</span><span>31 open tasks</span></div></div>
+      <div class="pcard"><div class="r1"><b>Internal Tools</b><span class="chip mem">Member</span></div><div class="r2"><span>3 members</span><span>0 open tasks</span></div></div>
+    </div>
+  </div>
+  <div class="phone">
+    <div class="ptop"><span>☰</span><b>Members</b></div>
+    <div class="pbody">
+      <button class="btn primary" style="width:100%;min-height:40px;margin-bottom:10px">Add member</button>
+      <div class="pcard"><div class="r1"><div class="who"><span class="av c">HT</span><div><b>Huy Truong (you)</b><div class="sub">@manager1</div></div></div></div>
+        <select class="sel" style="width:100%;margin-top:10px;min-height:40px" disabled><option>Manager</option></select><div class="hint">Only Manager. Make someone else a Manager first.</div></div>
+      <div class="pcard"><div class="r1"><div class="who"><span class="av">SA</span><div><b>Sam</b><div class="sub">@member1</div></div></div></div>
+        <div style="display:flex;gap:8px;margin-top:10px"><select class="sel" style="flex:1;min-height:40px"><option>Member</option></select><button class="btn" style="min-height:40px">Remove</button></div></div>
+      <div class="pcard"><div class="r1"><div class="who"><span class="av d" style="opacity:.6">QA</span><div><b style="color:var(--muted)">QA</b><div class="sub">@qa_verify_user</div></div></div><span class="chip off">Inactive</span></div>
+        <div style="display:flex;gap:8px;margin-top:10px"><select class="sel" style="flex:1;min-height:40px"><option>Member</option></select><button class="btn" style="min-height:40px">Remove</button></div></div>
+    </div>
+  </div>
+</div>
+
+<ul class="notes"><li><b>Not in this mock:</b> deleting or archiving a project, renaming other than in General settings (a simple name and description form), per-project notifications, and a project history view. They are outside F12.</li>
+<li><b>Keyboard:</b> the switcher opens with Enter/Space, arrows move, Esc closes and returns focus to it; dialogs trap focus and Esc cancels.</li></ul>
+</body>
+</html>

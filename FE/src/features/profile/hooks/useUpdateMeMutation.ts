@@ -14,7 +14,7 @@ export function useUpdateMeMutation(options: { onRefused?: (code: string | null)
       queryClient.setQueryData(ME_QUERY_KEY, me)
       // The sidebar footer and every board card reading this user's name
       // from the `GET /users` roster must pick up the new display name too.
-      void queryClient.invalidateQueries({ queryKey: ['users'] })
+      void queryClient.invalidateQueries({ queryKey: ['project'] })
     },
     onError: (error) => {
       options.onRefused?.(error instanceof ApiError ? error.errorCode : null)

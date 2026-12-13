@@ -5,7 +5,8 @@ import { describeError } from '../../api/errorMessages'
 import type { ReportTaskMetric, ReportTeam } from '../../api/types'
 import { Button } from '../../shared/components/Button'
 import { useAuthSession } from '../../shared/hooks/useAuthSession'
-import { useHasPermission } from '../../shared/hooks/useHasPermission'
+import { useProjectPermission } from '../../shared/hooks/useCurrentProject'
+import { useProjectPath } from '../../shared/hooks/useProjectPath'
 import { useUsersQuery } from '../../shared/hooks/useUsersQuery'
 import { userLabel } from '../../shared/lib/userLabel'
 
@@ -66,13 +67,15 @@ export function ReportsPage() {
   const { userId: routeUserIdParam } = useParams<{ userId?: string }>()
   const location = useLocation()
   const { userId: ownUserId } = useAuthSession()
-  const canViewReports = useHasPermission('ViewReports')
-  const canExport = useHasPermission('ExportReports')
+  const projectPath = useProjectPath()
+  // f12 §5: inside a project the gate is `myPermissions`, not the token.
+  const canViewReports = useProjectPermission('ViewReports')
+  const canExport = useProjectPermission('ExportReports')
   const usersQuery = useUsersQuery()
   const range = useReportRange()
   const [drillDown, setDrillDown] = useState<DrillDownState | null>(null)
 
-  const isTeamScope = location.pathname === '/reports/team'
+  const isTeamScope = location.pathname.endsWith('/reports/team')
   const routeUserId = routeUserIdParam !== undefined ? Number(routeUserIdParam) : undefined
   const isOwnIdInUrl = !isTeamScope && routeUserId !== undefined && ownUserId !== null && routeUserId === ownUserId
   const targetUserId = isTeamScope ? undefined : (routeUserId ?? ownUserId ?? undefined)
@@ -94,7 +97,7 @@ export function ReportsPage() {
   const teamQuery = useReportTeamQuery({ from: canViewReports ? range.from : '', to: canViewReports ? range.to : '' })
 
   if (isOwnIdInUrl) {
-    return <Navigate to="/reports/me" replace />
+    return <Navigate to={projectPath('/reports/me')} replace />
   }
 
   // Bug fix (2026-11-22): `range.today` (`GET /workflow`) resolves

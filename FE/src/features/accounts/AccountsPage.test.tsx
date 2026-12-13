@@ -42,6 +42,7 @@ function account(overrides: Partial<UserAdmin> & Pick<UserAdmin, 'id' | 'userNam
     isLockedOut: false,
     lockoutEnd: null,
     accessFailedCount: 0,
+    soleManagerOfProjectCount: 0,
     createdAt: '2026-01-01T00:00:00Z',
     avatarUrl: null,
     ...overrides,
@@ -233,5 +234,71 @@ describe('AccountsPage — failed role change and deactivate/reactivate refresh 
     await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/refreshing it now/i))
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['accounts'] })
     await waitFor(() => expect(getAccounts).toHaveBeenCalledTimes(2))
+  })
+})
+
+describe('AccountsPage — sole-manager wording (f12 §11, approved mock section 9)', () => {
+  const SOLE = account({ id: 6, userName: 'lead', displayName: 'Lead Person', soleManagerOfProjectCount: 2 })
+  const SOLE_OFF = account({ id: 7, userName: 'gone', displayName: 'Gone Person', isActive: false, deactivatedAt: '2026-02-01T00:00:00Z', soleManagerOfProjectCount: 3 })
+
+  beforeEach(() => {
+    getAccounts.mockResolvedValue([...ALL, SOLE, SOLE_OFF])
+  })
+
+  it('asks before deactivating the only manager of projects, in words and with a count only', async () => {
+    deactivateUser.mockResolvedValue({ ...SOLE, isActive: false })
+    renderPage()
+    await screen.findByText('@lead')
+
+    fireEvent.click(within(row('lead')).getByRole('button', { name: 'Deactivate' }))
+
+    const dialog = screen.getByRole('alertdialog')
+    expect(within(dialog).getByRole('heading', { name: 'Deactivate Lead Person?' })).not.toBeNull()
+    expect(dialog.textContent).toContain('Lead Person is the only manager of 2 project(s).')
+    expect(dialog.textContent).toContain('those projects keep working but nobody can manage their members or plan their work')
+    expect(dialog.textContent).toContain('reactivate Lead Person')
+    expect(deactivateUser).not.toHaveBeenCalled()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Deactivate' }))
+
+    await waitFor(() => expect(deactivateUser).toHaveBeenCalledWith(6))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+  })
+
+  it('Cancel and Esc leave the account active', async () => {
+    renderPage()
+    await screen.findByText('@lead')
+
+    fireEvent.click(within(row('lead')).getByRole('button', { name: 'Deactivate' }))
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+
+    fireEvent.click(within(row('lead')).getByRole('button', { name: 'Deactivate' }))
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(deactivateUser).not.toHaveBeenCalled()
+  })
+
+  it('deactivates directly, with no dialog, when the account manages no project alone', async () => {
+    deactivateUser.mockResolvedValue({ ...PLAIN, isActive: false })
+    renderPage()
+    await screen.findByText('@dario')
+
+    fireEvent.click(within(row('dario')).getByRole('button', { name: 'Deactivate' }))
+
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    await waitFor(() => expect(deactivateUser).toHaveBeenCalledTimes(1))
+  })
+
+  it('a deactivated sole manager shows the warning tag, the hint, and Reactivate beside it', async () => {
+    renderPage()
+    await screen.findByText('@gone')
+
+    const gone = row('gone')
+    expect(within(gone).getByText('Only manager of 3 project(s)')).not.toBeNull()
+    expect(within(gone).getByText('Reactivate to restore management of those projects.')).not.toBeNull()
+    expect(within(gone).getAllByRole('button', { name: 'Reactivate' })).toHaveLength(1)
+    // the plain deactivated row has no tag
+    expect(within(row('olduser')).queryByText(/Only manager of/)).toBeNull()
   })
 })

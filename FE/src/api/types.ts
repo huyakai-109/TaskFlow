@@ -104,6 +104,8 @@ export interface UserAdmin {
   /** End of the current lockout (UTC ISO); null unless `isLockedOut` (f12 G1). */
   lockoutEnd: string | null
   accessFailedCount: number
+  /** f12 §4.5: projects where this user is the only active Manager (a count only; Admin never sees project names). */
+  soleManagerOfProjectCount: number
   createdAt: string
   avatarUrl: string | null
 }
@@ -142,9 +144,24 @@ export interface AllowedTransition {
   requiresTakeover: boolean
 }
 
+/** `TaskSearchItemRes` — `GET projects/{id}/tasks/search` (f12 §3, Task search (topbar)): a slim row, no project name, no paging. */
+export interface TaskSearchItem {
+  id: number
+  title: string
+  status: TaskStatus
+  priority: TaskPriority
+  assignee: Assignee | null
+  dueDate: string | null
+  isOverdue: boolean
+}
+
 /** `TaskSummaryRes` — board card, per `docs/features/f01-workflow.md` T5. */
 export interface TaskSummary {
   id: number
+  /** f12 §3, additive: the task's project. */
+  projectId: number
+  /** f12 §3: filled by `GET tasks` only; null on the board. */
+  projectName?: string | null
   title: string
   status: TaskStatus
   priority: TaskPriority
@@ -262,6 +279,9 @@ export type TaskNotificationEvent = 'ReturnedForRework' | 'Assigned' | 'Reopened
 export interface TaskNotification {
   id: number
   taskId: number
+  /** f12 §3, additive: the notification's project, shown as a neutral chip. */
+  projectId: number
+  projectName: string
   event: TaskNotificationEvent
   isRead: boolean
   readAt: string | null
@@ -461,4 +481,57 @@ export interface TimeSummary {
   canLogReview: boolean
   today: string
   limits: TimeLimits
+}
+
+/** `ProjectRole` wire names (f12 §1 R7). */
+export type ProjectRole = 'Manager' | 'Member'
+
+/** `ProjectListItemRes` — `GET projects` (f12 §3). */
+export interface ProjectListItem {
+  id: number
+  name: string
+  description: string | null
+  myRole: ProjectRole
+  memberCount: number
+  openTaskCount: number
+  createdAt: string
+}
+
+/** `ProjectRes` — `GET projects/{id}` (f12 §3). `myPermissions` replaces the token's permission strings for gating inside a project. */
+export interface Project {
+  id: number
+  name: string
+  description: string | null
+  version: string
+  myRole: ProjectRole
+  myPermissions: string[]
+  memberCount: number
+  createdAt: string
+}
+
+/** `ProjectMemberRes` — `GET projects/{id}/members` (f12 §3). */
+export interface ProjectMember {
+  userId: number
+  userName: string
+  displayName: string | null
+  avatarUrl: string | null
+  role: ProjectRole
+  isActive: boolean
+  addedAt: string
+}
+
+/** `ProjectMemberCandidateRes` — `GET projects/{id}/member-candidates` (no role or account state, by design). */
+export interface ProjectMemberCandidate {
+  id: number
+  userName: string
+  displayName: string | null
+  avatarUrl: string | null
+}
+
+/** `ProjectMemberRemovedRes` — what the removal cascade changed (R11); ids only. */
+export interface ProjectMemberRemoved {
+  unassignedTaskIds: number[]
+  returnedToTodoTaskIds: number[]
+  steppedOffReviewTaskIds: number[]
+  projectVersion: string
 }

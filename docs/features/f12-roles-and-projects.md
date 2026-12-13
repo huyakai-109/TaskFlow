@@ -13,7 +13,7 @@ Checked against `main` at `5cf130b` (2026-12-08).
 | Account list | The client's Accounts page lists from `GET /users` (`ViewTasks`, the assignee-picker source). Lockout state is only on `GET /users/{id}` (`ManageUsers`). | Admin needs an account list of its own (`GET /users/accounts`). |
 | Visibility | `TaskItem` has one query filter, `!IsDeleted`. No row-level filter anywhere. The presence hub lets any caller join `task:{anyId}` without checking that the task exists. | Everything in §4. |
 | Not-found status | A business failure is HTTP 400 plus `errorCode`, including `Task.Get.NotFound`. The client branches on `errorCode`. | Kept (Q2, amended). D3's "not found, not forbidden" is met by making a non-member's response identical to a missing id's: HTTP 400 + the same `*.NotFound` code. A move to 404 is a separate follow-up (§14). |
-| Search | No search endpoint exists (`SearchReq` is scaffold, unused by task code). | Nothing to scope now. R15 binds any future search. |
+| Search | No search endpoint existed (`SearchReq` is scaffold, unused by task code). The topbar search was client-side over loaded board tasks. | `GET projects/{projectId}/tasks/search` (§3, Task search (topbar)), scoped to one project under R15. |
 | Activity | No activity endpoint ([ADR 0008](../adr/0008-reports-replace-activity.md) replaced it with Reports). Task history is `GET /tasks/{id}/history`. | History is scoped through its task. |
 
 ### Lockout today (F08, `AuthService`, `UserService`, `User`) and the gaps D1 needs
@@ -171,6 +171,23 @@ Cross-project (aggregate over the caller's projects, Q-free by R15):
 - `GET tasks` stays and becomes "tasks in any project I belong to". It gains an optional `projectId` filter. It feeds **My tasks** and the review queue.
 - `GET notifications` / `PUT notifications/{id}/read` / `PUT notifications/read-all` keep their routes. Rows are filtered by membership, and `read-all` marks only visible rows.
 
+### Task search (topbar)
+
+Added 2026-12-12 for the topbar "Search or jump to..." box. Project-scoped, read-only, no schema change.
+
+`GET api/v{version}/projects/{projectId:long}/tasks/search?q=&limit=` on `TasksController`, beside `GET projects/{projectId}/tasks`.
+
+| | |
+|---|---|
+| Permission | `ViewTasks`, checked in the service after project access, exactly as `GET projects/{projectId}/tasks`. |
+| Non-member, Admin, missing project | HTTP 400 `Project.Get.NotFound`, byte-identical to a missing id (R14, Q2 amended). Not 403: Admin is in no project (R9) and gets what a non-member gets. `Project.Access.Forbidden` (403) applies only to a member lacking `ViewTasks`. |
+| R15 | Only this project's tasks are ever searched, by title or by id. A `#id` of another project's task returns nothing. Soft-deleted tasks are excluded (query filter). |
+| `q` | Required, trimmed, 1-100 characters. `#123` or all digits: the task with that id (in this project) plus titles containing the digits. Anything else: case-insensitive title "contains" (MySQL collation). `%` and `_` are literals. |
+| `limit` | Optional, default 10, 1-20. |
+| Order | Exact id match, then title starts-with, then the rest. Ties: most recently updated, then highest id. |
+| Response | `ResultRes<List<TaskSearchItemRes>>`: `id`, `title`, `status`, `priority`, `assignee` (`{id, userName}` or null, the same `AssigneeRes` as the cards; there is no display name on `User`), `dueDate`, `isOverdue`. No paging envelope. |
+| Errors (HTTP 400, envelope) | `Task.Search.QueryRequired` (missing, empty or blank `q`), `Task.Search.QueryTooLong` (> 100), `Task.Search.InvalidLimit` (not 1-20), `Task.Search.Exception` (500). These are service codes, not `Request.Validation.Failed`, so the client can branch on them. |
+
 Id-based routes are unchanged (`tasks/{id}`, `/status`, `/reopen`, `/priority`, `/due-date`, `/assignee`, `/take-review`, `/finish-review`, `/step-off-review`, DELETE, `/history`, `/time-entries`, `/time-summary`). The task's project is checked, and a non-member gets the operation's existing `*.NotFound` response (400), identical to a missing task.
 
 Additive response fields:
@@ -234,7 +251,7 @@ ProjectAccess { ProjectId, Role, Permissions: string[] }  // from ProjectRolePol
 | Capacity limit (F02) | **Global** per person (R21) | Protects the person. A per-project limit multiplies with the number of projects. |
 | Team capacity page | **Per project** (members and that project's counts) | It is a Manager's planning view of one team. Counts from other projects are not theirs to see. Side effect: a member can show 2 in progress here and still be refused a 3rd move. The refusal text says the limit was reached "across their work" (Q3). |
 | Reports (F09) | **Per project** | They are a Manager's tool, scoped like the team. A cross-project personal report is deferred (Q17). |
-| Search | None today. Any future search must use the filtered `TaskItem` set. | R15 |
+| Search | `projects/{id}/tasks/search` queries only the filtered `TaskItem` set of one project (§3). | R15 |
 | Presence | Per project (`board:{projectId}`), per task (`task:{id}`) | §5.7 |
 
 ### 4.5 Other decisions
@@ -262,7 +279,7 @@ ProjectAccess { ProjectId, Role, Permissions: string[] }  // from ProjectRolePol
 | **F09 reports** | Routes under `projects/{projectId}`. Every query adds `ProjectId`. `userId` must be a member. Export file name includes the project name. | Team metrics over all projects. Scorecard of a non-member. | 4.1 + route |
 | **F11 review / time log** | Reviewer must be a member (R19). Time entries via `ForTask`, and the entry must belong to `taskId`. Daily cap global (R21). Removed member's entries stay. | Logging time on, or reading, entries of another project's task. Entry-id IDOR across tasks. | 4.1, 4.3, filter on `TimeEntry` |
 | **User directory / pickers** (`GET users`) | Pickers use `projects/{id}/members`. `GET users` becomes a compat route (Default only) and is removed in PR3. Add-member uses `member-candidates`. | The full user list, roles and active flags to every user. | Route change |
-| **Search** | None exists. | — | R15 for the future |
+| **Search** | `projects/{id}/tasks/search` (§3): one project, via `ForProject` + `ViewTasks`. | Another project's tasks found by title or id. | Route + filter |
 | **Team capacity page** (`users/workload`) | `projects/{id}/workload`, members only, project counts only. | Workload of people outside my projects. | Route + filter |
 | **My tasks** | `GET tasks` aggregate across my projects + `projectName`. `/me/summary` counts only tasks in my projects. | Counts from left projects (assignee rows left in Review/Done after removal, R11c). | Filter |
 | **Profile, avatar** | Authenticated. Avatar visible per R4. | Avatars and existence of arbitrary user ids. | R4 |
@@ -472,25 +489,28 @@ Reference: Azure DevOps. Organisation home lists the projects, and a project swi
 /projects/:projectId/overdue      Overdue list
 /projects/:projectId/team-capacity
 /projects/:projectId/reports/{me,team,members/:userId}
+/projects/:projectId/settings            General tab (Manager): edit name and description
 /projects/:projectId/settings/members
 /my-tasks                         cross-project, project tag on each row
 /tasks/:id                        unchanged (task decides its project; header shows a project breadcrumb)
 /profile                          unchanged
 /accounts                         Admin only
 ```
-- **Project switcher:** the top of the sidebar, above the project navigation. It shows the current project name and "my role" and lists my projects, plus "All projects" and "+ New project" for creators. The last used project is remembered per user (local storage) and drives the landing redirect.
-- **Projects page:** cards or a list with name, description excerpt, **my role** chip, member count, open task count, and a **Create project** button only with `CreateProjects`. Empty state: "You're not in any project yet. Ask a project manager to add you", with Create for creators.
+- **Project switcher (as built, approved shell mock `docs/design/mocks/f12-projects-shell-mock.html`):** the project crumb of the top bar's breadcrumb `TaskFlow / [Project ⌄] / Page`, not a sidebar box. It lists only my projects (tile, name, role chip; scrolls when long): "All projects" is a sidebar item and creating a project is the **Create project** button on the Projects page. The last used project is remembered per user (local storage); it is the sticky project that the sidebar keeps on every page, and it drives the landing redirect and the fallbacks.
+- **Projects page (as built):** title "Projects" (sidebar item "All projects"), cards with name, description, **my role** chip, "N members · M open", and a **Create project** button only with `CreateProjects`. Empty state: "You're not in any project yet. Ask a project manager to add you", with Create for creators. No tabs. My tasks (`/my-tasks`) has project filter chips ("All projects" default).
 - **Create project dialog:** name (required, 100 max) and description (1000 max). On success, go to the new board.
-- **Project settings → Members** (Manager only in the nav, read-only list for Members):
+- **Project navigation (as built):** the sidebar is on every page for a non-Admin: the sticky project's block (tile, name, my role), Board, Overdue, Team capacity, Reports, Members (Manager only; each from the project's `myPermissions`), a hairline, My tasks and All projects; "Project settings" (Manager) at the bottom; the only collapse control is the top bar toggle. The top bar has the sidebar toggle at the far left, the logo, no My tasks link and no theme button; there is no profile block in the sidebar (the avatar menu has Profile, a Theme flyout with Light / Dark / System, and Log out).
+- **Project settings → Members** (Manager only, in the nav and by route: a Member who types the URL lands on the board; the read-only list for Members was dropped on 2026-12-12):
   - a table of avatar, name, role (dropdown for Managers), status (inactive tag) and remove
   - an "Add member" picker searching candidates (2+ characters) with a role choice
   - the last-Manager guard is shown before the request (disabled control with an explanation), and the server code is still handled
   - a remove confirmation lists what will happen (open tasks unassigned, reviews released)
-  - "Leave project" for oneself
-- **Admin:** no project switcher, no project nav, and no bell. The sidebar shows Accounts and Profile. Accounts gains a "Locked until …" status and an **Unlock** action (PR1).
+  - "Leave project" for oneself: here for a Manager, and in the ⋯ menu of the project card on the Projects page for every role; disabled for the only Manager with "You are the only Manager. Make someone else a Manager before you leave." under the button
+- **Admin detection (client):** the token permission `ManageUsers`. Fragile if another role ever receives it; see SPEC §14 backlog.
+- **Admin:** no project switcher, no project nav, no bell, no search, no New task. The top bar is the toggle, logo and name, and the avatar menu (the theme is in that menu); the sidebar shows Accounts only. Accounts gains a "Locked until …" status and an **Unlock** action (PR1).
 - **Admin wording for orphaned projects (PR3, Accounts):**
   - The **Deactivate confirm** for a user with `soleManagerOfProjectCount > 0`: "{name} is the only manager of {N} project(s). If you deactivate this account, those projects keep working but nobody can manage their members or plan their work. To fix that later, reactivate {name}."
-  - The **Account row and detail** for a *deactivated* user with `soleManagerOfProjectCount > 0`: a warning tag "Only manager of {N} project(s)" and the hint "Reactivate to restore management of those projects." The **Activate** button sits next to the hint.
+  - The **Account row and detail** for a *deactivated* user with `soleManagerOfProjectCount > 0`: a warning tag "Only manager of {N} project(s)" and the hint "Reactivate to restore management of those projects." The button next to the hint is labelled **Reactivate** (as built; the approved mock says "Activate").
   - Admin never sees project names. The copy says "project(s)" with the count only.
 - **User with no project:** the Projects empty state. My tasks shows empty, the bell is empty.
 - **Project context on existing screens:** the board, overdue, team capacity and reports read `:projectId` from the URL. Pickers list only that project's members. My tasks and bell rows show a project tag that links into the project. An unknown or forbidden `:projectId` renders the standard Not found page (same as a missing route).

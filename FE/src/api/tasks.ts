@@ -7,6 +7,7 @@ import type {
   TaskDetail,
   TaskHistoryEntry,
   TaskPriority,
+  TaskSearchItem,
   TaskStatus,
   TaskSummary,
 } from './types'
@@ -37,8 +38,8 @@ export interface CreateTaskInput {
  * missing column. `sort` defaults to `priority` (F03's own rule, unchanged
  * when omitted); `Done` ignores whatever value is sent, server-side.
  */
-export async function getBoard(sort: BoardSort = 'priority', signal?: AbortSignal): Promise<Board> {
-  const envelope = await request<ResultRes<Board>>(`/tasks/board?sort=${sort}`, { signal })
+export async function getBoard(projectId: number, sort: BoardSort = 'priority', signal?: AbortSignal): Promise<Board> {
+  const envelope = await request<ResultRes<Board>>(`/projects/${projectId}/tasks/board?sort=${sort}`, { signal })
   return envelope.result ?? { columns: [] }
 }
 
@@ -54,12 +55,19 @@ export async function getBoard(sort: BoardSort = 'priority', signal?: AbortSigna
  * empty, server-side (f11 AC20).
  */
 export interface GetTaskPageOptions {
+  /**
+   * f12 §3: with a project the read is `GET projects/{id}/tasks` (one
+   * project); without one it is `GET tasks`, the aggregate over every project
+   * the caller belongs to (My tasks, the review queue).
+   */
+  projectId?: number
   status?: TaskStatus
   start: number
   length: number
   sort?: BoardSort
   reviewQueue?: boolean
   reviewerId?: number
+  assigneeId?: number
 }
 
 export async function getTaskPage(
@@ -84,7 +92,15 @@ export async function getTaskPage(
     params.set('reviewerId', String(options.reviewerId))
   }
 
-  return request<PaginationResultRes<TaskSummary[]>>(`/tasks?${params.toString()}`, { signal })
+  if (options.assigneeId !== undefined) {
+    params.set('assigneeId', String(options.assigneeId))
+  }
+
+  return request<PaginationResultRes<TaskSummary[]>>(`${tasksCollectionPath(options.projectId)}?${params.toString()}`, { signal })
+}
+
+function tasksCollectionPath(projectId: number | undefined): string {
+  return projectId === undefined ? '/tasks' : `/projects/${projectId}/tasks`
 }
 
 /**
@@ -92,12 +108,20 @@ export async function getTaskPage(
  * read. Same shape as `getTaskPage`, filtered to `isOverdue=true` instead of
  * a `status`; server order is priority then earliest due date, unchanged.
  */
+/** `GET projects/{id}/tasks/search`: one project's tasks by title or `#id`, best matches first. The topbar asks for 5. */
+export async function searchProjectTasks(projectId: number, q: string, limit: number, signal?: AbortSignal): Promise<TaskSearchItem[]> {
+  const params = new URLSearchParams({ q, limit: String(limit) })
+  const envelope = await request<ResultRes<TaskSearchItem[]>>(`/projects/${projectId}/tasks/search?${params.toString()}`, { signal })
+  return envelope.result ?? []
+}
+
 export async function getOverdueTasks(
+  projectId: number,
   start: number,
   length: number,
   signal?: AbortSignal,
 ): Promise<PaginationResultRes<TaskSummary[]>> {
-  return request<PaginationResultRes<TaskSummary[]>>(`/tasks?isOverdue=true&start=${start}&length=${length}`, {
+  return request<PaginationResultRes<TaskSummary[]>>(`${tasksCollectionPath(projectId)}?isOverdue=true&start=${start}&length=${length}`, {
     signal,
   })
 }
@@ -110,11 +134,12 @@ export async function getOverdueTasks(
  * there is no dedicated due-date filter.
  */
 export async function getNonOverdueTasks(
+  projectId: number,
   start: number,
   length: number,
   signal?: AbortSignal,
 ): Promise<PaginationResultRes<TaskSummary[]>> {
-  return request<PaginationResultRes<TaskSummary[]>>(`/tasks?isOverdue=false&start=${start}&length=${length}`, {
+  return request<PaginationResultRes<TaskSummary[]>>(`${tasksCollectionPath(projectId)}?isOverdue=false&start=${start}&length=${length}`, {
     signal,
   })
 }
@@ -162,9 +187,9 @@ export async function reopenTask(id: number, reason: string, version: string): P
   return envelope.result
 }
 
-/** `POST /tasks` (T5 #1) — new tasks always start in Backlog (server-decided). */
-export async function createTask(input: CreateTaskInput): Promise<TaskDetail> {
-  const envelope = await request<ResultRes<TaskDetail>>('/tasks', {
+/** `POST projects/{projectId}/tasks` (T5 #1, f12 §3) — new tasks always start in Backlog (server-decided). */
+export async function createTask(projectId: number, input: CreateTaskInput): Promise<TaskDetail> {
+  const envelope = await request<ResultRes<TaskDetail>>(`/projects/${projectId}/tasks`, {
     method: 'POST',
     body: input,
   })

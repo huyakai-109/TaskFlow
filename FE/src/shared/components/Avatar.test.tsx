@@ -59,3 +59,64 @@ describe('Avatar — falls back to initials when the image fails to decode', () 
     expect(screen.getByText('QA')).not.toBeNull()
   })
 })
+
+describe('Avatar - the initials fallback is always painted', () => {
+  it('shows initials on a palette colour for a user with no image', () => {
+    useAvatarUrl.mockReturnValue(null)
+
+    const { container } = render(<Avatar userId={9} name="qa_verify_user" avatarUrl={null} size={28} />)
+    const circle = container.querySelector('span')!
+
+    expect(circle.textContent).toBe('QA')
+    expect(circle.style.backgroundColor).toBe('var(--avatar-3-bg)')
+    expect(circle.style.color).toBe('var(--avatar-3-ink)')
+  })
+
+  it('is deterministic: the same user gets the same colour twice, an unusable id still gets a real token, a blank name shows ?', () => {
+    useAvatarUrl.mockReturnValue(null)
+
+    const { container } = render(
+      <>
+        <Avatar userId={9} name="qa_verify_user" avatarUrl={null} size={28} />
+        <Avatar userId={9} name="qa_verify_user" avatarUrl={null} size={20} />
+        <Avatar userId={0} name="   " avatarUrl={null} size={28} />
+      </>,
+    )
+    const [first, second, odd] = Array.from(container.querySelectorAll('span'))
+
+    expect(second.style.backgroundColor).toBe(first.style.backgroundColor)
+    expect(odd.style.backgroundColor).toBe('var(--avatar-1-bg)')
+    expect(odd.textContent).toBe('?')
+  })
+
+  it('treats an image that loads with no pixels as failed', () => {
+    useAvatarUrl.mockReturnValue('blob:empty')
+
+    const { container } = render(<Avatar userId={7} name="QA Renamed" avatarUrl="/api/v1/users/7/avatar?v=1" size={32} />)
+    fireEvent.load(container.querySelector('img')!)
+
+    expect(container.querySelector('img')).toBeNull()
+    expect(screen.getByText('QA')).not.toBeNull()
+  })
+
+  it('treats a 1px placeholder image as failed, but keeps a real picture', () => {
+    useAvatarUrl.mockReturnValue('blob:pixel')
+    const sized = (img: HTMLImageElement, size: number) => {
+      Object.defineProperty(img, 'naturalWidth', { value: size })
+      Object.defineProperty(img, 'naturalHeight', { value: size })
+    }
+
+    const tiny = render(<Avatar userId={7} name="QA Renamed" avatarUrl="/api/v1/users/7/avatar?v=1" size={32} />)
+    const pixel = tiny.container.querySelector('img')!
+    sized(pixel, 1)
+    fireEvent.load(pixel)
+    expect(tiny.container.querySelector('img')).toBeNull()
+    tiny.unmount()
+
+    const real = render(<Avatar userId={7} name="QA Renamed" avatarUrl="/api/v1/users/7/avatar?v=2" size={32} />)
+    const photo = real.container.querySelector('img')!
+    sized(photo, 128)
+    fireEvent.load(photo)
+    expect(real.container.querySelector('img')).not.toBeNull()
+  })
+})

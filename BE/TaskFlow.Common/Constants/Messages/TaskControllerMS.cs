@@ -191,5 +191,15 @@ namespace TaskFlow.Common.Constants.Messages
         {
             public const string Exception = "Task.GetBoard.Exception";
         }
+
+        // f12 "Task search (topbar)": q and limit are checked in the service so
+        // each failure carries its own code, not Request.Validation.Failed.
+        public struct Search
+        {
+            public const string QueryRequired = "Task.Search.QueryRequired";
+            public const string QueryTooLong = "Task.Search.QueryTooLong";
+            public const string InvalidLimit = "Task.Search.InvalidLimit";
+            public const string Exception = "Task.Search.Exception";
+        }
     }
 }

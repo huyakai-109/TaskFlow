@@ -30,6 +30,7 @@ function wrapper({ children }: { children: ReactNode }) {
 function task(overrides: Partial<TaskSummary>): TaskSummary {
   return {
     id: 1,
+    projectId: 1,
     title: 'Fix the widget',
     status: 'Review',
     priority: 'Normal',

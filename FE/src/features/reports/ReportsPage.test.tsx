@@ -6,6 +6,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../../api/client'
 import type { ReportMetricSet, ReportScorecard, ReportTeam, ReportTeamMedian } from '../../api/types'
 
+import { TestProject } from '../../test/TestProject'
+
 import { ReportsPage } from './ReportsPage'
 
 const {
@@ -109,16 +111,23 @@ function setCommonMocks({ viewReports, exportReports }: { viewReports: boolean; 
   useWorkflowQuery.mockReturnValue({ data: { maxInProgressPerAssignee: 3, timeZone: 'Asia/Ho_Chi_Minh', today: '2026-03-11', overdueScan: { lastFiredAt: null, nextFireAt: null } } })
 }
 
+/** f12 §5: inside a project the report gates read the project's `myPermissions`; the flags the tests set through `useHasPermission` decide them. */
+function projectPermissions(): string[] {
+  return ['ViewReports', 'ExportReports'].filter((permission) => useHasPermission(permission) === true)
+}
+
 function renderAt(path: string) {
   const queryClient = new QueryClient()
   render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={[path]}>
-        <Routes>
-          <Route path="/reports/me" element={<ReportsPage />} />
-          <Route path="/reports/team" element={<ReportsPage />} />
-          <Route path="/reports/members/:userId" element={<ReportsPage />} />
-        </Routes>
+        <TestProject project={{ myPermissions: projectPermissions() }}>
+          <Routes>
+            <Route path="/reports/me" element={<ReportsPage />} />
+            <Route path="/reports/team" element={<ReportsPage />} />
+            <Route path="/reports/members/:userId" element={<ReportsPage />} />
+          </Routes>
+        </TestProject>
       </MemoryRouter>
     </QueryClientProvider>,
   )

@@ -2,6 +2,8 @@ import { cleanup, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { TestProject } from '../../test/TestProject'
+
 import { TeamCapacityPage } from './TeamCapacityPage'
 
 const { useTeamCapacity, useWorkflowQuery } = vi.hoisted(() => ({
@@ -38,7 +40,9 @@ describe('TeamCapacityPage — "max N" subtitle (GET /workflow, not a hardcoded 
 
     render(
       <MemoryRouter>
-        <TeamCapacityPage />
+        <TestProject>
+          <TeamCapacityPage />
+        </TestProject>
       </MemoryRouter>,
     )
 
@@ -51,7 +55,9 @@ describe('TeamCapacityPage — "max N" subtitle (GET /workflow, not a hardcoded 
 
     render(
       <MemoryRouter>
-        <TeamCapacityPage />
+        <TestProject>
+          <TeamCapacityPage />
+        </TestProject>
       </MemoryRouter>,
     )
 
@@ -64,7 +70,9 @@ describe('TeamCapacityPage — "max N" subtitle (GET /workflow, not a hardcoded 
 
     render(
       <MemoryRouter>
-        <TeamCapacityPage />
+        <TestProject>
+          <TeamCapacityPage />
+        </TestProject>
       </MemoryRouter>,
     )
 
@@ -77,7 +85,9 @@ describe('TeamCapacityPage — "max N" subtitle (GET /workflow, not a hardcoded 
 
     render(
       <MemoryRouter>
-        <TeamCapacityPage />
+        <TestProject>
+          <TeamCapacityPage />
+        </TestProject>
       </MemoryRouter>,
     )
 

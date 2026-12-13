@@ -5,6 +5,7 @@ import type { ReportTeam } from '../../../api/types'
 import { formatRate } from '../utils/formatRate'
 import { summarizeScatter } from '../utils/chartSummary'
 import { useReducedMotion } from '../../../shared/hooks/useReducedMotion'
+import { useProjectPath } from '../../../shared/hooks/useProjectPath'
 import { userLabel } from '../../../shared/lib/userLabel'
 
 import { ChartFigure } from './ChartFigure'
@@ -20,6 +21,7 @@ const SMALL_SAMPLE_DENOMINATOR_THRESHOLD = 5
 /** §11.2 chart (e), team view only — one point per member, x = tickets worked (integer, §D.3 — replaces average in progress), y = rework rate. */
 export function WorkloadReworkScatter({ members, height }: WorkloadReworkScatterProps) {
   const navigate = useNavigate()
+  const projectPath = useProjectPath()
   const reducedMotion = useReducedMotion()
 
   const rows = members
@@ -74,7 +76,7 @@ export function WorkloadReworkScatter({ members, height }: WorkloadReworkScatter
                     fill={point.payload?.lowSample === true ? 'transparent' : 'var(--color-accent)'}
                     stroke="var(--color-accent)"
                     strokeWidth={2}
-                    onClick={() => point.payload && navigate(`/reports/members/${point.payload.userId}`)}
+                    onClick={() => point.payload && navigate(projectPath(`/reports/members/${point.payload.userId}`))}
                     style={{ cursor: 'pointer' }}
                   />
                 )
@@ -107,7 +109,7 @@ export function WorkloadReworkScatter({ members, height }: WorkloadReworkScatter
                   <button
                     type="button"
                     className="cursor-pointer rounded-sm border border-border bg-surface px-[var(--space-1)] text-[length:var(--font-size-2xs)] text-text-muted hover:bg-accent-soft hover:text-accent-ink"
-                    onClick={() => navigate(`/reports/members/${row.userId}`)}
+                    onClick={() => navigate(projectPath(`/reports/members/${row.userId}`))}
                   >
                     View
                   </button>

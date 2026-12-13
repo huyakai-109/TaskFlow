@@ -1,6 +1,7 @@
 import { Avatar } from '../../shared/components/Avatar'
 import { Link } from 'react-router-dom'
 
+import { useProjectPath } from '../../shared/hooks/useProjectPath'
 import { useTeamCapacity, IN_PROGRESS_LIMIT } from '../../shared/hooks/useTeamCapacity'
 import { useWorkflowQuery } from '../../shared/hooks/useWorkflowQuery'
 import { userLabel } from '../../shared/lib/userLabel'
@@ -21,6 +22,7 @@ import { userLabel } from '../../shared/lib/userLabel'
  */
 export function TeamCapacityPage() {
   const capacity = useTeamCapacity()
+  const projectPath = useProjectPath()
   const workflowQuery = useWorkflowQuery()
 
   return (
@@ -41,7 +43,7 @@ export function TeamCapacityPage() {
       {!capacity.isPending && !capacity.isError && capacity.mayBeIncomplete && (
         <p className="m-0 text-[length:var(--font-size-xs)] text-text-muted">
           This list may not be complete —{' '}
-          <Link to="/board" className="text-accent-ink underline">
+          <Link to={projectPath('/board')} className="text-accent-ink underline">
             see the full In Progress column on the Board
           </Link>{' '}
           for complete data.

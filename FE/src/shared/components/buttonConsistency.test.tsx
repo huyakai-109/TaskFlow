@@ -11,6 +11,13 @@ const PRIMARY_BUTTON_PATTERN = /bg-accent(?!-)[^"'`]*text-on-accent|text-on-acce
 const ALLOWLIST = new Set([
   // Sidebar's own logo mark — a brand mark, not a button.
   '/src/app/Sidebar.tsx',
+  // The project switcher's square project glyph (first letter of the name) —
+  // the same kind of brand-style mark as the Sidebar logo, not a button.
+  '/src/app/ProjectSwitcher.tsx',
+  // The top bar's TaskFlow mark: the same brand mark the sidebar used to carry.
+  '/src/shared/components/AppLogo.tsx',
+  // The project card's square project tile (shell mock, section 3), not a button.
+  '/src/features/projects/ProjectsPage.tsx',
   // A navigation `<Link>` styled to match `Button`'s primary look — stays an
   // `<a>` for navigation (`frontend.md` §8), never a `<button>`, so it can't
   // use the shared component itself; classes are hand-matched instead.

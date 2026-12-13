@@ -74,6 +74,24 @@
   --avatar-6-bg: #e2f2dc;
   --avatar-6-ink: #2f5e1b;
 
+  /* Project tiles: eight stable colours picked by project id; letters measured >= 4.7:1 (light) / >= 7.2:1 (dark) */
+  --project-1-bg: #2f7f74;
+  --project-1-ink: #ffffff;
+  --project-2-bg: #3b63c4;
+  --project-2-ink: #ffffff;
+  --project-3-bg: #7a4fb3;
+  --project-3-ink: #ffffff;
+  --project-4-bg: #b23b78;
+  --project-4-ink: #ffffff;
+  --project-5-bg: #9a5b08;
+  --project-5-ink: #ffffff;
+  --project-6-bg: #3f7a2b;
+  --project-6-ink: #ffffff;
+  --project-7-bg: #b4452f;
+  --project-7-ink: #ffffff;
+  --project-8-bg: #5b6577;
+  --project-8-ink: #ffffff;
+
   --shadow-card: 0 1px 2px rgb(16 16 24 / 6%);
   --shadow-raised: 0 16px 40px rgb(16 16 24 / 16%);
   --shadow-modal: 0 12px 32px rgb(16 16 24 / 10%);
@@ -181,6 +199,24 @@
     --avatar-6-bg: #1c2e17;
     --avatar-6-ink: #a8db93;
 
+    /* Project tiles: eight stable colours picked by project id; letters measured >= 4.7:1 (light) / >= 7.2:1 (dark) */
+    --project-1-bg: #5cc4b4;
+    --project-1-ink: #16161a;
+    --project-2-bg: #7ea3f0;
+    --project-2-ink: #16161a;
+    --project-3-bg: #b595ea;
+    --project-3-ink: #16161a;
+    --project-4-bg: #ee8fba;
+    --project-4-ink: #16161a;
+    --project-5-bg: #e8b25c;
+    --project-5-ink: #16161a;
+    --project-6-bg: #8fcf72;
+    --project-6-ink: #16161a;
+    --project-7-bg: #ee8f78;
+    --project-7-ink: #16161a;
+    --project-8-bg: #9aa7bf;
+    --project-8-ink: #16161a;
+
     --shadow-card: none;
     --shadow-raised: 0 16px 40px rgb(0 0 0 / 55%);
     --shadow-modal: 0 12px 32px rgb(0 0 0 / 45%);
@@ -241,6 +277,24 @@
   --avatar-5-ink: #d3b8f7;
   --avatar-6-bg: #1c2e17;
   --avatar-6-ink: #a8db93;
+
+  /* Project tiles: eight stable colours picked by project id; letters measured >= 4.7:1 (light) / >= 7.2:1 (dark) */
+  --project-1-bg: #5cc4b4;
+  --project-1-ink: #16161a;
+  --project-2-bg: #7ea3f0;
+  --project-2-ink: #16161a;
+  --project-3-bg: #b595ea;
+  --project-3-ink: #16161a;
+  --project-4-bg: #ee8fba;
+  --project-4-ink: #16161a;
+  --project-5-bg: #e8b25c;
+  --project-5-ink: #16161a;
+  --project-6-bg: #8fcf72;
+  --project-6-ink: #16161a;
+  --project-7-bg: #ee8f78;
+  --project-7-ink: #16161a;
+  --project-8-bg: #9aa7bf;
+  --project-8-ink: #16161a;
 
   --shadow-card: none;
   --shadow-raised: 0 16px 40px rgb(0 0 0 / 55%);

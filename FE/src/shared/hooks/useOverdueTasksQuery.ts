@@ -3,6 +3,8 @@ import { useInfiniteQuery } from '@tanstack/react-query'
 import { getOverdueTasks } from '../../api/tasks'
 import type { PaginationResultRes, TaskSummary } from '../../api/types'
 
+import { useRequiredProjectId } from './useCurrentProject'
+
 /** `length` sent explicitly on every page, per F05 T9 — not a board column size, so it gets its own constant. */
 const OVERDUE_PAGE_SIZE = 50
 
@@ -17,12 +19,14 @@ const OVERDUE_PAGE_SIZE = 50
  * `api/`.
  */
 export function useOverdueTasksQuery() {
+  const projectId = useRequiredProjectId()
+
   return useInfiniteQuery<PaginationResultRes<TaskSummary[]>>({
-    queryKey: ['board', 'overdue'],
+    queryKey: ['board', projectId, 'overdue'],
     queryFn: ({ pageParam, signal }) => {
       const pageNumber = pageParam as number
       const start = (pageNumber - 1) * OVERDUE_PAGE_SIZE + 1
-      return getOverdueTasks(start, OVERDUE_PAGE_SIZE, signal)
+      return getOverdueTasks(projectId, start, OVERDUE_PAGE_SIZE, signal)
     },
     initialPageParam: 1,
     getNextPageParam: (lastPage) => {

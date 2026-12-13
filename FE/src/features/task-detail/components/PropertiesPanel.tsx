@@ -5,12 +5,18 @@ import type { TaskDetail, TaskPriority } from '../../../api/types'
 import { Avatar } from '../../../shared/components/Avatar'
 import { PriorityIcon } from '../../../shared/components/PriorityIcon'
 import { ReviewerAvatar } from '../../../shared/components/ReviewerAvatar'
-import { useHasPermission } from '../../../shared/hooks/useHasPermission'
+import { useProjectPermission } from '../../../shared/hooks/useCurrentProject'
 import { useUsersQuery } from '../../../shared/hooks/useUsersQuery'
+import { parseDueDate } from '../../../shared/lib/dueDate'
 import { STATUS_LABELS } from '../../../shared/lib/statusLabels'
 import { userLabel } from '../../../shared/lib/userLabel'
 
 const dateTimeFormatter = new Intl.DateTimeFormat('en', { day: 'numeric', month: 'short', year: 'numeric' })
+
+/** A calendar due date (`yyyy-MM-dd`) as "Nov 21, 2026", the page's date format, read as a local date so no zone shifts the day. */
+function formatDueDate(value: string): string {
+  return dateTimeFormatter.format(parseDueDate(value))
+}
 
 function formatInstant(value: string): string {
   return dateTimeFormatter.format(new Date(value))
@@ -28,7 +34,7 @@ function LockIcon() {
 
 const labelClass = 'text-[length:var(--font-size-sm)] text-text-muted'
 const selectOrDateInputClass =
-  'min-h-9 rounded-sm border border-border bg-surface px-[var(--space-2)] text-[length:var(--font-size-sm)] text-text [font:inherit] disabled:opacity-60'
+  'min-h-9 max-w-full rounded-sm border border-border bg-surface px-[var(--space-2)] text-[length:var(--font-size-sm)] text-text [font:inherit] disabled:opacity-60'
 const linkButtonClass =
   'cursor-pointer border-0 bg-transparent text-[length:var(--font-size-sm)] text-accent-ink underline [font:inherit] disabled:cursor-not-allowed disabled:text-text-muted disabled:no-underline'
 const pendingClass = 'text-[length:var(--font-size-xs)] text-text-muted'
@@ -37,10 +43,12 @@ const fieldErrorClass = 'm-0 text-[length:var(--font-size-xs)] text-danger'
 interface PropertyRowProps {
   label: string
   htmlFor?: string
+  /** Let the value wrap onto a second line (Due date: input, Clear, formatted date and the Overdue flag do not fit one line at 390px). */
+  wrap?: boolean
   children: ReactNode
 }
 
-function PropertyRow({ label, htmlFor, children }: PropertyRowProps) {
+function PropertyRow({ label, htmlFor, wrap = false, children }: PropertyRowProps) {
   return (
     <div className="grid min-h-10 grid-cols-[96px_minmax(0,1fr)] items-center gap-[var(--space-2)]">
       {htmlFor === undefined ? (
@@ -57,7 +65,7 @@ function PropertyRow({ label, htmlFor, children }: PropertyRowProps) {
        * Only the row's own text may truncate (each row's content decides
        * where); the row itself never grows past one line of height.
        */}
-      <span className="flex min-w-0 items-center gap-[var(--space-2)] text-[length:var(--font-size-base)]">
+      <span className={clsx('flex min-w-0 items-center gap-[var(--space-2)] text-[length:var(--font-size-base)]', wrap && 'flex-wrap gap-y-[var(--space-1)] py-[var(--space-1)]')}>
         {children}
       </span>
     </div>
@@ -110,7 +118,7 @@ export function PropertiesPanel({
   const reviewerRoster = reviewerId === undefined ? null : (usersQuery.data?.find((user) => user.id === reviewerId) ?? null)
   const reviewerDisplayName = task.reviewer === null ? null : userLabel(reviewerRoster ?? task.reviewer)
   const reviewerDeactivated = reviewerRoster?.isActive === false
-  const canPlan = useHasPermission('PlanTasks')
+  const canPlan = useProjectPermission('PlanTasks')
   // Revision R2 (D12, A3): the assignee is locked while Review/Done for
   // every role — the picker is never opened for those statuses rather than
   // opened and then refused (`docs/design/SPEC.md` §10 point 17).
@@ -269,7 +277,7 @@ export function PropertiesPanel({
         )}
       </PropertyRow>
 
-      <PropertyRow label="Due date" htmlFor={canPlan ? 'pp-due-date' : undefined}>
+      <PropertyRow label="Due date" htmlFor={canPlan ? 'pp-due-date' : undefined} wrap>
         {canPlan ? (
           <input
             id="pp-due-date"
@@ -280,14 +288,15 @@ export function PropertiesPanel({
             onChange={(event) => onEditDueDate(event.target.value.length > 0 ? event.target.value : null)}
           />
         ) : (
-          <span>{task.dueDate ?? 'No due date'}</span>
+          <span>{task.dueDate === null ? 'No due date' : formatDueDate(task.dueDate)}</span>
         )}
+        {canPlan && task.dueDate !== null && <span>{formatDueDate(task.dueDate)}</span>}
         {canPlan && task.dueDate !== null && (
           <button type="button" className={linkButtonClass} disabled={isDueDatePending} onClick={() => onEditDueDate(null)}>
             Clear
           </button>
         )}
-        {task.isOverdue && <span className="font-semibold text-overdue">Overdue</span>}
+        {task.isOverdue && <span className="shrink-0 font-semibold text-overdue">Overdue</span>}
         {isDueDatePending && (
           <span role="status" className={pendingClass}>
             Saving…

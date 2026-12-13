@@ -20,6 +20,8 @@ function notification(id: number, isRead = false): TaskNotification {
   return {
     id,
     taskId: 1000 + id,
+    projectId: 1,
+    projectName: 'Website Redesign',
     event: 'ReturnedForRework',
     isRead,
     readAt: isRead ? '2026-11-01T00:00:00Z' : null,

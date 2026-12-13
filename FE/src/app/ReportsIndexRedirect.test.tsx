@@ -1,70 +1,47 @@
 import { cleanup, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
+
+import { MANAGER_PERMISSIONS, MEMBER_PERMISSIONS } from '../test/projectFixtures'
+import { TestProject } from '../test/TestProject'
 
 import { ReportsIndexRedirect } from './ReportsIndexRedirect'
 
-const { useAuthSession, useHasPermission } = vi.hoisted(() => ({
-  useAuthSession: vi.fn(),
-  useHasPermission: vi.fn(),
-}))
+afterEach(() => cleanup())
 
-vi.mock('../shared/hooks/useAuthSession', () => ({ useAuthSession }))
-vi.mock('../shared/hooks/useHasPermission', () => ({ useHasPermission }))
+function renderRedirect(permissions: string[] | null) {
+  const routes = (
+    <Routes>
+      <Route path="/projects/1/reports" element={<ReportsIndexRedirect />} />
+      <Route path="/projects/1/reports/team" element={<p>team screen</p>} />
+      <Route path="/projects/1/reports/me" element={<p>me screen</p>} />
+    </Routes>
+  )
 
-afterEach(() => {
-  cleanup()
-  vi.clearAllMocks()
-})
-
-function renderRedirect() {
   render(
-    <MemoryRouter initialEntries={['/reports']}>
-      <Routes>
-        <Route path="/reports" element={<ReportsIndexRedirect />} />
-        <Route path="/reports/team" element={<p>team screen</p>} />
-        <Route path="/reports/me" element={<p>me screen</p>} />
-      </Routes>
+    <MemoryRouter initialEntries={['/projects/1/reports']}>
+      {permissions === null ? routes : <TestProject project={{ myPermissions: permissions }}>{routes}</TestProject>}
     </MemoryRouter>,
   )
 }
 
-describe('ReportsIndexRedirect — waits for permissions before deciding (live dark-theme check fix)', () => {
-  it('does not redirect while the session is still unknown', () => {
-    useAuthSession.mockReturnValue({ status: 'unknown', permissions: [] })
-    useHasPermission.mockReturnValue(false)
-
-    renderRedirect()
+describe('ReportsIndexRedirect — decides from the project\'s myPermissions (f12 §5), not the token', () => {
+  it('does not redirect while the project is not loaded', () => {
+    renderRedirect(null)
 
     expect(screen.queryByText('team screen')).toBeNull()
     expect(screen.queryByText('me screen')).toBeNull()
-    expect(screen.getByRole('status').textContent).toMatch(/checking your session/i)
+    expect(screen.getByRole('status').textContent).toMatch(/checking your access/i)
   })
 
-  it('does not redirect while authenticated but permissions have not arrived yet', () => {
-    useAuthSession.mockReturnValue({ status: 'authenticated', permissions: [] })
-    useHasPermission.mockReturnValue(false)
-
-    renderRedirect()
-
-    expect(screen.queryByText('team screen')).toBeNull()
-    expect(screen.queryByText('me screen')).toBeNull()
-  })
-
-  it('redirects a Manager/Admin (ViewReports) to /reports/team once permissions are loaded', () => {
-    useAuthSession.mockReturnValue({ status: 'authenticated', permissions: ['ViewTasks', 'ViewReports', 'ExportReports'] })
-    useHasPermission.mockReturnValue(true)
-
-    renderRedirect()
+  it('redirects a project Manager (ViewReports) to the project\'s team report', () => {
+    renderRedirect(MANAGER_PERMISSIONS)
 
     expect(screen.getByText('team screen')).not.toBeNull()
   })
 
-  it('redirects a Member (no ViewReports) to /reports/me once permissions are loaded', () => {
-    useAuthSession.mockReturnValue({ status: 'authenticated', permissions: ['ViewTasks'] })
-    useHasPermission.mockReturnValue(false)
-
-    renderRedirect()
+  it('redirects a project Member (no ViewReports) to their own report', () => {
+    renderRedirect(MEMBER_PERMISSIONS)
 
     expect(screen.getByText('me screen')).not.toBeNull()
   })

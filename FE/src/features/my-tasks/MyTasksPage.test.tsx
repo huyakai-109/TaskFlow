@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { Board, TaskSummary } from '../../api/types'
 
@@ -8,6 +8,7 @@ import { MyTasksPage } from './MyTasksPage'
 
 const {
   useBoardQuery,
+  useProjectsQuery,
   useUsersQuery,
   useAuthSession,
   useMoveTaskMutation,
@@ -18,6 +19,7 @@ const {
   useStepOffReviewMutation,
 } = vi.hoisted(() => ({
   useBoardQuery: vi.fn(),
+  useProjectsQuery: vi.fn(),
   useUsersQuery: vi.fn(),
   useAuthSession: vi.fn(),
   useMoveTaskMutation: vi.fn(),
@@ -28,8 +30,25 @@ const {
   useStepOffReviewMutation: vi.fn(),
 }))
 
-vi.mock('../../shared/hooks/useBoardQuery', () => ({ useBoardQuery }))
+// f12: My tasks reads `GET tasks?assigneeId=me&status=` (`useMyTasksQuery`) instead of one project's
+// board. These tests keep their board-shaped fixtures; this shim answers each status query from them,
+// keeping only the rows assigned to the signed-in user, as the server filter does.
+vi.mock('./hooks/useMyTasksQuery', () => ({
+  useMyTasksQuery: (status: string, userId: number | null, projectId: number | null = null) => {
+    const board = useBoardQuery()
+    const column = board.data?.columns.find((c: { status: string }) => c.status === status)
+    const items = (column?.items ?? []).filter((item: TaskSummary) => item.assignee?.id === userId && (projectId === null || item.projectId === projectId))
+    return {
+      isPending: board.isPending === true,
+      isError: board.isError === true,
+      error: board.error,
+      refetch: vi.fn(),
+      data: board.isPending === true ? undefined : { result: items, pagination: null },
+    }
+  },
+}))
 vi.mock('../../shared/hooks/useUsersQuery', () => ({ useUsersQuery }))
+vi.mock('../../shared/hooks/useProjectsQuery', () => ({ useProjectsQuery }))
 vi.mock('../../shared/hooks/useAuthSession', () => ({ useAuthSession }))
 vi.mock('../../shared/hooks/useMoveTaskMutation', () => ({ useMoveTaskMutation }))
 vi.mock('../../shared/hooks/useReviewQueueQuery', () => ({ useReviewQueueListQuery }))
@@ -41,6 +60,8 @@ vi.mock('../../shared/hooks/useStepOffReviewMutation', () => ({ useStepOffReview
 function inProgressTask(id: number): TaskSummary {
   return {
     id,
+    projectId: 1,
+    projectName: 'Website Redesign',
     title: `Task ${id}`,
     status: 'InProgress',
     priority: 'Normal',
@@ -63,6 +84,8 @@ function inProgressTask(id: number): TaskSummary {
 function reviewTask(id: number, overrides: Partial<TaskSummary> = {}): TaskSummary {
   return {
     id,
+    projectId: 1,
+    projectName: 'Website Redesign',
     title: `Review ${id}`,
     status: 'Review',
     priority: 'Normal',
@@ -109,6 +132,11 @@ function emptyBoard(items: TaskSummary[]): Board {
     ],
   }
 }
+
+beforeEach(() => {
+  // f12 shell: the Home tab's project filter chips read my project list.
+  useProjectsQuery.mockReturnValue({ data: [] })
+})
 
 afterEach(() => {
   cleanup()
@@ -486,5 +514,95 @@ describe('MyTasksPage — "Your work in review" chip states and Mark Done (A1)',
     const button = screen.getByRole('button', { name: 'Mark Done' })
     button.click()
     expect(mutate).toHaveBeenCalledWith({ taskId: 30, toStatus: 'Done', version: 'v1', taskTitle: 'Review 30' })
+  })
+})
+
+describe('MyTasksPage — project chip (f12, approved mock section 8)', () => {
+  it('shows one neutral chip with the project name on each row, linking to that project\'s board', () => {
+    useAuthSession.mockReturnValue({ userId: 1 })
+    useUsersQuery.mockReturnValue({ data: [] })
+    useMoveTaskMutation.mockReturnValue({ mutate: vi.fn() })
+    useTakeReviewMutation.mockReturnValue({ mutate: vi.fn(), isPending: false, variables: undefined })
+    useFinishReviewMutation.mockReturnValue({ mutate: vi.fn(), isPending: false, variables: undefined })
+    useStepOffReviewMutation.mockReturnValue({ mutate: vi.fn(), isPending: false, variables: undefined })
+    useReviewQueueListQuery.mockReturnValue({ isPending: false, isError: false, data: { result: [], pagination: null } })
+    useMyReviewsQuery.mockReturnValue({ isPending: false, isError: false, data: { result: [], pagination: null } })
+    useBoardQuery.mockReturnValue({ isPending: false, isError: false, isSuccess: true, data: emptyBoard([{ ...inProgressTask(5), projectId: 7, projectName: 'Mobile App' }]) })
+
+    render(
+      <MemoryRouter>
+        <MyTasksPage />
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByRole('link', { name: 'Mobile App' }).getAttribute('href')).toBe('/projects/7/board')
+  })
+})
+
+describe('MyTasksPage — project filter (f12 approved shell mock, section 4)', () => {
+  function setUp() {
+    useAuthSession.mockReturnValue({ userId: 1 })
+    useUsersQuery.mockReturnValue({ data: [] })
+    useMoveTaskMutation.mockReturnValue({ mutate: vi.fn() })
+    useTakeReviewMutation.mockReturnValue({ mutate: vi.fn(), isPending: false, variables: undefined })
+    useFinishReviewMutation.mockReturnValue({ mutate: vi.fn(), isPending: false, variables: undefined })
+    useStepOffReviewMutation.mockReturnValue({ mutate: vi.fn(), isPending: false, variables: undefined })
+    useReviewQueueListQuery.mockReturnValue({ isPending: false, isError: false, data: { result: [], pagination: null } })
+    useMyReviewsQuery.mockReturnValue({ isPending: false, isError: false, data: { result: [], pagination: null } })
+    useProjectsQuery.mockReturnValue({
+      data: [
+        { id: 1, name: 'Website Redesign', myRole: 'Manager' },
+        { id: 7, name: 'Mobile App', myRole: 'Member' },
+      ],
+    })
+    useBoardQuery.mockReturnValue({
+      isPending: false,
+      isError: false,
+      isSuccess: true,
+      data: emptyBoard([inProgressTask(1), { ...inProgressTask(2), projectId: 7, projectName: 'Mobile App' }]),
+    })
+  }
+
+  function renderAt(path: string) {
+    render(
+      <MemoryRouter initialEntries={[path]}>
+        <MyTasksPage />
+      </MemoryRouter>,
+    )
+  }
+
+  it('shows the My tasks title', () => {
+    setUp()
+    renderAt('/my-tasks')
+
+    expect(screen.getByRole('heading', { name: 'My tasks' })).not.toBeNull()
+  })
+
+  it('defaults to All projects (both rows), and a project chip narrows the lists and the query', () => {
+    setUp()
+    renderAt('/my-tasks')
+
+    expect(screen.getByRole('button', { name: 'All projects' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByText('Task 1')).not.toBeNull()
+    expect(screen.getByText('Task 2')).not.toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mobile App' }))
+
+    expect(screen.getByRole('button', { name: 'Mobile App' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.queryByText('Task 1')).toBeNull()
+    expect(screen.getByText('Task 2')).not.toBeNull()
+    expect(useMyReviewsQuery).toHaveBeenLastCalledWith(1, 7)
+    expect(useReviewQueueListQuery).toHaveBeenLastCalledWith(7)
+  })
+
+  it('reads the filter from ?project= and ignores an id that is not one of my projects', () => {
+    setUp()
+    renderAt('/my-tasks?project=7')
+    expect(screen.getByRole('button', { name: 'Mobile App' }).getAttribute('aria-pressed')).toBe('true')
+
+    cleanup()
+    renderAt('/my-tasks?project=999')
+    expect(screen.getByRole('button', { name: 'All projects' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByText('Task 1')).not.toBeNull()
   })
 })

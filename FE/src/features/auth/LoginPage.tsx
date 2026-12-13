@@ -4,6 +4,7 @@ import { Navigate } from 'react-router-dom'
 
 import { ApiError } from '../../api/client'
 import { describeLoginError, LOGIN_INVALID_CREDENTIAL, LOGIN_WILL_LOCK_OUT } from '../../api/errorMessages'
+import { AppLogo } from '../../shared/components/AppLogo'
 import { Button } from '../../shared/components/Button'
 import { useAuthSession } from '../../shared/hooks/useAuthSession'
 import { consumeLogoutReason } from '../../shared/lib/authSession'
@@ -118,7 +119,10 @@ export function LoginPage() {
         onSubmit={handleSubmit}
       >
         <div className="flex flex-col gap-[var(--space-1)]">
-          <h1 className="m-0 text-[length:var(--font-size-xl)] font-semibold">TaskFlow</h1>
+          <div className="flex items-center gap-[var(--space-3)]">
+            <AppLogo size="md" />
+            <h1 className="m-0 text-[length:var(--font-size-xl)] font-semibold">TaskFlow</h1>
+          </div>
           <p className="m-0 text-[length:var(--font-size-sm)] text-text-muted">Sign in to see the board</p>
         </div>
 

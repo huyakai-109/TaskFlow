@@ -2,26 +2,30 @@ import { DndContext, PointerSensor, useSensor, useSensors } from '@dnd-kit/core'
 import type { DragEndEvent, DragStartEvent } from '@dnd-kit/core'
 import clsx from 'clsx'
 import { useMemo, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 
 import { BOARD_COLUMNS } from '../../api/types'
 import type { BoardSort, TaskStatus, TaskSummary } from '../../api/types'
 import { describeError, describeErrorCode } from '../../api/errorMessages'
 import { AssignAndMoveDialog } from '../../shared/components/AssignAndMoveDialog'
 import { Button } from '../../shared/components/Button'
+import { PlusIcon } from '../../shared/components/LineIcons'
 import { MoveRefusalDialog } from '../../shared/components/MoveRefusalDialog'
 import { MoveToast } from '../../shared/components/MoveToast'
 import { useAssignAndMoveTaskMutation } from '../../shared/hooks/useAssignAndMoveTaskMutation'
 import { useAssignTaskMutation } from '../../shared/hooks/useAssignTaskMutation'
 import { useAuthSession } from '../../shared/hooks/useAuthSession'
 import { useBoardQuery } from '../../shared/hooks/useBoardQuery'
+import { useRequiredProjectId } from '../../shared/hooks/useCurrentProject'
 import { useMoveTaskMutation } from '../../shared/hooks/useMoveTaskMutation'
 import { useOverdueTasksQuery } from '../../shared/hooks/useOverdueTasksQuery'
+import { useProjectPath } from '../../shared/hooks/useProjectPath'
 import { useTakeReviewMutation } from '../../shared/hooks/useTakeReviewMutation'
 import { PresenceStack } from '../../shared/components/PresenceStack'
 import { STATUS_LABELS } from '../../shared/lib/statusLabels'
 
 import { BoardColumn } from './components/BoardColumn'
+import { NewTaskDialog } from './components/NewTaskDialog'
 import { BoardListView } from './components/BoardListView'
 import { SortMenu } from './components/SortMenu'
 import { useColumnPagesQuery } from './hooks/useColumnPagesQuery'
@@ -102,6 +106,8 @@ export function BoardPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const rawSort = searchParams.get('sort')
   const sort: BoardSort = isBoardSort(rawSort) ? rawSort : 'priority'
+  const projectId = useRequiredProjectId()
+  const projectPath = useProjectPath()
   const boardQuery = useBoardQuery(sort)
   const overdueTasksQuery = useOverdueTasksQuery()
   const { userId } = useAuthSession()
@@ -111,6 +117,20 @@ export function BoardPage() {
   )
   const [toastMessage, setToastMessage] = useState<string | null>(null)
   const [view, setView] = useState<BoardView>('board')
+  // One setter for the Sort menu and the List headers; the choice stays in the URL, so it survives switching between Board and List.
+  function changeSort(next: BoardSort) {
+    setSearchParams((prev) => {
+      const params = new URLSearchParams(prev)
+      if (next === 'priority') {
+        params.delete('sort')
+      } else {
+        params.set('sort', next)
+      }
+      return params
+    })
+  }
+  const [newTaskOpen, setNewTaskOpen] = useState(false)
+  const navigate = useNavigate()
   // Below 640px the board shows one status at a time, chosen from a pinned
   // tab bar instead of a horizontally-scrolling row of columns (layout fix,
   // 2026-11-12 again). Desktop ignores this entirely (CSS-only hidden).
@@ -257,6 +277,7 @@ export function BoardPage() {
     [activeTask],
   )
 
+  const isEmptyBoard = boardQuery.data?.columns.every((column) => (column.pagination?.totalItems ?? column.items.length) === 0) ?? false
   const overdueCount = overdueTasksQuery.data?.pages.at(-1)?.pagination?.totalItems ?? 0
 
   return (
@@ -307,19 +328,18 @@ export function BoardPage() {
             List
           </button>
         </div>
-        <SortMenu value={sort} onChange={(next) => setSearchParams((prev) => {
-          const params = new URLSearchParams(prev)
-          if (next === 'priority') {
-            params.delete('sort')
-          } else {
-            params.set('sort', next)
-          }
-          return params
-        })} />
+        <SortMenu value={sort} onChange={changeSort} />
+        <span
+          className="text-[length:var(--font-size-xs)] text-text-muted max-[600px]:basis-full"
+          title={view === 'list' ? 'The list is ordered by the chosen sort, across every status.' : 'Each column is ordered by the chosen sort. Done is always ordered by completion date, newest first.'}
+        >
+          {view === 'list' ? 'Sorts all tasks' : 'Sorts within each column'}
+          {view === 'board' && <span className="sr-only">. Done is ordered by completion date.</span>}
+        </span>
         <div className="ml-auto flex items-center gap-[var(--space-3)] max-[600px]:ml-0 max-[600px]:w-full max-[600px]:flex-wrap">
           {overdueCount > 0 && (
             <Link
-              to="/overdue"
+              to={projectPath('/overdue')}
               className="inline-flex min-h-9 items-center gap-[var(--space-1)] rounded-pill bg-overdue-surface px-[var(--space-3)] text-[length:var(--font-size-sm)] font-semibold text-overdue no-underline hover:underline"
             >
               <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
@@ -330,7 +350,7 @@ export function BoardPage() {
             </Link>
           )}
           <span aria-hidden="true" className="h-6 w-px bg-border" />
-          <PresenceStack scope="board" />
+          <PresenceStack scope={`board:${projectId}`} />
         </div>
       </div>
 
@@ -341,7 +361,7 @@ export function BoardPage() {
        * to …" button on the card (drag never was the only path — see
        * `TaskCard`'s own doc comment).
        */}
-      {boardQuery.isSuccess && view === 'board' && (
+      {boardQuery.isSuccess && !isEmptyBoard && view === 'board' && (
         <div
           role="tablist"
           aria-label="Board status"
@@ -389,6 +409,26 @@ export function BoardPage() {
         </p>
       )}
 
+      {boardQuery.isSuccess && isEmptyBoard && (
+        <div className="rounded-xl border border-dashed border-dashed-border px-[var(--space-4)] py-[var(--space-6)] text-center text-text-muted">
+          <p className="m-0 mb-[var(--space-1)] text-[length:var(--font-size-lg)] font-semibold text-text">No tasks in this project yet</p>
+          <p className="m-0">Create the first task to get the board going.</p>
+          <Button type="button" variant="primary" iconLeft={<PlusIcon />} className="mt-[var(--space-3)]" onClick={() => setNewTaskOpen(true)}>
+            New task
+          </Button>
+        </div>
+      )}
+
+      {newTaskOpen && (
+        <NewTaskDialog
+          onClose={() => setNewTaskOpen(false)}
+          onCreated={(taskId) => {
+            setNewTaskOpen(false)
+            navigate(`/tasks/${taskId}`)
+          }}
+        />
+      )}
+
       {boardQuery.isError && (
         <div
           className="mt-[var(--space-5)] flex flex-col items-start gap-[var(--space-3)] rounded-md border border-danger-border bg-danger-surface p-[var(--space-4)] text-danger"
@@ -401,7 +441,7 @@ export function BoardPage() {
         </div>
       )}
 
-      {boardQuery.isSuccess && view === 'board' && (
+      {boardQuery.isSuccess && !isEmptyBoard && view === 'board' && (
         <DndContext sensors={sensors} onDragStart={handleDragStart} onDragEnd={handleDragEnd} onDragCancel={() => setActiveTask(null)}>
           {/*
            * `docs/design/SPEC.md` §5.1 — the board area: the one vertical
@@ -452,18 +492,9 @@ export function BoardPage() {
         </DndContext>
       )}
 
-      {boardQuery.isSuccess && view === 'list' && (
-        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden rounded-lg border border-border">
-          <BoardListView
-            itemsByStatus={Object.fromEntries(BOARD_COLUMNS.map((status) => [status, mergedItemsFor(status)])) as Record<TaskStatus, TaskSummary[]>}
-            paginationByStatus={
-              Object.fromEntries(
-                BOARD_COLUMNS.map((status) => [status, boardQuery.data.columns.find((c) => c.status === status)?.pagination ?? null]),
-              ) as Record<TaskStatus, (typeof boardQuery.data.columns)[number]['pagination']>
-            }
-            onLoadMore={loadMore}
-            isLoadingMore={(status) => columnPages[status].isFetchingNextPage}
-          />
+      {boardQuery.isSuccess && !isEmptyBoard && view === 'list' && (
+        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden max-[640px]:overflow-x-auto rounded-lg border border-border">
+          <BoardListView sort={sort} onSortChange={changeSort} />
         </div>
       )}
 

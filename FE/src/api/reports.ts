@@ -17,6 +17,8 @@ import type {
  */
 
 export interface ReportRangeParams {
+  /** f12 §3: every report is per project (`projects/{projectId}/reports/*`). */
+  projectId: number
   from: string
   to: string
 }
@@ -34,7 +36,7 @@ export async function getScorecard(params: ScorecardParams, signal?: AbortSignal
     query.set('userId', String(params.userId))
   }
 
-  const envelope = await request<ResultRes<ReportScorecard>>(`/reports/scorecard?${query.toString()}`, { signal })
+  const envelope = await request<ResultRes<ReportScorecard>>(`/projects/${params.projectId}/reports/scorecard?${query.toString()}`, { signal })
 
   if (envelope.result == null) {
     throw new Error('GET /reports/scorecard returned no result')
@@ -45,7 +47,7 @@ export async function getScorecard(params: ScorecardParams, signal?: AbortSignal
 
 export async function getTeamReport(params: ReportRangeParams, signal?: AbortSignal): Promise<ReportTeam> {
   const query = new URLSearchParams({ from: params.from, to: params.to })
-  const envelope = await request<ResultRes<ReportTeam>>(`/reports/team?${query.toString()}`, { signal })
+  const envelope = await request<ResultRes<ReportTeam>>(`/projects/${params.projectId}/reports/team?${query.toString()}`, { signal })
 
   if (envelope.result == null) {
     throw new Error('GET /reports/team returned no result')
@@ -77,7 +79,7 @@ export async function getReportTasks(
     query.set('userId', String(params.userId))
   }
 
-  return request<PaginationResultRes<ReportTask[]>>(`/reports/tasks?${query.toString()}`, { signal })
+  return request<PaginationResultRes<ReportTask[]>>(`/projects/${params.projectId}/reports/tasks?${query.toString()}`, { signal })
 }
 
 export interface ExportReportParams extends ReportRangeParams {
@@ -104,7 +106,7 @@ export async function exportReport(params: ExportReportParams, signal?: AbortSig
     query.set('userId', String(params.userId))
   }
 
-  const response = await fetchAuthenticatedBlob(`/api/v1/reports/export?${query.toString()}`, signal)
+  const response = await fetchAuthenticatedBlob(`/api/v1/projects/${params.projectId}/reports/export?${query.toString()}`, signal)
   const blob = await response.blob()
   const disposition = response.headers.get('Content-Disposition') ?? ''
   const match = /filename="?([^";]+)"?/.exec(disposition)

@@ -9,7 +9,26 @@ import type { RefObject } from 'react'
  * first) rather than re-copied a third time. The two 1.6 dialogs are left as
  * they are — no unrelated refactor.
  */
-export function useDialogA11y(initialFocusRef: RefObject<HTMLElement | null>, onClose: () => void, isBusy = false): void {
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+
+/**
+ * Open dialogs, oldest first. Only the topmost one reacts to Esc and Tab, so a
+ * dialog opened from inside the mobile menu drawer closes alone and the drawer
+ * stays open behind it.
+ */
+const openDialogs: symbol[] = []
+
+/**
+ * `trapRef` (f12, additive): when given, Tab and Shift+Tab wrap inside that
+ * element instead of leaving the dialog, so a keyboard user can never tab
+ * into the page behind it. The older dialogs do not pass it and behave as before.
+ */
+export function useDialogA11y(
+  initialFocusRef: RefObject<HTMLElement | null>,
+  onClose: () => void,
+  isBusy = false,
+  trapRef?: RefObject<HTMLElement | null>,
+): void {
   const previouslyFocused = useRef<Element | null>(null)
 
   // Latest callback/flag read from the keydown handler, so the mount effect
@@ -25,10 +44,38 @@ export function useDialogA11y(initialFocusRef: RefObject<HTMLElement | null>, on
   useEffect(() => {
     previouslyFocused.current = document.activeElement
     initialFocusRef.current?.focus()
+    const self = Symbol('dialog')
+    openDialogs.push(self)
 
     function onKeyDown(event: KeyboardEvent) {
+      if (openDialogs[openDialogs.length - 1] !== self) {
+        return
+      }
+
       if (event.key === 'Escape' && !isBusyRef.current) {
         onCloseRef.current()
+        return
+      }
+
+      if (event.key === 'Tab' && trapRef?.current) {
+        const focusable = Array.from(trapRef.current.querySelectorAll<HTMLElement>(FOCUSABLE))
+
+        if (focusable.length === 0) {
+          event.preventDefault()
+          return
+        }
+
+        const first = focusable[0]
+        const last = focusable[focusable.length - 1]
+        const active = document.activeElement
+
+        if (event.shiftKey && (active === first || !trapRef.current.contains(active))) {
+          event.preventDefault()
+          last.focus()
+        } else if (!event.shiftKey && (active === last || !trapRef.current.contains(active))) {
+          event.preventDefault()
+          first.focus()
+        }
       }
     }
 
@@ -36,6 +83,7 @@ export function useDialogA11y(initialFocusRef: RefObject<HTMLElement | null>, on
 
     return () => {
       document.removeEventListener('keydown', onKeyDown)
+      openDialogs.splice(openDialogs.indexOf(self), 1)
       if (previouslyFocused.current instanceof HTMLElement) {
         previouslyFocused.current.focus()
       }

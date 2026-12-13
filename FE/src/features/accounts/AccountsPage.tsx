@@ -6,12 +6,14 @@ import type { AccountRole, UserAdmin } from '../../api/types'
 import type { CreatedUser } from '../../api/users'
 import { Avatar } from '../../shared/components/Avatar'
 import { Button } from '../../shared/components/Button'
+import { PlusIcon } from '../../shared/components/LineIcons'
 import { useAuthSession } from '../../shared/hooks/useAuthSession'
 import { MoveToast } from '../../shared/components/MoveToast'
 import { userLabel } from '../../shared/lib/userLabel'
 
 import { AccountFilterChips } from './components/AccountFilterChips'
 import { AccountStatus } from './components/AccountStatus'
+import { ConfirmDeactivateDialog } from './components/ConfirmDeactivateDialog'
 import { CreateUserDialog } from './components/CreateUserDialog'
 import { TemporaryPasswordDialog } from './components/TemporaryPasswordDialog'
 import { useAccountsQuery } from './hooks/useAccountsQuery'
@@ -22,7 +24,7 @@ import {
   useResetUserPasswordMutation,
   useUnlockUserMutation,
 } from './hooks/useAccountMutations'
-import { EMPTY_FILTER_COPY, matchesFilter } from './utils/accountStatus'
+import { EMPTY_FILTER_COPY, hasOrphanedProjects, matchesFilter } from './utils/accountStatus'
 import type { AccountFilter } from './utils/accountStatus'
 
 const ROLES: AccountRole[] = ['Member', 'Manager', 'Admin']
@@ -48,6 +50,7 @@ export function AccountsPage() {
   const [toastMessage, setToastMessage] = useState<string | null>(null)
   const [filter, setFilter] = useState<AccountFilter>('all')
   const [pendingRowId, setPendingRowId] = useState<number | null>(null)
+  const [confirmDeactivate, setConfirmDeactivate] = useState<UserAdmin | null>(null)
 
   const changeRoleMutation = useChangeUserRoleMutation()
   const deactivateMutation = useDeactivateUserMutation()
@@ -75,6 +78,12 @@ export function AccountsPage() {
   }
 
   function handleToggleActive(user: UserAdmin) {
+    // f12 §11: deactivating the only active Manager of some projects asks first, in words.
+    if (user.isActive && (user.soleManagerOfProjectCount ?? 0) > 0) {
+      setConfirmDeactivate(user)
+      return
+    }
+
     setPendingRowId(user.id)
     const mutation = user.isActive ? deactivateMutation : activateMutation
 
@@ -111,7 +120,7 @@ export function AccountsPage() {
     <section className="flex flex-col gap-[var(--space-4)]">
       <div className="flex items-center justify-between gap-[var(--space-3)]">
         <h1 className="m-0 text-[length:var(--font-size-display)] font-semibold">Accounts</h1>
-        <Button type="button" variant="primary" onClick={() => setCreateOpen(true)}>
+        <Button type="button" variant="primary" iconLeft={<PlusIcon />} className="whitespace-nowrap" onClick={() => setCreateOpen(true)}>
           New account
         </Button>
       </div>
@@ -197,7 +206,21 @@ export function AccountsPage() {
                         </select>
                       </td>
                       <td className="py-[var(--space-2)] pr-[var(--space-2)] max-[600px]:basis-full max-[600px]:p-0">
-                        <AccountStatus account={user} />
+                        <AccountStatus
+                          account={user}
+                          action={
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="primary"
+                              className="max-[600px]:min-h-11"
+                              disabled={isRowPending}
+                              onClick={() => handleToggleActive(user)}
+                            >
+                              Reactivate
+                            </Button>
+                          }
+                        />
                       </td>
                       <td className="py-[var(--space-2)] max-[600px]:basis-full max-[600px]:p-0">
                         <span className="flex flex-wrap gap-[var(--space-2)]">
@@ -213,7 +236,7 @@ export function AccountsPage() {
                               Unlock
                             </Button>
                           )}
-                          {!user.isActive && (
+                          {!user.isActive && !hasOrphanedProjects(user) && (
                             <Button type="button" size="sm" className="max-[600px]:min-h-11" disabled={isRowPending} onClick={() => handleToggleActive(user)}>
                               Reactivate
                             </Button>
@@ -256,6 +279,22 @@ export function AccountsPage() {
 
       {revealed !== null && (
         <TemporaryPasswordDialog userName={revealed.userName} temporaryPassword={revealed.temporaryPassword} onClose={() => setRevealed(null)} />
+      )}
+
+      {confirmDeactivate !== null && (
+        <ConfirmDeactivateDialog
+          account={confirmDeactivate}
+          onCancel={() => setConfirmDeactivate(null)}
+          onConfirm={() => {
+            const user = confirmDeactivate
+            setConfirmDeactivate(null)
+            setPendingRowId(user.id)
+            deactivateMutation.mutate(user.id, {
+              onSettled: () => setPendingRowId(null),
+              onError: (error) => setToastMessage(describeError(error)),
+            })
+          }}
+        />
       )}
 
       {toastMessage !== null && <MoveToast message={toastMessage} onDismiss={() => setToastMessage(null)} />}

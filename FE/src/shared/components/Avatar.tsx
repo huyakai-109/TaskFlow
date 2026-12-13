@@ -47,6 +47,12 @@ export function Avatar({ userId, name, avatarUrl, size, className }: AvatarProps
         className={className}
         style={{ width: size, height: size, borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }}
         onError={() => setImageFailed(true)}
+        onLoad={(event) => {
+          // A "loaded" image with no pixels, or a 1px placeholder, paints as a flat circle: treat it as failed too.
+          if (event.currentTarget.naturalWidth <= 1 || event.currentTarget.naturalHeight <= 1) {
+            setImageFailed(true)
+          }
+        }}
       />
     )
   }

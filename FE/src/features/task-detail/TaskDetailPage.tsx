@@ -268,7 +268,7 @@ export function TaskDetailPage() {
     return (
       <div className={errorBoxClass} role="alert">
         <p>{describeError(taskQuery.error)}</p>
-        <Link to="/board">Back to board</Link>
+        <Link to="/projects">Back to projects</Link>
       </div>
     )
   }
@@ -307,6 +307,10 @@ export function TaskDetailPage() {
     // and only needed its own `max-w-[800px]` removed to actually use it.
     <section className="mx-auto flex w-full max-w-[1680px] flex-col gap-[var(--space-5)]">
       <div className="flex flex-col gap-[var(--space-3)]">
+        {/* The top bar's `Board / #id title` crumb is hidden below 1024px (the bar is full), so narrower screens get this link. */}
+        <Link to={`/projects/${task.projectId}/board`} className="w-fit text-[length:var(--font-size-sm)] text-accent-ink min-[1024px]:hidden">
+          Back to board
+        </Link>
         <div className="flex flex-wrap items-center gap-[var(--space-3)]">
           <h1 className="m-0 text-[length:var(--font-size-display)] font-semibold tracking-[-0.02em]">{task.title}</h1>
           <Button type="button" size="sm" onClick={() => setEditOpen(true)}>
